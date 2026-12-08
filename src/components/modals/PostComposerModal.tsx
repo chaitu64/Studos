@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
-  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
@@ -17,7 +16,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types';
-import * as ImagePicker from 'expo-image-picker';
+import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 
 export interface PostComposerModalProps {
   visible: boolean;
@@ -62,7 +61,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const [tagsInput, setTagsInput] = useState('');
   const [linksInput, setLinksInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [images, setImages] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const [visibility, setVisibility] = useState<ContentVisibility>('public');
 
   // Idea fields
   const [problemStatement, setProblemStatement] = useState('');
@@ -73,6 +72,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   // Service fields
   const [servicePricing, setServicePricing] = useState('');
   const [serviceAvailability, setServiceAvailability] = useState('');
+  const [serviceCategory, setServiceCategory] = useState('');
 
   // Event Collab fields
   const [eventName, setEventName] = useState('');
@@ -93,12 +93,14 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
     setProposedSolution('');
     setServicePricing('');
     setServiceAvailability('');
+    setServiceCategory('');
     setEventName('');
     setEventRoleNeeded('');
     setEventDate('');
     setDemoUrl('');
     setGithubUrl('');
-    setImages([]);
+    setCollaborationNeedsInput('');
+    setVisibility('public');
   };
 
   const toggleRole = (r: StudentRole) => {
@@ -112,6 +114,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
     if (!title.trim() && postType !== 'story') {
       Alert.alert('Missing Field', 'Please enter a post title.');
       return;
@@ -119,6 +122,21 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
     if (!content.trim()) {
       Alert.alert('Missing Field', 'Please enter a description or details for your post.');
       return;
+    }
+    if (postType === 'service' && !serviceCategory.trim()) {
+      Alert.alert('Missing Field', 'Please enter a service category.');
+      return;
+    }
+    if (postType === 'service' && servicePricing.trim() && servicePricing.trim().toLowerCase() !== 'free' && !/^\d+(?:\.\d{1,2})?$/.test(servicePricing.trim())) {
+      Alert.alert('Check pricing', 'Enter a numeric starting price or Free.');
+      return;
+    }
+    if (postType === 'project') {
+      for (const value of [demoUrl, githubUrl]) {
+        if (!value.trim()) continue;
+        try { const parsed = new URL(value.trim()); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
+        catch { Alert.alert('Check project links', 'Use complete http or https links.'); return; }
+      }
     }
 
     setIsSubmitting(true);
@@ -128,10 +146,11 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         .map((s) => s.trim())
         .filter(Boolean);
 
+      const tagKeys = new Set<string>();
       const tags = tagsInput
         .split(',')
         .map((t) => t.trim().replace(/^#/, ''))
-        .filter(Boolean);
+        .filter((tag) => { const key = tag.toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
       const links = linksInput.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
       for (const link of links) {
         try { const parsed = new URL(link); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
@@ -142,10 +161,11 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         type: postType,
         title: title.trim() || content.trim().slice(0, 80),
         content: content.trim(),
+        category: postType === 'service' ? serviceCategory.trim() : undefined,
         skills: skills.length > 0 ? skills : undefined,
         tags: tags.length > 0 ? tags : undefined,
         links: links.length ? links : undefined,
-        images: images.map((image) => image.uri),
+        visibility,
         // Idea fields
         problemStatement: postType === 'idea' ? problemStatement.trim() || undefined : undefined,
         proposedSolution: postType === 'idea' ? proposedSolution.trim() || undefined : undefined,
@@ -167,8 +187,8 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 
       resetForm();
       onClose();
-    } catch {
-      Alert.alert('Error', 'Unable to publish post. Please check your inputs and try again.');
+    } catch (cause) {
+      Alert.alert('Unable to publish', cause instanceof Error ? cause.message : 'Please check your inputs and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -184,8 +204,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <View>
-              <Text style={styles.headerTitle}>Create Community Post</Text>
-              <Text style={styles.headerSubtitle}>Share with students, clubs & organizers</Text>
+              <Text style={styles.headerTitle}>{postType === 'project' ? 'Share a Build' : postType === 'service' ? 'Offer a Service' : postType === 'idea' ? 'Share an Idea' : postType === 'question' ? 'Report a Problem' : 'Create Post'}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={22} color={Colors.textMuted} />
@@ -220,7 +239,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
           </ScrollView> : null}
 
           {/* Form Scroll View */}
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.formContainer}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.formContainer}>
             {/* Title */}
             <Input
               label={
@@ -314,13 +333,15 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 
             {/* Dynamic Fields for Services */}
             {postType === 'service' ? (
-              <View style={styles.twoColRow}>
-                <View style={{ flex: 1, marginRight: 8 }}>
+              <>
+                <Input label="Service Category" value={serviceCategory} onChangeText={setServiceCategory} placeholder="e.g. Design, Tutoring, Development" />
+                <View style={styles.stackedFields}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
                   <Input
                     label="Pricing"
                     value={servicePricing}
                     onChangeText={setServicePricing}
-                    placeholder="e.g. Free, $20/hr, or Fixed"
+                    placeholder="Free or a numeric starting price"
                   />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -330,8 +351,9 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
                     onChangeText={setServiceAvailability}
                     placeholder="e.g. 10 hrs/wk, Weekends"
                   />
+                  </View>
                 </View>
-              </View>
+              </>
             ) : null}
 
             {/* Dynamic Fields for Event Collaboration */}
@@ -361,7 +383,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
             {/* Dynamic Fields for Projects */}
             {postType === 'project' ? (
               <>
-              <View style={styles.twoColRow}>
+              <View style={styles.stackedFields}>
                 <View style={{ flex: 1, marginRight: 8 }}>
                   <Input
                     label="Live Demo Link (Optional)"
@@ -409,22 +431,12 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
               placeholder="e.g. AI, OpenSource, Design, Hackathon"
             />
 
-            <View style={styles.fieldSection}>
-              <Text style={styles.sectionLabel}>POST IMAGES (UP TO 4)</Text>
-              <TouchableOpacity accessibilityRole="button" onPress={async () => {
-                const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 4, quality: 0.8 });
-                if (!result.canceled) setImages(result.assets.slice(0, 4));
-              }} style={styles.imagePicker}>
-                <Ionicons name="image-outline" size={18} color={Colors.primary} />
-                <Text style={styles.imagePickerText}>{images.length ? 'Change selected images' : 'Choose images'}</Text>
-              </TouchableOpacity>
-              {images.length ? <ScrollView horizontal contentContainerStyle={{ gap: 8, paddingTop: 10 }}>{images.map((image) => <Image key={image.uri} source={{ uri: image.uri }} style={styles.imagePreview} />)}</ScrollView> : null}
-            </View>
+            <VisibilitySelector value={visibility} onChange={setVisibility} />
 
             {/* Submit Action */}
             <View style={styles.submitSection}>
               <Button
-                title={isSubmitting ? 'Publishing...' : 'Publish to Community Feed'}
+                title={isSubmitting ? 'Publishing...' : postType === 'project' ? 'Share Build' : postType === 'service' ? 'Publish Service' : postType === 'idea' ? 'Share Idea' : 'Publish Post'}
                 variant="primary"
                 size="md"
                 onPress={handleSubmit}
@@ -515,6 +527,7 @@ const styles = StyleSheet.create({
   twoColRow: {
     flexDirection: 'row',
   },
+  stackedFields: { width: '100%' },
   fieldSection: {
     marginBottom: 14,
   },
@@ -536,7 +549,4 @@ const styles = StyleSheet.create({
   submitBtn: {
     width: '100%',
   },
-  imagePicker: { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  imagePickerText: { color: Colors.textPrimary, fontSize: 13, fontWeight: '700' },
-  imagePreview: { width: 72, height: 72, borderRadius: 9 },
 });

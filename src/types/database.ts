@@ -24,11 +24,8 @@ export type Database = {
       idea_comments: RelationShape;
       idea_requests: RelationShape;
       idea_sparks: RelationShape;
-      idea_live_collaborators: RelationShape;
-      idea_live_comments: RelationShape;
-      idea_live_requests: RelationShape;
-      idea_live_sparks: RelationShape;
-      idea_live_saves: RelationShape;
+      idea_collaborators: RelationShape;
+      idea_saves: RelationShape;
       contact_requests: RelationShape;
       polls: RelationShape;
       poll_options: RelationShape;
@@ -36,7 +33,7 @@ export type Database = {
     };
     Views: Record<string, RelationShape> & { ideas_feed: RelationShape };
     Functions: Record<string, { Args: Record<string, any>; Returns: any }> & {
-      create_community_poll: { Args: { poll_title: string; poll_description: string; option_values: string[]; poll_external_url?: string | null; poll_closes_at?: string | null }; Returns: string };
+      create_community_poll: { Args: { poll_title: string; poll_description: string; option_values: string[]; poll_external_url?: string | null; poll_closes_at?: string | null; poll_visibility?: 'public' | 'private' }; Returns: string };
       get_community_poll: { Args: { target_poll_id: string }; Returns: Record<string, any> };
     };
     Enums: Record<string, string>;

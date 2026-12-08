@@ -14,17 +14,18 @@ import { useApp } from '../../context/AppContext';
 import { sharedContentService } from '../../services/sharedContentService';
 import { chatService, chatRequestsEnabled } from '../../services/chatService';
 import { supabaseConfigured } from '../../services/supabase';
-import { studentIdeaBookmarksService } from '../../services/studentIdeaBookmarksService';
 import {
-  getDemoIdeaById,
-  getDemoIdeaComments,
-  addDemoIdeaComment,
-  toggleDemoIdeaSpark,
-  requestDemoIdeaCollaboration,
-  getDemoIdeaCollaborators,
-  DemoIdeaCollaborator,
-} from '../../services/demoIdeasService';
+  getIdeaById,
+  toAppIdea,
+  getIdeaComments,
+  deleteIdeaComment,
+  requestIdeaCollaboration,
+  getIdeaCollaborators,
+  updateStudentIdea,
+  type IdeaCollaborator,
+} from '../../services/ideasService';
 import type { Idea, IdeaComment } from '../../types';
+import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
 
 function relativeTime(value: string) {
   const date = new Date(value);
@@ -43,15 +44,14 @@ function safeUrl(value: string) {
 }
 
 export default function IdeaDetailScreen() {
-  const { id = '', isDemo = '' } = useLocalSearchParams<{ id: string; isDemo?: string }>();
-  const { ideas, isLoading, user, toggleUpvoteIdea, toggleBookmarkIdea, addIdeaComment } = useApp();
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const { ideas, isLoading, user, refreshAll, toggleUpvoteIdea, toggleBookmarkIdea, addIdeaComment } = useApp();
   const contextIdea = ideas.find((entry) => entry.id === id);
-  const [remote, setRemote] = useState<{ id: string; idea: Idea | null; isDemoIdea?: boolean } | null>(null);
+  const [remote, setRemote] = useState<{ id: string; idea: Idea | null } | null>(null);
   const [ideaLoadError, setIdeaLoadError] = useState('');
   const [ideaReload, setIdeaReload] = useState(0);
 
   const idea = contextIdea || (remote?.id === id ? remote.idea : null);
-  const isDemoIdea = isDemo === 'true' || Boolean(remote?.isDemoIdea);
 
   const [comments, setComments] = useState<IdeaComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
@@ -62,8 +62,9 @@ export default function IdeaDetailScreen() {
   const [actionBusy, setActionBusy] = useState<'spark' | 'save' | 'report' | 'collab' | ''>('');
   const [bookmarkAvailable, setBookmarkAvailable] = useState(true);
   const [moreActionsVisible, setMoreActionsVisible] = useState(false);
+  const [visibilityBusy, setVisibilityBusy] = useState(false);
 
-  const [collaborators, setCollaborators] = useState<DemoIdeaCollaborator[]>([]);
+  const [collaborators, setCollaborators] = useState<IdeaCollaborator[]>([]);
   const [collabModalVisible, setCollabModalVisible] = useState(false);
   const [collabMessage, setCollabMessage] = useState('');
   const [requestStatus, setRequestStatus] = useState<'pending' | 'accepted' | 'rejected' | null>(null);
@@ -73,107 +74,13 @@ export default function IdeaDetailScreen() {
     let active = true;
 
     async function load() {
-      // First check if marked as demo or try demo idea
-      if (isDemo === 'true') {
-        try {
-          const demoRow = await getDemoIdeaById(id);
-          if (!active) return;
-          if (demoRow) {
-            setIdeaLoadError('');
-            setRequestStatus(demoRow.requestStatus);
-            const mappedIdea: Idea = {
-              id: demoRow.id,
-              title: demoRow.title,
-              tagline: demoRow.ideaType ? `${demoRow.ideaType} · ${demoRow.category || 'Idea'}` : (demoRow.category || ''),
-              problemStatement: demoRow.description,
-              proposedSolution: '',
-              targetAudience: '',
-              category: (demoRow.category || 'Other') as any,
-              ideaType: demoRow.ideaType || undefined,
-              stage: (demoRow.stage || 'Concept') as any,
-              visibility: 'Public',
-              requiredSkills: demoRow.skillsNeeded || [],
-              rolesNeeded: [],
-              roadmap: [],
-              teamSizeNeeded: 4,
-              currentTeamSize: demoRow.collaboratorCount || 1,
-              tags: demoRow.tags || [],
-              upvotes: demoRow.sparkCount || 0,
-              commentsCount: demoRow.commentCount || 0,
-              createdAt: demoRow.createdAt,
-              isUpvoted: demoRow.isSparkedByViewer,
-              isBookmarked: demoRow.isSavedByViewer,
-              collaborationOpen: demoRow.collaborationOpen,
-              creator: {
-                id: demoRow.author.id || '',
-                name: demoRow.author.name,
-                avatar: demoRow.author.avatarUrl || '',
-                college: demoRow.author.college || '',
-                role: demoRow.author.branch || '',
-                studyYear: demoRow.author.studyYear ? `Year ${demoRow.author.studyYear}` : undefined,
-                identity: demoRow.author.identity,
-              },
-            };
-            setRemote({ id, idea: mappedIdea, isDemoIdea: true });
-            return;
-          }
-        } catch {
-          // fall through to sharedContentService
-        }
-      }
-
       try {
-        const rows = await sharedContentService.list<Idea>('ideas', { ids: [id] });
+        const row = await getIdeaById(id);
         if (!active) return;
-        if (rows[0]) {
-          setIdeaLoadError('');
-          setRemote({ id, idea: rows[0], isDemoIdea: false });
-        } else {
-          // Fallback to demo idea lookup
-          const demoRow = await getDemoIdeaById(id);
-          if (!active) return;
-          if (demoRow) {
-            setIdeaLoadError('');
-            setRequestStatus(demoRow.requestStatus);
-            const mappedIdea: Idea = {
-              id: demoRow.id,
-              title: demoRow.title,
-              tagline: demoRow.ideaType ? `${demoRow.ideaType} · ${demoRow.category || 'Idea'}` : (demoRow.category || ''),
-              problemStatement: demoRow.description,
-              proposedSolution: '',
-              targetAudience: '',
-              category: (demoRow.category || 'Other') as any,
-              ideaType: demoRow.ideaType || undefined,
-              stage: (demoRow.stage || 'Concept') as any,
-              visibility: 'Public',
-              requiredSkills: demoRow.skillsNeeded || [],
-              rolesNeeded: [],
-              roadmap: [],
-              teamSizeNeeded: 4,
-              currentTeamSize: demoRow.collaboratorCount || 1,
-              tags: demoRow.tags || [],
-              upvotes: demoRow.sparkCount || 0,
-              commentsCount: demoRow.commentCount || 0,
-              createdAt: demoRow.createdAt,
-              isUpvoted: demoRow.isSparkedByViewer,
-              isBookmarked: demoRow.isSavedByViewer,
-              collaborationOpen: demoRow.collaborationOpen,
-              creator: {
-                id: demoRow.author.id || '',
-                name: demoRow.author.name,
-                avatar: demoRow.author.avatarUrl || '',
-                college: demoRow.author.college || '',
-                role: demoRow.author.branch || '',
-                studyYear: demoRow.author.studyYear ? `Year ${demoRow.author.studyYear}` : undefined,
-                identity: demoRow.author.identity,
-              },
-            };
-            setRemote({ id, idea: mappedIdea, isDemoIdea: true });
-          } else {
-            setIdeaLoadError('This idea could not be loaded. Check your connection and try again.');
-            setRemote({ id, idea: null });
-          }
-        }
+        setIdeaLoadError('');
+        setRequestStatus(row?.requestStatus || null);
+        setRemote({ id, idea: row ? toAppIdea(row) : null });
+        if (!row) setIdeaLoadError('This idea could not be loaded. It may have been removed or is no longer available.');
       } catch {
         if (active) {
           setIdeaLoadError('This idea could not be loaded. Check your connection and try again.');
@@ -184,15 +91,14 @@ export default function IdeaDetailScreen() {
 
     void load();
     return () => { active = false; };
-  }, [id, contextIdea, isDemo, ideaReload]);
+  }, [id, contextIdea, ideaReload]);
 
   const loadComments = useCallback(async () => {
     if (!id || !supabaseConfigured) { setCommentsLoading(false); return; }
     setCommentsLoading(true); setCommentError('');
     try {
-      if (isDemoIdea) {
-        const demoComments = await getDemoIdeaComments(id);
-        setComments(demoComments.map((c) => ({
+      const ideaComments = await getIdeaComments(id);
+      setComments(ideaComments.map((c) => ({
           id: c.id,
           userId: c.authorId,
           userName: c.authorName,
@@ -202,61 +108,50 @@ export default function IdeaDetailScreen() {
           createdAt: c.createdAt,
           likes: 0,
         })));
-      } else {
-        setComments(await sharedContentService.ideaComments(id));
-      }
     }
     catch (cause) { setCommentError(cause instanceof Error ? cause.message : 'Comments could not be loaded.'); }
     finally { setCommentsLoading(false); }
-  }, [id, isDemoIdea]);
+  }, [id]);
 
   const loadEngagement = useCallback(async () => {
     if (!id || !supabaseConfigured) return;
     try {
-      if (isDemoIdea) {
-        const demoIdea = await getDemoIdeaById(id);
-        if (demoIdea) {
-          let isSavedByViewer = false;
-          try {
-            isSavedByViewer = await studentIdeaBookmarksService.isSaved(id);
-            setBookmarkAvailable(true);
-          } catch (cause) {
-            setBookmarkAvailable(false);
-            if (__DEV__) console.warn('[Idea bookmark] Persistent bookmarks unavailable. Apply migration 009.', cause);
-          }
-          setEngagement({
-            sparkCount: demoIdea.sparkCount ?? 0,
-            commentCount: demoIdea.commentCount ?? 0,
-            isSparkedByViewer: demoIdea.isSparkedByViewer,
-            isSavedByViewer,
-          });
-          setRequestStatus(demoIdea.requestStatus);
-        }
-      } else {
-        setEngagement(await sharedContentService.ideaEngagement(id));
-      }
+      const ideaRecord = await getIdeaById(id);
+      if (!ideaRecord) return;
+      setBookmarkAvailable(ideaRecord.bookmarkAvailable);
+      setEngagement({
+        sparkCount: ideaRecord.sparkCount ?? 0,
+        commentCount: ideaRecord.commentCount ?? 0,
+        isSparkedByViewer: ideaRecord.isSparkedByViewer,
+        isSavedByViewer: ideaRecord.isSavedByViewer,
+      });
+      setRequestStatus(ideaRecord.requestStatus);
     }
     catch { setEngagement(null); }
-  }, [id, isDemoIdea]);
+  }, [id]);
 
   const loadCollaborators = useCallback(async () => {
-    if (!id || !isDemoIdea || !supabaseConfigured) return;
+    if (!id || !supabaseConfigured) return;
     try {
-      setCollaborators(await getDemoIdeaCollaborators(id));
+      setCollaborators(await getIdeaCollaborators(id));
     } catch {
       setCollaborators([]);
     }
-  }, [id, isDemoIdea]);
+  }, [id]);
 
   useEffect(() => { void Promise.resolve().then(loadComments); }, [loadComments]);
   useEffect(() => { void Promise.resolve().then(loadEngagement); }, [loadEngagement]);
+  useEffect(() => subscribeSavedContentChanges((change) => {
+    if (change.kind !== 'idea' || change.id !== id) return;
+    setEngagement((current) => ({ ...(current || { sparkCount: idea?.upvotes || 0, commentCount: idea?.commentsCount || 0, isSparkedByViewer: Boolean(idea?.isUpvoted), isSavedByViewer: Boolean(idea?.isBookmarked) }), isSavedByViewer: change.saved }));
+  }), [id, idea?.upvotes, idea?.commentsCount, idea?.isUpvoted, idea?.isBookmarked]);
   useEffect(() => { void Promise.resolve().then(loadCollaborators); }, [loadCollaborators]);
 
   const shareIdea = async () => {
     if (!idea) return;
     const shareUrl = Platform.OS === 'web' && typeof window !== 'undefined'
-      ? `${window.location.origin}/ideahub/${encodeURIComponent(idea.id)}?isDemo=${isDemoIdea ? 'true' : 'false'}`
-      : `studos://ideahub/${encodeURIComponent(idea.id)}?isDemo=${isDemoIdea ? 'true' : 'false'}`;
+      ? `${window.location.origin}/ideahub/${encodeURIComponent(idea.id)}`
+      : `studos://ideahub/${encodeURIComponent(idea.id)}`;
     const message = `${idea.title}\n\n${shareUrl}`;
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.share) {
@@ -281,11 +176,7 @@ export default function IdeaDetailScreen() {
       return { ...base, isSparkedByViewer: !wasSparked, sparkCount: Math.max(0, base.sparkCount + (wasSparked ? -1 : 1)) };
     });
     try {
-      if (isDemoIdea) {
-        await toggleDemoIdeaSpark(idea.id, user.id);
-      } else {
-        await toggleUpvoteIdea(idea.id);
-      }
+      await toggleUpvoteIdea(idea.id);
       await loadEngagement();
     }
     catch (cause) {
@@ -305,12 +196,8 @@ export default function IdeaDetailScreen() {
       isSavedByViewer: !wasSaved,
     }));
     try {
-      if (isDemoIdea) {
-        if (!bookmarkAvailable) throw new Error('Idea bookmarks are unavailable until the secure bookmark migration is applied.');
-        await studentIdeaBookmarksService.toggle(idea.id);
-      } else {
-        await toggleBookmarkIdea(idea.id);
-      }
+      if (!bookmarkAvailable) throw new Error('Idea bookmarks are temporarily unavailable. Please try again later.');
+      await toggleBookmarkIdea(idea.id);
       await loadEngagement();
     }
     catch (cause) {
@@ -325,22 +212,8 @@ export default function IdeaDetailScreen() {
     if (!idea || !content || commentBusy) return;
     setCommentBusy(true); setCommentError('');
     try {
-      if (isDemoIdea) {
-        const savedDemo = await addDemoIdeaComment(idea.id, content);
-        setComments((current) => [...current, {
-          id: savedDemo.id,
-          userId: savedDemo.authorId,
-          userName: savedDemo.authorName,
-          userAvatar: savedDemo.avatarUrl || '',
-          userRole: savedDemo.branch || '',
-          content: savedDemo.body,
-          createdAt: savedDemo.createdAt,
-          likes: 0,
-        }]);
-      } else {
-        const saved = await addIdeaComment(idea.id, content);
-        setComments((current) => [...current, saved]);
-      }
+      const saved = await addIdeaComment(idea.id, content);
+      setComments((current) => [...current, saved]);
       setCommentText('');
       await loadEngagement();
     }
@@ -352,7 +225,7 @@ export default function IdeaDetailScreen() {
     if (!collabMessage.trim() || !idea || actionBusy) return;
     setActionBusy('collab');
     try {
-      await requestDemoIdeaCollaboration(idea.id, collabMessage.trim());
+      await requestIdeaCollaboration(idea.id, collabMessage.trim());
       setRequestStatus('pending');
       setCollabModalVisible(false);
       setCollabMessage('');
@@ -383,7 +256,7 @@ export default function IdeaDetailScreen() {
       const conversationId = await chatService.existingConversation(author.id);
       if (conversationId) router.push({ pathname: '/chat/[id]', params: { id: conversationId } } as never);
       else if (chatRequestsEnabled) router.push({ pathname: '/messages', params: { recipient: author.id } } as never);
-      else Alert.alert('Messaging setup required', 'Chat requests are not available until the reviewed database migration is deployed and verified.');
+      else Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
     } catch (cause) {
       Alert.alert('Could not open chat', cause instanceof Error ? cause.message : 'Please try again.');
     }
@@ -392,6 +265,39 @@ export default function IdeaDetailScreen() {
   const authorProfile = () => {
     if (!idea?.creator.identity) return;
     router.push(`/student/${idea.creator.identity.type}/${idea.creator.identity.id}` as never);
+  };
+
+  const changeVisibility = async () => {
+    if (!idea || idea.creator.id !== user.id || visibilityBusy) return;
+    const nextVisibility = idea.visibility === 'Private' ? 'public' : 'private';
+    setVisibilityBusy(true);
+    try {
+      const githubUrl = idea.resources?.find((item) => /github\.com/i.test(item.url))?.url;
+      const youtubeUrl = idea.resources?.find((item) => /youtube\.com|youtu\.be/i.test(item.url))?.url;
+      const updated = await updateStudentIdea(idea.id, {
+        title: idea.title,
+        description: idea.problemStatement || idea.tagline || idea.proposedSolution,
+        problemStatement: idea.problemStatement,
+        proposedSolution: idea.proposedSolution,
+        targetAudience: idea.targetAudience,
+        category: idea.category,
+        ideaType: idea.ideaType,
+        stage: idea.stage,
+        tags: idea.tags,
+        skillsNeeded: idea.requiredSkills,
+        rolesNeeded: idea.rolesNeeded,
+        collaborationOpen: idea.collaborationOpen,
+        githubUrl,
+        youtubeUrl,
+        links: idea.resources?.map((resource) => resource.url) || [],
+        visibility: nextVisibility,
+      });
+      setRemote({ id: idea.id, idea: toAppIdea(updated) });
+      setMoreActionsVisible(false);
+      await refreshAll();
+    } catch (cause) {
+      Alert.alert('Could not change visibility', cause instanceof Error ? cause.message : 'Please try again.');
+    } finally { setVisibilityBusy(false); }
   };
 
   if (!idea) return (
@@ -493,7 +399,7 @@ export default function IdeaDetailScreen() {
                 ) : (
                   <Text style={styles.muted}>The creator is looking for student collaborators to build this together.</Text>
                 )}
-                {!requestStatus && isDemoIdea ? (
+                {!requestStatus ? (
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Request to collaborate"
@@ -533,7 +439,7 @@ export default function IdeaDetailScreen() {
             {commentsLoading ? <ActivityIndicator color={Colors.primary} style={styles.commentLoading} /> : commentError ? <View style={styles.errorState}><Text accessibilityRole="alert" style={styles.errorText}>{commentError}</Text><TouchableOpacity onPress={() => { void loadComments(); }}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View> : comments.length ? comments.map((comment) => <View key={comment.id} style={styles.commentRow}>
               <Avatar uri={comment.userAvatar} name={comment.userName} size={36} />
               <View style={styles.commentContent}><View style={styles.commentHeader}><Text style={styles.commentName}>{comment.userName}</Text><Text style={styles.commentTime}>{relativeTime(comment.createdAt)}</Text></View><Text selectable style={styles.commentText}>{comment.content}</Text></View>
-              {comment.userId === user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete your comment" style={styles.deleteComment} onPress={() => Alert.alert('Delete comment?', 'This removes your comment from the discussion.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void sharedContentService.removeIdeaComment(comment.id).then(() => { setComments((rows) => rows.filter((row) => row.id !== comment.id)); void loadEngagement(); }).catch((cause) => Alert.alert('Comment not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted} /></TouchableOpacity> : null}
+              {comment.userId === user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete your comment" style={styles.deleteComment} onPress={() => Alert.alert('Delete comment?', 'This removes your comment from the discussion.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deleteIdeaComment(comment.id).then(() => { setComments((rows) => rows.filter((row) => row.id !== comment.id)); void loadEngagement(); }).catch((cause) => Alert.alert('Comment not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted} /></TouchableOpacity> : null}
             </View>) : <Text style={styles.emptyComments}>Be the first to share a useful question or suggestion.</Text>}
 
             <View style={styles.composer}>
@@ -595,6 +501,7 @@ export default function IdeaDetailScreen() {
         <View style={styles.modalOverlay}><View style={styles.modalContent}>
           <View style={styles.modalHeader}><Text style={styles.modalTitle}>Idea actions</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close idea actions" onPress={() => setMoreActionsVisible(false)} style={styles.modalCloseBtn}><Ionicons name="close" size={20} color={Colors.textMuted} /></TouchableOpacity></View>
           <TouchableOpacity accessibilityRole="button" style={styles.moreActionRow} onPress={() => { setMoreActionsVisible(false); void shareIdea(); }}><Ionicons name="share-outline" size={19} color={Colors.textPrimary} /><Text style={styles.moreActionText}>Share idea</Text></TouchableOpacity>
+          {idea.creator.id === user.id ? <TouchableOpacity accessibilityRole="button" disabled={visibilityBusy} style={styles.moreActionRow} onPress={() => void changeVisibility()}><Ionicons name={idea.visibility === 'Private' ? 'globe-outline' : 'lock-closed-outline'} size={19} color={Colors.textPrimary} /><Text style={styles.moreActionText}>{visibilityBusy ? 'Updating visibility…' : idea.visibility === 'Private' ? 'Make public' : 'Make private'}</Text></TouchableOpacity> : null}
           {idea.creator.identity?.type === 'real' && idea.creator.id !== user.id ? <TouchableOpacity accessibilityRole="button" style={styles.moreActionRow} onPress={() => { void messageAuthor(); }}><Ionicons name="chatbubble-outline" size={19} color={Colors.textPrimary} /><Text style={styles.moreActionText}>Message author</Text></TouchableOpacity> : null}
           <TouchableOpacity accessibilityRole="button" style={styles.moreActionRow} onPress={() => { setMoreActionsVisible(false); reportIdea(); }}><Ionicons name="flag-outline" size={19} color={Colors.error} /><Text style={[styles.moreActionText, { color: Colors.error }]}>Report idea</Text></TouchableOpacity>
         </View></View>

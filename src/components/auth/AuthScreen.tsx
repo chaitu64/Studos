@@ -1,41 +1,30 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Link, router } from 'expo-router';
-import * as Linking from 'expo-linking';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { authService, SignupInput } from '../../services/authService';
+import { authErrorMessage, authService, getAuthCallbackUrl, getPasswordRecoveryUrl, SignupInput } from '../../services/authService';
 import { useAuth } from '../../context/AuthContext';
 import { Colors, Typography, Spacing } from '../../constants/theme';
-import AcademicIdentityFields from '../academic/AcademicIdentityFields';
-import SearchableMultiSelect from '../academic/SearchableMultiSelect';
-import { interestSuggestions, normalizeSelections, skillSuggestions, validProfileUrl } from '../../data/profileOptions';
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const signupSteps = ['Account', 'Academic Identity', 'Your Profile'];
-
 export default function AuthScreen({ mode }: { mode: Mode }) {
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [step, setStep] = useState(1);
+  const params = useLocalSearchParams<{ email?: string; notice?: string }>();
+  const initialEmail = typeof params.email === 'string' ? params.email : '';
+  const [fields, setFields] = useState<Record<string, string>>(() => ({ email: initialEmail }));
   const [passwordVisible, setPasswordVisible] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [branchNeedsReview, setBranchNeedsReview] = useState(false);
-  const [studyYearNeedsReview, setStudyYearNeedsReview] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(typeof params.notice === 'string' ? params.notice : '');
   const [needsVerification, setNeedsVerification] = useState(false);
+  const signupInFlight = useRef(false);
   const { configurationError, authError } = useAuth();
   const set = (key: string, value: string) => setFields((current) => ({ ...current, [key]: value }));
   const fieldValue = (key: string) => fields[key] ?? '';
-  const setAcademicField = (key: 'college' | 'degree' | 'branch' | 'studyYear' | 'graduationYear', value: string) => {
-    const fieldKey = key === 'studyYear' ? 'study_year' : key === 'graduationYear' ? 'graduation_year' : key;
-    set(fieldKey, value);
-  };
-
   const signInWithGoogle = async () => {
     setError(''); setNotice(''); setBusy(true);
     try {
-      const redirectTo = Linking.createURL('auth-callback');
+      const redirectTo = getAuthCallbackUrl();
       const { data, error: authError } = await authService.signInWithGoogle(redirectTo, Platform.OS !== 'web');
       if (authError) throw authError;
       if (Platform.OS === 'web') return;
@@ -49,57 +38,48 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
       const code = callback.searchParams.get('code');
       if (!code) throw new Error('Google sign-in did not return an authorization code.');
       router.replace({ pathname: '/auth-callback', params: { code } });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Google sign-in failed. Try again.'); }
+    } catch (cause) { setError(authErrorMessage(cause, 'Google sign-in failed. Try again.')); }
     finally { setBusy(false); }
-  };
-
-  const validateStep = () => {
-    if (step === 1) {
-      if (!emailPattern.test((fields.email || '').trim())) return 'Enter a valid email address.';
-      if ((fields.password || '').length < 8) return 'Use a password with at least 8 characters.';
-      if (fields.password !== fields.confirmPassword) return 'Your passwords do not match.';
-    } else if (step === 2) {
-      if (!fields.college?.trim() || !fields.degree?.trim() || !fields.branch?.trim()) return 'Add your college, degree and branch to continue.';
-      if (branchNeedsReview) return 'Review the saved branch for your selected degree. Choose a relevant option or re-enter it manually.';
-      if (studyYearNeedsReview) return 'Choose a study year for the selected degree.';
-      if (!/^[1-8]$/.test(fields.study_year || '')) return 'Study year must be from 1 to 8.';
-      const gradYear = Number(fields.graduation_year);
-      if (!/^\d{4}$/.test(fields.graduation_year || '') || gradYear < 2000 || gradYear > 2200) return 'Enter a valid graduation year.';
-    } else {
-      if (!fields.first_name?.trim() || !fields.last_name?.trim()) return 'Add your first and last name.';
-      if (!validProfileUrl('github', fields.github_url || '')) return 'Enter a valid GitHub profile URL using https://github.com/username.';
-      if (!validProfileUrl('linkedin', fields.linkedin_url || '')) return 'Enter a valid LinkedIn profile URL.';
-      if (!validProfileUrl('portfolio', fields.portfolio_url || '')) return 'Enter a valid HTTPS portfolio URL.';
-    }
-    return '';
   };
 
   const submitSignup = async () => {
-    const payload: SignupInput = {
-      email: fieldValue('email').trim(), password: fieldValue('password'),
-      first_name: fieldValue('first_name').trim(), middle_name: fieldValue('middle_name').trim(), last_name: fieldValue('last_name').trim(),
-      college: fieldValue('college').trim(), degree: fieldValue('degree').trim(), branch: fieldValue('branch').trim(),
-      study_year: Number(fieldValue('study_year')), graduation_year: Number(fieldValue('graduation_year')),
-      bio: fieldValue('bio').trim(), phone_number: fieldValue('phone_number').trim(),
-      skills: normalizeSelections(splitList(fieldValue('skills'))), interests: normalizeSelections(splitList(fieldValue('interests'))),
-      github_url: fieldValue('github_url').trim(), linkedin_url: fieldValue('linkedin_url').trim(), portfolio_url: fieldValue('portfolio_url').trim(),
-    };
-    setBusy(true); setError(''); setNotice('');
+    if (signupInFlight.current) return;
+    signupInFlight.current = true;
+    const email = fieldValue('email').trim().toLowerCase();
+    const payload: SignupInput = { email, password: fieldValue('password') };
+    setBusy(true); setError(''); setNotice(''); setNeedsVerification(false);
     try {
-      const { data, error: authError } = await authService.signUp(payload, Linking.createURL('auth-callback'));
-      if (authError) throw authError;
-      if (!data.session) setNotice('Your account is ready. Check your email to confirm it, then sign in to finish your profile.');
-      else router.replace('/onboarding');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Account creation failed. Please try again.'); }
-    finally { setBusy(false); }
+      const { data, error: authError } = await authService.signUp(payload, getAuthCallbackUrl());
+      if (authError) {
+        const details = authError as { code?: string; message?: string };
+        if (details.code === 'user_already_exists' || details.code === 'email_exists' || /already registered|already exists/i.test(details.message || '')) {
+          setFields({ email });
+          router.replace({ pathname: '/verify-email', params: { email, notice: 'This email may already have an account. Log in if it is confirmed, or request another confirmation email.' } });
+          return;
+        }
+        throw authError;
+      }
+      setFields({ email });
+      if (data.user?.identities?.length === 0) {
+        router.replace({ pathname: '/verify-email', params: { email, notice: 'This email may already have an account. Log in if it is confirmed, or request another confirmation email.' } });
+        return;
+      }
+      if (data.session && data.user?.email_confirmed_at) router.replace('/onboarding');
+      else router.replace({ pathname: '/verify-email', params: { email } });
+    } catch (cause) {
+      const details = cause as { code?: string; name?: string; message?: string };
+      if (/AuthRetryableFetchError|error sending confirmation email/i.test(`${details?.code || ''} ${details?.name || ''} ${details?.message || ''}`)) setNeedsVerification(true);
+      setError(authErrorMessage(cause, 'Account creation failed. Please try again.'));
+    }
+    finally { signupInFlight.current = false; setBusy(false); }
   };
 
   const submit = async () => {
-    setError(''); setNotice('');
+    setError(''); setNotice(''); setNeedsVerification(false);
     if (mode === 'signup') {
-      const validation = validateStep();
-      if (validation) { setError(validation); return; }
-      if (step < 3) { setStep((current) => current + 1); return; }
+      if (!emailPattern.test(fieldValue('email').trim())) { setError('Enter a valid email address.'); return; }
+      if (fieldValue('password').length < 8) { setError('Use a password with at least 8 characters.'); return; }
+      if (fieldValue('password') !== fieldValue('confirmPassword')) { setError('Your passwords do not match.'); return; }
       await submitSignup(); return;
     }
     if (mode !== 'reset' && !emailPattern.test((fields.email || '').trim())) return setError('Enter a valid email address.');
@@ -108,9 +88,16 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     try {
       if (mode === 'login') {
         const { error: authError } = await authService.signIn(fields.email, fields.password);
-        if (authError) { if ('code' in authError && authError.code === 'email_not_confirmed') setNeedsVerification(true); throw authError; }
+        if (authError) {
+          const details = authError as { code?: string };
+          if (details.code === 'email_not_confirmed' || details.code === 'user_not_confirmed' || details.code === 'email_not_verified') {
+            router.replace({ pathname: '/verify-email', params: { email: fieldValue('email').trim().toLowerCase(), notice: 'Confirm your email before logging in, or request another confirmation email.' } });
+            return;
+          }
+          throw authError;
+        }
       } else if (mode === 'forgot') {
-        const { error: resetError } = await authService.resetPassword(fields.email, Linking.createURL('reset-password'));
+        const { error: resetError } = await authService.resetPassword(fields.email, getPasswordRecoveryUrl());
         if (resetError) throw resetError;
         setNotice('If an account uses that email, a password reset link is on its way.');
       } else {
@@ -118,7 +105,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
         if (authError) throw authError;
         setNotice('Your password has been updated.'); router.replace('/(tabs)');
       }
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Authentication failed. Try again.'); }
+    } catch (cause) { setError(authErrorMessage(cause, 'Authentication failed. Try again.')); }
     finally { setBusy(false); }
   };
 
@@ -132,25 +119,20 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
   return <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
     <View style={styles.brand}><Text style={styles.logo}>STUDOS</Text><Text style={styles.eyebrow}>LEARN · BUILD · CONNECT</Text><Text style={styles.title}>{title}</Text><Text style={styles.subtitle}>{mode === 'signup' ? 'Find your people. Build what matters.' : 'Your student community, ready when you are.'}</Text></View>
     {configurationError ? <Text accessibilityRole="alert" style={styles.error}>{configurationError}</Text> : null}{authError ? <Text accessibilityRole="alert" style={styles.error}>{authError}</Text> : null}
-    {mode === 'signup' ? <View style={styles.progress} accessibilityLabel={`Step ${step} of 3 - ${signupSteps[step - 1]}`}><Text style={styles.stepCaption}>Step {step} of 3 - {signupSteps[step - 1]}</Text><View style={styles.progressTrack}>{signupSteps.map((label, index) => <View key={label} accessibilityLabel={label} style={[styles.progressSegment, index < step && styles.progressActive]}/>)}</View></View> : null}
-    {authMode && (mode === 'login' || step === 1) ? <>
+    {authMode ? <>
       <View style={styles.emailForm}>{input('email', 'Email address', { email: true })}{input('password', 'Password', { secure: true })}{mode === 'signup' ? input('confirmPassword', 'Confirm password', { secure: true }) : null}</View>
       {mode === 'signup' ? <View style={styles.actions}><TouchableOpacity disabled={busy || Boolean(configurationError)} onPress={() => void submit()} accessibilityRole="button" style={[styles.primary, (busy || Boolean(configurationError)) && styles.disabled]}>{busy ? <ActivityIndicator color="#FFF"/> : <Text style={styles.primaryText}>Create account</Text>}</TouchableOpacity></View> : null}
       {mode === 'signup' ? <View style={styles.divider}><View style={styles.dividerLine}/><Text style={styles.dividerText}>or continue with</Text><View style={styles.dividerLine}/></View> : null}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Continue with Google" disabled={busy || Boolean(configurationError)} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text style={styles.googleMark}>G</Text><Text style={styles.googleText}>{busy ? 'Connecting to Google...' : 'Continue with Google'}</Text>{busy ? <ActivityIndicator size="small" color={Colors.primary}/> : null}</TouchableOpacity>
     </> : null}
-    {mode === 'signup' && step === 2 ? <AcademicIdentityFields college={fieldValue('college')} degree={fieldValue('degree')} branch={fieldValue('branch')} studyYear={fieldValue('study_year')} graduationYear={fieldValue('graduation_year')} onChange={setAcademicField} onBranchReviewChange={setBranchNeedsReview} onStudyYearReviewChange={setStudyYearNeedsReview}/> : null}
-    {mode === 'signup' && step === 3 ? <View style={styles.form}>{input('first_name', 'First name')}{input('middle_name', 'Middle name (optional)')}{input('last_name', 'Last name')}{input('phone_number', 'Phone number (private, optional)', { numeric: true })}{input('bio', 'A little about you (optional)', { multiline: true })}<SearchableMultiSelect label="Skills" values={splitList(fieldValue('skills'))} suggestions={skillSuggestions} onChange={(values) => set('skills', values.join(', '))}/><SearchableMultiSelect label="Interests" values={splitList(fieldValue('interests'))} suggestions={interestSuggestions} onChange={(values) => set('interests', values.join(', '))}/>{input('github_url', 'GitHub URL (optional)')}{input('linkedin_url', 'LinkedIn URL (optional)')}{input('portfolio_url', 'Portfolio URL (optional)')}</View> : null}
     {mode !== 'login' && mode !== 'signup' ? <View style={styles.form}>{mode !== 'reset' ? input('email', 'Email address', { email: true }) : null}{mode !== 'forgot' ? input('password', 'New password (8+ characters)', { secure: true }) : null}</View> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}{notice ? <Text accessibilityRole="alert" style={styles.success}>{notice}</Text> : null}
-    {needsVerification ? <TouchableOpacity accessibilityRole="button" onPress={async () => { try { const { error: resendError } = await authService.resendVerification(fields.email); if (resendError) throw resendError; setNotice('Verification email sent. Check your inbox and spam folder.'); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not resend verification.'); } }}><Text style={styles.link}>Resend verification email</Text></TouchableOpacity> : null}
-    {mode !== 'signup' || step > 1 ? <View style={styles.actions}>{mode === 'signup' && step > 1 ? <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => { setError(''); setStep((current) => current - 1); }} style={styles.back}><Text style={styles.backText}>Back</Text></TouchableOpacity> : null}<TouchableOpacity disabled={busy || Boolean(configurationError)} onPress={() => void submit()} accessibilityRole="button" style={[styles.primary, (busy || Boolean(configurationError)) && styles.disabled]}>{busy ? <ActivityIndicator color="#FFF"/> : <Text style={styles.primaryText}>{mode === 'signup' ? step === 3 ? 'Create account' : 'Continue' : mode === 'login' ? 'Log in' : mode === 'reset' ? 'Update password' : 'Send reset link'}</Text>}</TouchableOpacity></View> : null}
+    {needsVerification ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace({ pathname: '/verify-email', params: { email: fieldValue('email').trim().toLowerCase() } })}><Text style={styles.link}>Continue to email verification</Text></TouchableOpacity> : null}
+    {mode !== 'signup' ? <View style={styles.actions}><TouchableOpacity disabled={busy || Boolean(configurationError)} onPress={() => void submit()} accessibilityRole="button" style={[styles.primary, (busy || Boolean(configurationError)) && styles.disabled]}>{busy ? <ActivityIndicator color="#FFF"/> : <Text style={styles.primaryText}>{mode === 'login' ? 'Log in' : mode === 'reset' ? 'Update password' : 'Send reset link'}</Text>}</TouchableOpacity></View> : null}
     {mode === 'login' ? <Link href="/forgot-password" style={styles.link}>Forgot password?</Link> : null}
     {mode !== 'reset' && mode !== 'forgot' ? <View style={styles.footer}><Text style={styles.subtitle}>{mode === 'login' ? 'New to StuDos? ' : 'Already have an account? '}</Text><Link href={mode === 'login' ? '/signup' : '/login'} style={mode === 'signup' ? styles.signupLoginLink : styles.link}>{mode === 'login' ? 'Create account' : 'Log in'}</Link></View> : null}
   </ScrollView></KeyboardAvoidingView>;
 }
-
-function splitList(value?: string) { return [...new Set((value || '').split(',').map((item) => item.trim()).filter(Boolean))]; }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background }, content: { flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', justifyContent: 'center', paddingHorizontal: Spacing.xl, paddingVertical: 24, gap: 12 },

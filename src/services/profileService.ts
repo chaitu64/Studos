@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js';
 import { UserProfile } from '../types';
 import { requireSupabase } from './supabase';
 import { normalizeSelections, validProfileUrl } from '../data/profileOptions';
+import { resolveProfileAvatar } from './profileMediaService';
 
 export const authIdentityProfile = (user: User): UserProfile => {
   const id = user.id;
@@ -29,6 +30,7 @@ export const authIdentityProfile = (user: User): UserProfile => {
     interests: Array.isArray(metadata.interests) ? metadata.interests.map(String) : [],
     githubUrl: String(metadata.github_url || '') || undefined, linkedinUrl: String(metadata.linkedin_url || '') || undefined,
     portfolioUrl: String(metadata.portfolio_url || '') || undefined, phoneNumber: String(metadata.phone_number || ''),
+    openToTeams: false,
   };
 };
 
@@ -54,7 +56,7 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
     throw ensureError;
   }
   const { data, error: profileError } = await db.from('profiles')
-    .select('id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,onboarding_completed')
+    .select('id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed,created_at,updated_at')
     .eq('auth_user_id', id).maybeSingle();
   if (profileError) throw profileError;
   const profileLinksAvailable = true;
@@ -65,15 +67,14 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   else if (privateResult.error.code !== '42P01' && privateResult.error.code !== 'PGRST205' && privateResult.error.code !== '42703') throw privateResult.error;
 
   if (!data) return { ...safeBase, collegeEmail: privateData?.college_email || '', dateOfBirth: privateData?.date_of_birth || '', profileLinksAvailable, onboardingCompleted: false };
+  const avatar = await resolveProfileAvatar(data.avatar_url);
   const profileName = [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' ').trim();
-  const metadata = user.user_metadata || {};
-  const metadataName = String(metadata.full_name || metadata.name || '').trim();
   return {
     ...safeBase,
-    name: profileName || metadataName || safeBase.name,
-    givenName: data.first_name || authBase.givenName,
-    middleName: data.middle_name || undefined,
-    familyName: data.last_name || authBase.familyName,
+    name: profileName || authBase.name,
+    givenName: data.first_name || authBase.givenName || '',
+    middleName: data.middle_name || authBase.middleName || undefined,
+    familyName: data.last_name || authBase.familyName || '',
     email: user.email || '',
     emailVerified: Boolean(user.email_confirmed_at),
     college: data.college || '', branch: data.branch || '', degree: data.degree || '',
@@ -83,7 +84,9 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
     githubUrl: data.github_url || undefined, linkedinUrl: data.linkedin_url || undefined,
     portfolioUrl: data.portfolio_url || undefined, profileLinksAvailable,
     onboardingCompleted: Boolean(data.onboarding_completed),
-    avatar: (user.app_metadata?.provider === 'google' ? String(metadata.avatar_url || metadata.picture || '') : '') || data.avatar_url || String(metadata.avatar_url || metadata.picture || ''),
+    openToTeams: Boolean(data.open_to_teams),
+    avatar: avatar.url || authBase.avatar,
+    avatarStoragePath: avatar.storagePath,
     collegeEmail: privateData?.college_email || '', dateOfBirth: privateData?.date_of_birth || '', phoneNumber: privateData?.phone_number || '',
   };
 }
@@ -95,8 +98,10 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   if (!validProfileUrl('github', updated.githubUrl ?? current.githubUrl ?? '')) throw new Error('Enter a valid GitHub profile URL.');
   if (!validProfileUrl('linkedin', updated.linkedinUrl ?? current.linkedinUrl ?? '')) throw new Error('Enter a valid LinkedIn profile URL.');
   if (!validProfileUrl('portfolio', updated.portfolioUrl ?? current.portfolioUrl ?? '')) throw new Error('Enter a valid HTTPS portfolio URL.');
-  const avatar = updated.avatar ?? current.avatar ?? '';
-  if (avatar.trim() && !validProfileUrl('portfolio', avatar)) throw new Error('Profile image URLs must use HTTPS.');
+  const avatar = updated.avatarStoragePath !== undefined
+    ? updated.avatarStoragePath || updated.avatar || ''
+    : updated.avatar ?? current.avatarStoragePath ?? current.avatar ?? '';
+  if (avatar.trim() && !updated.avatarStoragePath && !validProfileUrl('portfolio', avatar)) throw new Error('Profile image URLs must use HTTPS.');
   const skills = normalizeSelections(updated.skills ?? current.skills);
   const interests = normalizeSelections(updated.interests ?? current.interests);
   const parts = (updated.name ?? current.name).trim().split(/\s+/).filter(Boolean);
@@ -106,11 +111,12 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
     first_name: updated.givenName ?? firstName, middle_name: updated.middleName ?? (parts.join(' ') || ''),
     last_name: updated.familyName ?? lastName, college: updated.college ?? current.college,
     degree: updated.degree ?? current.degree, branch: updated.branch ?? current.branch ?? '',
-    study_year: updated.studyYear ?? current.studyYear ?? '', graduation_year: updated.gradYear ?? current.gradYear ?? '',
+    study_year: updated.studyYear ?? current.studyYear ?? '', graduation_year: (updated.gradYear ?? current.gradYear ?? '').trim() ? Number(updated.gradYear ?? current.gradYear) : null,
     bio: updated.shortBio ?? current.shortBio, skills,
     interests, avatar_url: avatar,
     github_url: updated.githubUrl ?? current.githubUrl ?? '', linkedin_url: updated.linkedinUrl ?? current.linkedinUrl ?? '',
     portfolio_url: updated.portfolioUrl ?? current.portfolioUrl ?? '', phone_number: updated.phoneNumber ?? current.phoneNumber ?? '',
+    open_to_teams: updated.openToTeams ?? current.openToTeams ?? false,
     college_email: updated.collegeEmail ?? current.collegeEmail ?? '', date_of_birth: updated.dateOfBirth ?? current.dateOfBirth ?? '',
   };
   const { error: saveError } = await db.rpc('save_student_profile', { p_profile: payload });

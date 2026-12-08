@@ -8,35 +8,53 @@ const authService = await readFile(new URL('../src/services/authService.ts', imp
 const supabase = await readFile(new URL('../src/services/supabase.ts', import.meta.url), 'utf8');
 const authContext = await readFile(new URL('../src/context/AuthContext.tsx', import.meta.url), 'utf8');
 const appContext = await readFile(new URL('../src/context/AppContext.tsx', import.meta.url), 'utf8');
+const callbackUrl = await readFile(new URL('../src/services/authCallbackUrl.ts', import.meta.url), 'utf8');
 
-test('Google OAuth always returns to the app callback route on web and native', () => {
-  assert.match(authScreen, /const redirectTo = Linking\.createURL\('auth-callback'\)/);
-  assert.doesNotMatch(authScreen, /Platform\.OS === 'web' \? undefined : Linking\.createURL/);
+test('Google OAuth returns to the registered app callback route', () => {
+  assert.match(authScreen, /const redirectTo = getAuthCallbackUrl\(\)/);
+  assert.match(authService, /Platform\.OS === 'web' \? Linking\.createURL\('auth-callback'\) : 'studos:\/\/auth-callback'/);
   assert.match(authScreen, /signInWithGoogle\(redirectTo, Platform\.OS !== 'web'\)/);
 });
 
-test('OAuth callback exchanges its code once and surfaces callback or exchange errors', () => {
-  assert.match(authCallback, /error_description \|\| error/);
-  assert.match(authCallback, /completeOAuthSignIn\(code\)/);
+test('central callback handles Supabase errors and exchanges PKCE authorization codes', () => {
+  assert.match(callbackUrl, /error_code/);
+  assert.match(callbackUrl, /error_description/);
+  assert.match(authService, /if \(code\)[\s\S]*?completeOAuthSignIn\(code\)/);
+  assert.match(authService, /exchangeCodeForSession\(code\)/);
+  assert.match(authCallback, /processAuthCallback\(targetUrl\)/);
   assert.match(authCallback, /catch \(cause\)/);
-  assert.match(authCallback, /router\.replace\('\/(?:\(tabs\))'\)/);
+  assert.match(authCallback, /router\.replace\(session \? '\/onboarding' : '\/login'\)/);
   assert.match(authScreen, /finally \{\s*setBusy\(false\)/);
 });
 
-test('session URL parsing remains disabled so the explicit PKCE callback owns code exchange', () => {
+test('PKCE is explicit and legacy implicit and token-hash callbacks remain supported', () => {
   assert.match(supabase, /detectSessionInUrl:\s*false/);
-  assert.match(authService, /exchangeCodeForSession\(code\)/);
+  assert.match(supabase, /flowType:\s*'pkce'/);
+  assert.match(authService, /setSession\(\{ access_token: accessToken, refresh_token: refreshToken \}\)/);
+  assert.match(authService, /verifyOtp\(\{ type:[\s\S]*token_hash: tokenHash \}\)/);
+  assert.match(authService, /callbackRequests/);
 });
 
-test('email signup sends confirmations through the app callback and OAuth exchange does not wait on profile repair', () => {
-  assert.match(authScreen, /authService\.signUp\(payload, Linking\.createURL\('auth-callback'\)\)/);
+test('callback URL is validated and both cold-start and warm-link events reach the shared handler', () => {
+  assert.match(callbackUrl, /url\.protocol === 'studos:'/);
+  assert.match(callbackUrl, /url\.origin === options\.webOrigin/);
+  assert.match(authContext, /Linking\.addEventListener\('url'/);
+  assert.match(authContext, /Linking\.getInitialURL\(\)/);
+  assert.match(authCallback, /Linking\.getInitialURL\(\)/);
+  assert.match(authCallback, /This verification link has expired or is incomplete/);
+  assert.match(authCallback, /Resend verification email/);
+  assert.match(authCallback, /Return to login/);
+});
+
+test('email signup uses the same callback and profile setup stays outside the code exchange', () => {
+  assert.match(authScreen, /authService\.signUp\(payload, getAuthCallbackUrl\(\)\)/);
   assert.match(authService, /emailRedirectTo/);
   const completion = authService.match(/completeOAuthSignIn: \(code: string\) => \{([\s\S]*?)\n  \},/);
-  assert.ok(completion, 'OAuth completion method should remain explicit');
+  assert.ok(completion, 'OAuth code exchange remains explicit');
   assert.doesNotMatch(completion[1], /rpc\(['"]ensure_student_profile/);
 });
 
-test('native auth refresh follows app foreground state and web uses browser session storage', () => {
+test('native session storage persists PKCE and refreshes with app foreground state', () => {
   assert.match(supabase, /Platform\.OS === 'web' \? \{\} : \{ storage: AsyncStorage \}/);
   assert.match(authContext, /AppState\.addEventListener\('change', syncAutoRefresh\)/);
   assert.match(authContext, /client\.auth\.startAutoRefresh\(\)/);
@@ -44,9 +62,13 @@ test('native auth refresh follows app foreground state and web uses browser sess
   assert.match(authContext, /active && !receivedAuthEvent/);
 });
 
-test('password recovery uses the current platform URL and surfaces missing Supabase setup', () => {
-  assert.match(authScreen, /resetPassword\(fields\.email, Linking\.createURL\('reset-password'\)\)/);
-  assert.match(authContext, /configurationError: supabaseConfigured \? null : 'Configure the public Supabase URL and anon key/);
+test('password recovery retains its redirect, while app profile loading routes incomplete users to onboarding', () => {
+  assert.match(authScreen, /resetPassword\(fields\.email, getPasswordRecoveryUrl\(\)\)/);
+  assert.match(authService, /Platform\.OS === 'web' \? Linking\.createURL\('reset-password'\) : 'studos:\/\/reset-password'/);
+  assert.match(supabase, /expectedProjectRef = 'vkdviiwejdthsrgaxtsg'/);
+  assert.match(authContext, /configurationError: supabaseConfigurationError/);
+  assert.match(authContext, /profileRouteState === 'incomplete'/);
+  assert.match(authContext, /router\.replace\('\/onboarding'\)/);
 });
 
 test('account-scoped app data is hidden until it has loaded for the current Auth user', () => {

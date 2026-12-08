@@ -54,9 +54,10 @@ test('service card fills the available deck area instead of collapsing above its
   assert.match(card, /serviceCardScroll:\s*\{[^}]*flex:\s*1[^}]*minHeight:\s*0/);
 });
 
-test('Connect only renders actions when a selected item exists and shows a no-results state otherwise', () => {
-  assert.match(connect, /candidates\.length === 0 \? <EmptyState[\s\S]*?\: current \? <View[\s\S]*?styles\.actions/);
-  assert.match(connect, /onPress=\{\(\) => openDetails\(current\)\}/);
-  assert.match(connect, /onSkip=\{\(\) => pass\(current\)\}/);
-  assert.match(connect, /onInterest=\{\(\) => beginRequest\(current\)\}/);
+test('Connect renders compact cards, actions, and separate no-results states', () => {
+  assert.match(connect, /candidates\.length === 0 \? <View style=\{styles\.resultsArea\}><EmptyState/);
+  assert.match(connect, /const renderCandidate = \(\{ item \}: \{ item: DiscoveryItem \}\)/);
+  assert.match(connect, /onPress=\{\(\) => openDetails\(item\)\}/);
+  assert.match(connect, /onPress=\{\(\) => pass\(item\)\}/);
+  assert.match(connect, /onPress=\{\(\) => beginRequest\(item\)\}/);
 });

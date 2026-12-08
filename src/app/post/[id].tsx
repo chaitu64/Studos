@@ -7,11 +7,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '../../components/ui/Avatar';
 import { CommunityPollCard } from '../../components/home/CommunityPollCard';
 import { Button } from '../../components/ui/Button';
+import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
 import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { postService } from '../../services/postService';
 import type { CommunityPost, CommunityPostComment } from '../../types';
+import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -40,6 +42,13 @@ export default function PostDetailScreen() {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [editTags, setEditTags] = useState('');
+  const [editLinks, setEditLinks] = useState('');
+  const [editGithub, setEditGithub] = useState('');
+  const [editDemo, setEditDemo] = useState('');
+  const [editTechnologies, setEditTechnologies] = useState('');
+  const [editRoles, setEditRoles] = useState('');
+  const [editVisibility, setEditVisibility] = useState<ContentVisibility>('public');
   const [busy, setBusy] = useState(false);
 
   const loadComments = useCallback(async () => {
@@ -68,6 +77,13 @@ export default function PostDetailScreen() {
       setPost(value);
       setTitle(value.title);
       setBody(value.content);
+      setEditTags((value.tags || []).join(', '));
+      setEditLinks((value.links || []).join(', '));
+      setEditVisibility(value.visibility || 'public');
+      setEditGithub(value.githubUrl || '');
+      setEditDemo(value.demoUrl || '');
+      setEditTechnologies((value.technologies || []).join(', '));
+      setEditRoles((value.rolesNeeded || []).join(', '));
       await loadComments();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'This post could not be loaded.');
@@ -78,6 +94,9 @@ export default function PostDetailScreen() {
   }, [id, loadComments]);
 
   useEffect(() => { void Promise.resolve().then(() => load()); }, [load]);
+  useEffect(() => subscribeSavedContentChanges((change) => {
+    if (change.kind === 'post' && change.id === id) setPost((current) => current ? { ...current, isSaved: change.saved } : current);
+  }), [id]);
 
   const own = Boolean(session && post && session.user.id === post.author.id);
   const authorRoute = useMemo(() => {
@@ -143,10 +162,19 @@ export default function PostDetailScreen() {
   ]);
   const saveEdit = async () => {
     const nextTitle = title.trim(); const nextBody = body.trim();
-    if (!nextTitle || !nextBody || busy) return;
+    if (!post || !nextTitle || !nextBody || busy) return;
+    const links = editLinks.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
+    const projectLinks = post.type === 'project' ? [editGithub.trim(), editDemo.trim()].filter(Boolean) : [];
+    for (const value of [...links, ...projectLinks]) {
+      try { const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
+      catch { Alert.alert('Check links', 'Use complete http or https links.'); return; }
+    }
+    const tagKeys = new Set<string>();
+    const tags = editTags.split(',').map((value) => value.trim().replace(/^#/, '')).filter((value) => { const key = value.toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
     setBusy(true);
     try {
-      const value = await postService.update(id, { title: nextTitle, content: nextBody });
+      const metadata = post.type === 'project' ? { ...post.metadata, githubUrl: editGithub.trim() || null, demoUrl: editDemo.trim() || null, technologies: editTechnologies.split(',').map((value) => value.trim()).filter(Boolean), rolesNeeded: editRoles.split(',').map((value) => value.trim()).filter(Boolean) } : post.metadata;
+      const value = await postService.update(id, { title: nextTitle, content: nextBody, tags, links, metadata, visibility: editVisibility });
       setPost(value);
       setEditing(false);
     } catch (cause) { Alert.alert('Could not save changes', cause instanceof Error ? cause.message : 'Please try again.'); }
@@ -157,7 +185,7 @@ export default function PostDetailScreen() {
     { text: 'Delete post', style: 'destructive', onPress: async () => {
       if (!post || busy) return;
       setBusy(true);
-      try { await postService.remove(post.id); await deleteCommunityPost(post.id); safeBack(); }
+      try { await deleteCommunityPost(post.id); safeBack(); }
       catch (cause) { Alert.alert('Could not delete post', cause instanceof Error ? cause.message : 'Please try again.'); }
       finally { setBusy(false); }
     } },
@@ -179,7 +207,7 @@ export default function PostDetailScreen() {
             <Avatar uri={post.author.avatar} name={post.author.name} size={46} />
             <View style={styles.authorCopy}><Text style={styles.authorName}>{post.author.name}</Text><Text style={styles.meta} numberOfLines={1}>{[post.author.college || post.author.role, formatDate(post.createdAt)].filter(Boolean).join(' · ')}</Text></View>
           </TouchableOpacity>
-          <Text style={styles.typeBadge}>{post.type.replace('_', ' ')}</Text>
+          <Text style={styles.typeBadge}>{post.type === 'project' ? 'Build' : post.type === 'poll' ? 'Poll' : post.type === 'question' ? 'Problem' : post.type === 'event_collab' ? 'Help Needed' : 'Post'}</Text>
         </View>
         <Text style={styles.postTitle}>{post.title}</Text>
         <Text style={styles.postBody}>{post.content}</Text>
@@ -197,14 +225,31 @@ export default function PostDetailScreen() {
         </View>
       </View>
 
-      <View style={styles.commentsHeader}><View><Text style={styles.sectionTitle}>Comments</Text><Text style={styles.sectionHint}>Share a helpful thought or question.</Text></View><Text style={styles.commentCount}>{comments.length}</Text></View>
+      <View style={styles.commentsHeader}><Text style={styles.sectionTitle}>Comments ({comments.length})</Text></View>
       {commentsLoading ? <View style={styles.inlineState}><ActivityIndicator size="small" color={Colors.primary} /><Text style={styles.muted}>Loading comments…</Text></View> : commentsError ? <View style={styles.inlineError}><Text style={styles.errorText}>{commentsError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => void loadComments()} style={styles.retry}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : comments.length ? comments.map((comment) => <View key={comment.id} style={styles.commentCard}><Avatar uri={comment.userAvatar} name={comment.userName} size={36} /><View style={styles.commentCopy}><View style={styles.commentMeta}><Text style={styles.commentName}>{comment.userName}</Text>{comment.userRole ? <Text style={styles.meta}> · {comment.userRole}</Text> : null}</View>{editingCommentId === comment.id ? <><TextInput accessibilityLabel="Edit comment" value={editingCommentText} onChangeText={setEditingCommentText} multiline maxLength={3000} style={styles.editCommentInput} /><View style={styles.commentActions}><TouchableOpacity accessibilityRole="button" disabled={!editingCommentText.trim() || commentActionBusy} onPress={() => void saveCommentEdit()}><Text style={styles.commentActionPrimary}>{commentActionBusy ? 'Saving…' : 'Save'}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => { setEditingCommentId(null); setEditingCommentText(''); }}><Text style={styles.commentAction}>Cancel</Text></TouchableOpacity></View></> : <><Text style={styles.commentBody}>{comment.content}</Text><Text style={styles.commentTime}>{formatDate(comment.createdAt)}{comment.updatedAt && comment.updatedAt !== comment.createdAt ? ' · edited' : ''}</Text>{comment.isOwn ? <View style={styles.commentActions}><TouchableOpacity accessibilityRole="button" onPress={() => { setEditingCommentId(comment.id); setEditingCommentText(comment.content); }}><Text style={styles.commentAction}>Edit</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={commentActionBusy} onPress={() => deleteComment(comment.id)}><Text style={styles.commentActionDanger}>Delete</Text></TouchableOpacity></View> : null}</>}</View></View>) : <View style={styles.emptyComments}><Ionicons name="chatbubbles-outline" size={23} color={Colors.textMuted} /><Text style={styles.emptyTitle}>Start the conversation</Text><Text style={styles.muted}>No comments yet. Add the first one below.</Text></View>}
 
       {post.commentsAvailable !== false ? <View style={styles.composer}><TextInput ref={commentInputRef} accessibilityLabel="Write a comment" value={commentText} onChangeText={setCommentText} placeholder="Add a thoughtful comment…" placeholderTextColor={Colors.textSubtle} multiline maxLength={3000} style={styles.commentInput} /><TouchableOpacity accessibilityRole="button" accessibilityLabel="Send comment" accessibilityState={{ disabled: !commentText.trim() || commentBusy }} disabled={!commentText.trim() || commentBusy} onPress={() => void handleComment()} style={[styles.sendButton, (!commentText.trim() || commentBusy) && styles.sendDisabled]}>{commentBusy ? <ActivityIndicator size="small" color={Colors.textOnPrimary} /> : <Ionicons name="arrow-up" size={19} color={Colors.textOnPrimary} />}</TouchableOpacity></View> : null}
     </ScrollView>
 
     <Modal visible={editing} transparent animationType="slide" onRequestClose={() => setEditing(false)}>
-      <View style={styles.overlay}><View style={styles.editCard}><View style={styles.modalHeader}><Text style={styles.sectionTitle}>Edit post</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close editor" onPress={() => setEditing(false)} style={styles.iconButton}><Ionicons name="close" size={20} color={Colors.textPrimary} /></TouchableOpacity></View><TextInput accessibilityLabel="Post title" value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={Colors.textSubtle} maxLength={160} style={styles.input} /><TextInput accessibilityLabel="Post details" value={body} onChangeText={setBody} placeholder="Details" placeholderTextColor={Colors.textSubtle} multiline maxLength={5000} style={[styles.input, styles.bodyInput]} /><Button title="Save changes" onPress={() => void saveEdit()} disabled={busy || !title.trim() || !body.trim()} loading={busy} /><Button title="Cancel" variant="ghost" onPress={() => setEditing(false)} disabled={busy} /></View></View>
+      <View style={styles.overlay}><View style={styles.editCard}>
+        <View style={styles.modalHeader}><Text style={styles.sectionTitle}>Edit {post.type === 'project' ? 'Build' : 'post'}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close editor" onPress={() => setEditing(false)} style={styles.iconButton}><Ionicons name="close" size={20} color={Colors.textPrimary} /></TouchableOpacity></View>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <TextInput accessibilityLabel="Post title" value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={Colors.textSubtle} maxLength={160} style={styles.input} />
+          <TextInput accessibilityLabel="Post details" value={body} onChangeText={setBody} placeholder="Details" placeholderTextColor={Colors.textSubtle} multiline maxLength={5000} style={[styles.input, styles.bodyInput]} />
+          {post.type === 'project' ? <>
+            <TextInput accessibilityLabel="GitHub URL" value={editGithub} onChangeText={setEditGithub} placeholder="GitHub URL" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" style={styles.input} />
+            <TextInput accessibilityLabel="Live demo URL" value={editDemo} onChangeText={setEditDemo} placeholder="Live demo URL" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" style={styles.input} />
+            <TextInput accessibilityLabel="Technologies" value={editTechnologies} onChangeText={setEditTechnologies} placeholder="Technologies, separated by commas" placeholderTextColor={Colors.textSubtle} style={styles.input} />
+            <TextInput accessibilityLabel="Collaboration roles" value={editRoles} onChangeText={setEditRoles} placeholder="Collaboration roles, separated by commas" placeholderTextColor={Colors.textSubtle} style={styles.input} />
+          </> : null}
+          <TextInput accessibilityLabel="Tags" value={editTags} onChangeText={setEditTags} placeholder="Tags, separated by commas" placeholderTextColor={Colors.textSubtle} style={styles.input} />
+          <TextInput accessibilityLabel="Links" value={editLinks} onChangeText={setEditLinks} placeholder="Links, separated by commas" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" style={styles.input} />
+          <VisibilitySelector value={editVisibility} onChange={setEditVisibility} />
+          <Button title="Save changes" onPress={() => void saveEdit()} disabled={busy || !title.trim() || !body.trim()} loading={busy} />
+          <Button title="Cancel" variant="ghost" onPress={() => setEditing(false)} disabled={busy} />
+        </ScrollView>
+      </View></View>
     </Modal>
   </SafeAreaView>;
 }
@@ -222,5 +267,5 @@ const styles = StyleSheet.create({
   commentsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 26, marginBottom: 13 }, sectionTitle: { color: Colors.textPrimary, fontSize: Typography.title3, fontWeight: Typography.bold }, sectionHint: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: 3 }, commentCount: { color: Colors.textMuted, fontSize: Typography.footnote, fontWeight: Typography.semiBold }, commentCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: BorderRadius.lg, marginBottom: 9 }, commentCopy: { flex: 1, minWidth: 0 }, commentMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }, commentName: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: Typography.semiBold }, commentBody: { color: Colors.textSecondary, fontSize: Typography.footnote, lineHeight: 21, marginTop: 5 }, commentTime: { color: Colors.textSubtle, fontSize: Typography.caption, marginTop: 7 }, commentActions: { flexDirection: 'row', gap: 18, marginTop: 8 }, commentAction: { color: Colors.textMuted, fontSize: Typography.caption, fontWeight: Typography.semiBold, paddingVertical: 5 }, commentActionPrimary: { color: Colors.primary, fontSize: Typography.caption, fontWeight: Typography.bold, paddingVertical: 5 }, commentActionDanger: { color: Colors.error, fontSize: Typography.caption, fontWeight: Typography.semiBold, paddingVertical: 5 }, editCommentInput: { color: Colors.textPrimary, backgroundColor: Colors.surfaceSubtle, borderColor: Colors.border, borderWidth: 1, borderRadius: BorderRadius.md, padding: 10, marginTop: 8, minHeight: 60, textAlignVertical: 'top' },
   emptyComments: { alignItems: 'center', gap: 7, padding: 22, borderWidth: 1, borderColor: Colors.border, borderStyle: 'dashed', borderRadius: BorderRadius.lg, backgroundColor: Colors.surfaceSubtle }, emptyTitle: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: Typography.semiBold }, muted: { color: Colors.textMuted, fontSize: Typography.footnote, lineHeight: 20, textAlign: 'center' }, inlineState: { minHeight: 64, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 9 }, inlineError: { padding: 14, backgroundColor: Colors.errorSubtle, borderRadius: BorderRadius.md, gap: 8 }, errorText: { color: Colors.error, fontSize: Typography.footnote, lineHeight: 19 }, retry: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center', paddingHorizontal: 5 }, retryText: { color: Colors.primary, fontWeight: Typography.bold }, composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 9, marginTop: 14, padding: 10, backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: BorderRadius.lg }, commentInput: { flex: 1, maxHeight: 120, minHeight: 42, color: Colors.textPrimary, fontSize: Typography.footnote, lineHeight: 20, paddingHorizontal: 5, paddingVertical: 10, textAlignVertical: 'top' }, sendButton: { width: 44, height: 44, borderRadius: BorderRadius.full, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' }, sendDisabled: { opacity: 0.5 },
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xxl, gap: 13 }, stateIcon: { width: 56, height: 56, borderRadius: BorderRadius.full, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceHighlight }, stateTitle: { color: Colors.textPrimary, fontSize: Typography.title3, fontWeight: Typography.bold },
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, editCard: { backgroundColor: Colors.surfaceElevated, borderTopLeftRadius: BorderRadius.xl, borderTopRightRadius: BorderRadius.xl, padding: Spacing.xxl, gap: 10, maxHeight: '88%' }, modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }, input: { minHeight: 48, color: Colors.textPrimary, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, paddingHorizontal: 13, paddingVertical: 12, fontSize: Typography.body }, bodyInput: { minHeight: 130, textAlignVertical: 'top' },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, editCard: { backgroundColor: Colors.surfaceElevated, borderTopLeftRadius: BorderRadius.xl, borderTopRightRadius: BorderRadius.xl, padding: Spacing.xxl, gap: 10, maxHeight: '88%' }, modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }, input: { minHeight: 48, color: Colors.textPrimary, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, paddingHorizontal: 13, paddingVertical: 12, fontSize: Typography.body, marginBottom: 10 }, bodyInput: { minHeight: 130, textAlignVertical: 'top' },
 });

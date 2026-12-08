@@ -9,18 +9,24 @@ const migration = readFileSync(new URL('../backend/migrations/010_student_contac
 const profile = readFileSync(new URL('../src/app/(tabs)/profile.tsx', import.meta.url), 'utf8');
 
 test('Connect uses active verified service fields and keeps profile enrichment optional', () => {
-  assert.match(services, /select\('id,provider_id,title,description,category,price_from,is_active,created_at'\)/);
+  assert.match(services, /select\('id,provider_id,title,description,category,price_from,is_active,visibility,created_at'\)/);
   assert.match(services, /\.eq\('is_active', true\)/);
   assert.match(services, /const identity = resolved \? \{ type: resolved\.kind, id: providerId \}/);
   assert.doesNotMatch(services, /if \(!profile \|\| !providerId/);
 });
 
-test('Connect keeps services, teammate roles, and people in separate swipe segments', () => {
+test('Connect exposes only Services and Teammates with scoped search and filters', () => {
   assert.match(connect, /title: 'Services'/);
   assert.match(connect, /title: 'Teammates'/);
-  assert.match(connect, /title: 'People'/);
-  assert.match(connect, /onInterest=\{\(\) => beginRequest\(current\)\}/);
-  assert.match(connect, /Browse/);
+  assert.doesNotMatch(connect, /title: 'People'/);
+  assert.match(connect, /placeholder=\{section === 'services' \? 'Search services/);
+  assert.match(connect, /onPress=\{openFilters\}/);
+  assert.match(connect, /onPress=\{\(\) => openCreate\('opening'\)\}/);
+  assert.match(connect, /<FlatList/);
+  assert.match(connect, /Save service/);
+  assert.match(connect, /Contact service provider/);
+  assert.match(connect, /View profile/);
+  assert.doesNotMatch(connect, />Browse</);
 });
 
 test('Contact requests use the authenticated account and have pending-duplicate/RLS protections', () => {
@@ -33,10 +39,13 @@ test('Contact requests use the authenticated account and have pending-duplicate/
 });
 
 test('Profile is an Auth-owned portfolio, separate from Connect discovery', () => {
-  assert.match(profile, /About/);
-  assert.match(profile, /Featured work/);
+  assert.match(profile, /user\.shortBio/);
+  assert.match(profile, /user\.skills/);
+  assert.match(profile, /user\.interests/);
+  assert.match(profile, /tab === 'work' \? 'Work' : tab === 'contributions' \? 'Contributions' : 'Saved'/);
+  assert.match(profile, /Projects & Builds/);
   assert.match(profile, /Contributions/);
   assert.match(profile, /post\.author\.id === authenticatedId/);
-  assert.match(profile, /studentServices\.filter\(\(service\) => service\.provider\.identity\?\.type === 'real'/);
+  assert.match(profile, /studentDirectoryService\.portfolio\(\{ type: 'real', id: authenticatedId \}, onlySection/);
   assert.doesNotMatch(profile, /DiscoverySwipeCard|Swipe left/);
 });

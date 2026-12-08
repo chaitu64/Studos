@@ -1,18 +1,37 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { useRouter, useSegments } from 'expo-router';
+import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
-import { requireSupabase, supabaseConfigured } from '../services/supabase';
+import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/supabase';
+import { processAuthCallbackUrl } from '../services/authService';
+import type { AuthCallbackOutcome } from '../services/authService';
+import { authIdentityProfile, getStudentProfile } from '../services/profileService';
 
-type AuthValue = { session: Session | null; loading: boolean; configurationError: string | null; authError: string | null };
-const AuthContext = createContext<AuthValue>({ session: null, loading: true, configurationError: null, authError: null });
+type ProfileRouteState = 'unloaded' | 'loading' | 'incomplete' | 'complete';
+type AuthValue = { session: Session | null; loading: boolean; profileRouteState: ProfileRouteState; refreshProfileRouteState: () => Promise<void>; configurationError: string | null; authError: string | null; authCallback: AuthCallbackOutcome | null; processAuthCallback: (url: string) => Promise<AuthCallbackOutcome> };
+const AuthContext = createContext<AuthValue>({ session: null, loading: true, profileRouteState: 'unloaded', refreshProfileRouteState: async () => {}, configurationError: null, authError: null, authCallback: null, processAuthCallback: async () => ({ status: 'ignored' }) });
 
 export function AuthProvider({ children }: React.PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(supabaseConfigured);
+  const [profileRouteState, setProfileRouteState] = useState<ProfileRouteState>('unloaded');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authCallback, setAuthCallback] = useState<AuthCallbackOutcome | null>(null);
+  const profileRequest = useRef(0);
   const router = useRouter();
   const segments = useSegments();
+  const params = useLocalSearchParams<{ edit?: string }>();
+
+  const processAuthCallback = React.useCallback(async (url: string) => {
+    setAuthCallback(null);
+    setAuthError(null);
+    const result = await processAuthCallbackUrl(url);
+    if (result.status !== 'ignored') {
+      setAuthCallback(result);
+      setAuthError(result.status === 'error' ? result.message : null);
+    }
+    return result;
+  }, []);
 
   useEffect(() => {
     if (!supabaseConfigured) return;
@@ -21,19 +40,9 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     let receivedAuthEvent = false;
     const handleAuthUrl = (url: string | null) => {
       if (!url) return;
-      try {
-        const parsed = new URL(url);
-        const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ''));
-        const accessToken = parsed.searchParams.get('access_token') || fragment.get('access_token');
-        const refreshToken = parsed.searchParams.get('refresh_token') || fragment.get('refresh_token');
-        if (accessToken && refreshToken) {
-          void client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
-            .then(({ error }) => { if (error) throw error; })
-            .catch(() => {
-              if (active) setAuthError('This sign-in link could not be completed. Request a new link and try again.');
-            });
-        }
-      } catch { /* Ignore unrelated deep links. */ }
+      void processAuthCallback(url).catch(() => {
+        if (active) setAuthError('This sign-in link could not be completed. Request a new link and try again.');
+      });
     };
     const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
       if (event !== 'INITIAL_SESSION') receivedAuthEvent = true;
@@ -68,29 +77,77 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
         }
       })
     const linking = Linking.addEventListener('url', ({ url }) => handleAuthUrl(url));
-    void Linking.getInitialURL().then((url) => handleAuthUrl(url ?? null));
+    void Linking.getInitialURL().then((url) => handleAuthUrl(url ?? null)).catch(() => {
+      if (active) setAuthError('The authentication link could not be opened. Return to login and try again.');
+    });
     return () => {
       active = false;
       listener.subscription.unsubscribe();
       linking.remove();
       appStateSubscription?.remove();
     };
-  }, []);
+  }, [processAuthCallback]);
+
+  const currentUser = session?.user;
+  const refreshProfileRouteState = React.useCallback(async () => {
+    const request = ++profileRequest.current;
+    const user = currentUser;
+    if (!user) { setProfileRouteState('unloaded'); return; }
+    const provider = String(user.app_metadata?.provider || '');
+    if (!user.email_confirmed_at && provider !== 'google') {
+      setProfileRouteState('incomplete');
+      return;
+    }
+    setProfileRouteState('loading');
+    try {
+      const profile = await getStudentProfile(user.id, authIdentityProfile(user), user);
+      if (request === profileRequest.current) setProfileRouteState(profile.onboardingCompleted ? 'complete' : 'incomplete');
+    } catch (cause) {
+      const error = cause as { code?: string; message?: string };
+      if (__DEV__) console.warn('[STUDOS profile]', { operation: 'load onboarding state', relation: 'profiles', code: error.code || 'unknown', message: error.message || 'Profile could not be loaded.' });
+      if (request === profileRequest.current) setProfileRouteState('incomplete');
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { void refreshProfileRouteState(); }, 0);
+    return () => clearTimeout(timer);
+  }, [refreshProfileRouteState]);
 
   useEffect(() => {
     if (loading || !supabaseConfigured) return;
-    const inAuth = !segments[0] || segments[0] === 'index' || segments[0] === 'welcome' || segments[0] === 'login' || segments[0] === 'signup' || segments[0] === 'forgot-password' || segments[0] === 'reset-password' || segments[0] === 'auth-callback';
-    if (!session && !inAuth) router.replace('/login');
-    else if (session && inAuth && segments[0] !== 'reset-password') router.replace('/(tabs)');
-  }, [loading, router, segments, session]);
+    const first = segments[0] || 'index';
+    const authRoutes = ['index', 'welcome', 'login', 'signup', 'forgot-password', 'reset-password', 'auth-callback', 'verify-email'];
+    const inAuth = authRoutes.includes(first);
+    if (!session) {
+      if (!inAuth) router.replace('/login');
+      return;
+    }
+    if (first === 'auth-callback' || first === 'reset-password') return;
+    const provider = String(session.user.app_metadata?.provider || '');
+    if (!session.user.email_confirmed_at && provider !== 'google') {
+      if (first !== 'verify-email') router.replace({ pathname: '/verify-email', params: { email: session.user.email || '' } });
+      return;
+    }
+    if (profileRouteState === 'loading' || profileRouteState === 'unloaded') return;
+    if (profileRouteState === 'incomplete') {
+      if (first !== 'onboarding') router.replace('/onboarding');
+    } else if ((inAuth || first === 'onboarding') && !(first === 'onboarding' && params.edit === '1')) {
+      router.replace('/(tabs)');
+    }
+  }, [loading, router, segments, session, profileRouteState, params.edit]);
 
   const value = useMemo(() => ({
     session,
     loading,
-    configurationError: supabaseConfigured ? null : 'Configure the public Supabase URL and anon key to use authentication.',
+    profileRouteState,
+    refreshProfileRouteState,
+    configurationError: supabaseConfigurationError,
     authError,
-  }), [session, loading, authError]);
-  if (loading) return <View style={styles.loading}><ActivityIndicator color="#FF3B30" /><Text style={styles.text}>Restoring your session…</Text></View>;
+    authCallback,
+    processAuthCallback,
+  }), [session, loading, profileRouteState, refreshProfileRouteState, authError, authCallback, processAuthCallback]);
+  if (loading || (session && (profileRouteState === 'loading' || profileRouteState === 'unloaded'))) return <View style={styles.loading}><ActivityIndicator color="#FF3B30" /><Text style={styles.text}>Restoring your STUDOS profile…</Text></View>;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

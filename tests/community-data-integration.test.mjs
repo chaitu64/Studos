@@ -10,14 +10,14 @@ const home = read('../src/app/(tabs)/index.tsx');
 const connect = read('../src/components/connect/ConnectExperience.tsx');
 const search = read('../src/app/search/index.tsx');
 
-test('community reads use the verified student tables and resolve demo/auth authors separately', () => {
-  assert.match(community, /readRows\('problems', 'id,author_id,demo_profile_id,is_demo,title,description,context,expected_solution,attachments,category,tags,status,created_at,updated_at', limit, offset\)/);
-  assert.match(community, /readRows\('help_requests', 'id,author_id,demo_profile_id,is_demo,title,description,attachments,category,skills_needed,help_type,status,created_at,updated_at', limit, offset\)/);
-  assert.match(community, /readRows\('team_openings', 'id,author_id,demo_profile_id,is_demo,event_name,role_title,description,skills_needed,openings,status,created_at', 80\)/);
-  assert.match(community, /from\('profiles'\).*demoIds/s);
-  assert.match(community, /from\('profiles'\).*authIds/s);
+test('community reads and writes use Auth UUID ownership and canonical public profile mappings', () => {
+  assert.match(community, /readRows\('problems', 'id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at', limit, offset\)/);
+  assert.match(community, /readRows\('help_requests', 'id,author_id,title,description,attachments,category,skills_needed,help_type,status,visibility,created_at,updated_at', limit, offset\)/);
+  assert.match(community, /readRows\('team_openings', 'id,author_id,event_name,role_title,description,skills_needed,openings,status,visibility,created_at', 80\)/);
+  assert.match(community, /from\('profiles'\)\.select\('id:auth_user_id/);
+  assert.doesNotMatch(community, /demo_profile_id|is_demo/);
   assert.match(community, /\.filter\(\(row: StudentTeamOpening\) => row\.status\.toLowerCase\(\) === 'open'\)/);
-  assert.match(community, /author_id: user\.id, demo_profile_id: null, is_demo: false/);
+  assert.match(community, /author_id: user\.id, title, description/);
   assert.doesNotMatch(community, /from\('demo_student_|from\('studos_demo_/);
 });
 
@@ -38,8 +38,10 @@ test('notification reads and updates are scoped to the authenticated recipient',
 });
 
 test('Home and Search render independent community sources and preserve partial search results', () => {
-  assert.match(home, /Promise\.allSettled\(\[requests\.ideas, requests\.problems, requests\.help, requests\.posts\]\)/);
-  assert.match(home, /Some community posts could not be loaded/);
+  assert.match(home, /Promise\.allSettled\(activeSources\.map\(\(source\) => requests\[source\]\(\)\)\)/);
+  assert.match(home, /SOURCES\.filter\(\(source\) => sourceMatchesFilter\(source, filter\)\)/);
+  assert.match(home, /studentServicesService\.list\(\{ offset: pageOffsets\.services, limit: PAGE_SIZE \}\)/);
+  assert.match(home, /We couldn’t load this feed/);
   assert.match(home, /loadPage\(false\)/);
   assert.match(search, /Promise\.allSettled\(\[/);
   assert.match(search, /setSourceErrors\(errors\)/);

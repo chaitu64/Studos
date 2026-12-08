@@ -2,104 +2,94 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  findAcademicProgram, institutionCatalogue, shouldUpdateSuggestedGraduationYear,
-  searchAcademicOptions, specializationsByDiscipline, studyYearOptions, suggestedGraduationYear,
+  academicPrograms, branchCount, genuineBranchCount, branchesForProgram, findAcademicProgram, graduationYearOptions,
+  searchAcademicOptions, shouldUpdateSuggestedGraduationYear,
+  studyYearOptions, suggestedGraduationYear,
 } from '../src/data/academicCatalog.ts';
-import { interestSuggestions, normalizeSelections, skillSuggestions, toggleSelection, validProfileUrl } from '../src/data/profileOptions.ts';
 
-const signup = await readFile(new URL('../src/components/auth/AuthScreen.tsx', import.meta.url), 'utf8');
 const onboarding = await readFile(new URL('../src/app/onboarding.tsx', import.meta.url), 'utf8');
 const selector = await readFile(new URL('../src/components/academic/SearchableSelect.tsx', import.meta.url), 'utf8');
 const academicFields = await readFile(new URL('../src/components/academic/AcademicIdentityFields.tsx', import.meta.url), 'utf8');
-const multiSelect = await readFile(new URL('../src/components/academic/SearchableMultiSelect.tsx', import.meta.url), 'utf8');
-const publicProfile = await readFile(new URL('../src/app/student/[type]/[id].tsx', import.meta.url), 'utf8');
 const profileService = await readFile(new URL('../src/services/profileService.ts', import.meta.url), 'utf8');
+const institutionService = await readFile(new URL('../src/services/institutionService.ts', import.meta.url), 'utf8');
 
-test('degree catalogue resolves common Indian programme aliases without changing stored values', () => {
-  assert.equal(findAcademicProgram('Btech')?.value, 'B.Tech');
-  assert.equal(findAcademicProgram('B.Tech')?.value, 'B.Tech');
-  assert.equal(findAcademicProgram('B.E.')?.value, 'B.E.');
-  assert.equal(findAcademicProgram('Bachelor of Technology')?.value, 'B.Tech');
-});
-
-test('dependent specializations match engineering, science, commerce and management programmes', () => {
-  assert.ok(specializationsByDiscipline[findAcademicProgram('B.Tech').discipline].some((item) => item.value === 'Artificial Intelligence and Machine Learning'));
-  assert.ok(specializationsByDiscipline[findAcademicProgram('B.Sc.').discipline].some((item) => item.value === 'Physics'));
-  assert.ok(specializationsByDiscipline[findAcademicProgram('B.Com.').discipline].some((item) => item.value === 'Accounting and Finance'));
-  assert.ok(specializationsByDiscipline[findAcademicProgram('MBA').discipline].some((item) => item.value === 'Business Analytics'));
-});
-
-test('study year choices follow standard duration while variable programmes retain years 1 through 8', () => {
-  assert.deepEqual(studyYearOptions('B.Tech').map((option) => option.value), ['1', '2', '3', '4']);
-  assert.deepEqual(studyYearOptions('MBA').map((option) => option.value), ['1', '2']);
-  assert.equal(findAcademicProgram('MBBS').durationYears, 6);
-  assert.deepEqual(studyYearOptions('Ph.D.').map((option) => option.value), ['1', '2', '3', '4', '5', '6', '7', '8']);
-});
-
-test('completion suggestion follows duration and study year but manual choices are preserved', () => {
-  assert.equal(suggestedGraduationYear('B.Tech', '3', 2026), '2027');
-  assert.equal(suggestedGraduationYear('MBBS', '3', 2026), '2029');
-  assert.equal(suggestedGraduationYear('Ph.D.', '3', 2026), '');
-  assert.equal(shouldUpdateSuggestedGraduationYear('', '2029', false), true);
-  assert.equal(shouldUpdateSuggestedGraduationYear('2030', '2029', false), false);
-  assert.equal(shouldUpdateSuggestedGraduationYear('2029', '2029', true), false);
-});
-
-test('starter institutions support familiar acronyms while preserving manual entry', () => {
-  assert.ok(institutionCatalogue.length >= 17);
-  const vvit = institutionCatalogue.find((item) => item.keywords?.includes('VVIT'));
-  assert.equal(vvit?.value, 'Vasireddy Venkatadri Institute of Technology');
-  assert.ok(vvit?.keywords?.includes('VVITU'));
-  assert.equal(searchAcademicOptions(institutionCatalogue, 'VVIT')[0]?.value, vvit.value);
-  assert.equal(searchAcademicOptions(institutionCatalogue, 'vvit')[0]?.value, vvit.value);
-  assert.equal(searchAcademicOptions(institutionCatalogue, 'vasireddy venkatadri')[0]?.value, vvit.value);
-  assert.match(selector, /allowCustom/);
-  assert.match(selector, /searchProvider\?: SearchProvider/);
-  assert.match(academicFields, /options=\{institutionCatalogue\}/);
-  assert.match(signup, /AcademicIdentityFields college=\{fieldValue\('college'\)\}/);
-  assert.match(onboarding, /AcademicIdentityFields college=\{fields\.college\}/);
-  assert.match(signup, /study_year: Number\(fieldValue\('study_year'\)\)/);
-  assert.match(onboarding, /college: fields\.college\.trim\(\), degree: fields\.degree\.trim\(\), branch: fields\.branch\.trim\(\), studyYear: fields\.year, gradYear: fields\.gradYear/);
-});
-
-test('academic dropdowns use aligned icon chevrons and truncate long values', () => {
-  assert.match(selector, /Ionicons/);
-  assert.match(selector, /name="chevron-down"/);
-  assert.doesNotMatch(selector, /<Text[^>]*>v<\/Text>|⌄/);
-  assert.match(selector, /numberOfLines=\{1\} ellipsizeMode="tail"/);
-  assert.match(selector, /height: 52, paddingHorizontal: 13/);
-  assert.doesNotMatch(academicFields, /helperText=/);
-  for (const phrase of ['Institution directory unavailable', 'Search by familiar abbreviation', 'Choose a major relevant', 'Standard duration:', 'Suggested completion year:', 'data-use rights are approved']) {
-    assert.equal(academicFields.includes(phrase), false, phrase);
+test('catalog contains over 100 distinct program options with complete metadata', () => {
+  assert.equal(academicPrograms.length, 120);
+  assert.equal(new Set(academicPrograms.map(p => p.id)).size, academicPrograms.length);
+  for (const program of academicPrograms) {
+    for (const field of ['id','abbreviation','fullName','category','level','durationYears','durationVariations','branches','aliases']) assert.ok(field in program, `${program.value} missing ${field}`);
   }
+  assert.equal(findAcademicProgram('BTech')?.fullName, 'Bachelor of Technology');
+  assert.equal(findAcademicProgram('MBA')?.durationYears, 2);
+  assert.ok(findAcademicProgram('MBBS'));
+  assert.ok(findAcademicProgram('Integrated BSc-MSc'));
+  assert.ok(branchCount() >= 300);
+  assert.ok(genuineBranchCount() >= 300);
 });
 
-test('degree changes require a new study year when duration makes the previous selection invalid', () => {
-  assert.match(academicFields, /onStudyYearReviewChange\?\.\(Boolean\(studyYear && nextDuration/);
-  assert.match(signup, /Choose a study year for the selected degree/);
-  assert.match(onboarding, /Choose a study year for the selected degree/);
-  assert.deepEqual(studyYearOptions('Diploma in Engineering').map((option) => option.value), ['1', '2', '3']);
-  assert.deepEqual(studyYearOptions('MBBS').map((option) => option.value), ['1', '2', '3', '4', '5', '6']);
+test('specialization lists are discipline dependent and searchable by abbreviation', () => {
+  assert.ok(branchesForProgram('BTech').some(x => x.value === 'Artificial Intelligence and Machine Learning'));
+  assert.ok(branchesForProgram('BTech').some(x => x.keywords?.includes('AIML')));
+  assert.ok(branchesForProgram('BTech').some(x => x.keywords?.includes('AI&DS')));
+  assert.ok(branchesForProgram('BA').some(x => x.value === 'History'));
+  assert.ok(branchesForProgram('MBA').some(x => x.value === 'Business Analytics'));
+  assert.ok(branchesForProgram('MBA').some(x => x.value === 'Not Applicable'));
+  assert.ok(branchesForProgram('MBBS').some(x => x.value === 'Paediatrics'));
+  assert.equal(branchesForProgram('MBBS').some(x => x.value === 'Pharmaceutics'), false);
+  assert.equal(searchAcademicOptions(branchesForProgram('BTech'), 'CSE')[0]?.value, 'Computer Science and Engineering');
 });
 
-test('multi-selects deduplicate values and support custom skills and interests', () => {
-  assert.deepEqual(normalizeSelections([' Python ', 'python', 'Data  Science']), ['Python', 'Data Science']);
-  assert.deepEqual(toggleSelection(['Python'], ' python '), []);
-  assert.deepEqual(toggleSelection(['Python'], 'Custom Skill'), ['Python', 'Custom Skill']);
-  assert.ok(skillSuggestions.includes('Python') && skillSuggestions.includes('C++'));
-  assert.ok(interestSuggestions.includes('Cybersecurity') && interestSuggestions.includes('Hackathons'));
-  assert.match(multiSelect, /Add “\{customValue\}”/);
-  assert.match(multiSelect, /accessibilityRole="checkbox"/);
+test('study year choices follow program duration and support variable research programs', () => {
+  assert.deepEqual(studyYearOptions('BTech').map(x => x.value), ['1','2','3','4']);
+  assert.deepEqual(studyYearOptions('MBA').map(x => x.value), ['1','2']);
+  assert.deepEqual(studyYearOptions('Integrated BSc-MSc').map(x => x.value), ['1','2','3','4','5']);
+  assert.deepEqual(studyYearOptions('BSc', 4).map(x => x.value), ['1','2','3','4']);
+  assert.deepEqual(studyYearOptions('Custom programme', 3).map(x => x.value), ['1','2','3']);
+  assert.deepEqual(studyYearOptions('MBBS').map(x => x.value), ['1','2','3','4','5','6']);
+  assert.equal(studyYearOptions('PhD').length, 8);
 });
 
-test('profile links validate against their hosts and profile saves retain text array RPC contract', () => {
-  assert.equal(validProfileUrl('github', 'https://github.com/octocat'), true);
-  assert.equal(validProfileUrl('github', 'https://example.com/octocat'), false);
-  assert.equal(validProfileUrl('linkedin', 'https://www.linkedin.com/in/example'), true);
-  assert.equal(validProfileUrl('linkedin', 'https://example.com/in/example'), false);
-  assert.equal(validProfileUrl('portfolio', 'https://portfolio.example.org/work'), true);
-  assert.equal(validProfileUrl('portfolio', 'http://portfolio.example.org'), false);
-  assert.match(publicProfile, /validProfileUrl\(kind, url\)/);
-  assert.match(profileService, /skills,\s*interests,/);
+test('graduation ranges and suggestions use current year, duration, study year and academic boundary', () => {
+  assert.deepEqual(graduationYearOptions('BTech', 2026).map(x => x.value), ['2026','2027','2028','2029','2030']);
+  assert.deepEqual(graduationYearOptions('MBA', 2026).map(x => x.value), ['2026','2027','2028']);
+  assert.deepEqual(graduationYearOptions('Integrated BSc-MSc', 2026).map(x => x.value), ['2026','2027','2028','2029','2030','2031']);
+  assert.deepEqual(graduationYearOptions('Custom programme', 2026, 5).map(x => x.value), ['2026','2027','2028','2029','2030','2031']);
+  assert.equal(suggestedGraduationYear('BTech','1',2026,11), '2030');
+  assert.equal(suggestedGraduationYear('MBA','1',2026,11), '2028');
+  assert.equal(suggestedGraduationYear('BSc','1',2026,2), '2028');
+  assert.equal(suggestedGraduationYear('Custom programme','1',2026,11,5), '2031');
+  assert.equal(suggestedGraduationYear('PhD','3',2026), '');
+  assert.equal(shouldUpdateSuggestedGraduationYear('2030','2029',false), false);
+  assert.equal(shouldUpdateSuggestedGraduationYear('2029','2029',true), false);
+});
+
+test('institution search uses the live directory, bounded pagination, and inline manual entry', () => {
+  assert.match(institutionService, /from\('institutions'\)/);
+  assert.match(institutionService, /select\('id,name,district,state,aishe_code'\)/);
+  assert.match(institutionService, /\.ilike\('name', pattern\)/);
+  assert.match(institutionService, /\.range\(Math\.max\(0, offset\), Math\.max\(0, offset\) \+ pageSize - 1\)/);
+  assert.doesNotMatch(institutionService, /\.eq\('is_active', true\)/);
+  assert.match(academicFields, /options=\{\[\]\}/);
+  assert.match(academicFields, /searchProvider=\{searchInstitutions\}/);
+  assert.match(academicFields, /manualActionAccessibilityLabel="Add college or university manually"/);
+  assert.match(academicFields, /manualActionAccessibilityLabel="Add degree manually"/);
+  assert.match(academicFields, /manualActionAccessibilityLabel="Add branch or major manually"/);
+  assert.match(academicFields, /accessibilityLabel="Enter a custom study year"/);
+  assert.match(academicFields, /accessibilityLabel="Enter a custom graduation year"/);
+  assert.match(selector, /onEndReached=\{loadMore\}/);
+  assert.match(selector, /\}, 300\)/);
+  assert.match(selector, /hasMore: result\.length === 30/);
+  assert.match(selector, /setQuery\(''\)/);
+  assert.match(onboarding, /AcademicIdentityFields college=\{fields\.college\}/);
+  assert.match(onboarding, /college: fields\.college\.trim\(\), degree: fields\.degree\.trim\(\), branch: fields\.branch\.trim\(\)/);
+});
+
+test('academic values persist through the existing profile RPC with optional graduation year as integer or null', () => {
   assert.match(profileService, /db\.rpc\('save_student_profile'/);
+  assert.match(profileService, /graduation_year: \(updated\.gradYear/);
+  assert.match(profileService, /\? Number\(updated\.gradYear/);
+  assert.match(academicFields, /Graduation year \(Optional\)/);
+  assert.match(academicFields, /selected \? '' : option\.value/);
+  assert.match(academicFields, /programDuration/);
+  assert.match(onboarding, /programDuration=\{fields\.duration\}/);
 });

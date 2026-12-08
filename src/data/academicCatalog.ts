@@ -1,199 +1,74 @@
-export type AcademicDiscipline =
-  | 'engineering'
-  | 'computing'
-  | 'science'
-  | 'commerce'
-  | 'arts'
-  | 'management'
-  | 'health'
-  | 'law'
-  | 'architecture'
-  | 'education'
-  | 'agriculture'
-  | 'general';
-
-export type AcademicOption = {
-  value: string;
-  label: string;
-  detail?: string;
-  keywords?: string[];
-};
-
-const normalizeSearchText = (value: string) => value.toLocaleLowerCase('en-IN').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-
-function editDistance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i += 1) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j += 1) current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
-    previous = current;
-  }
-  return previous[b.length];
-}
-
+export type AcademicDiscipline = 'engineering' | 'computing' | 'science' | 'commerce' | 'arts' | 'management' | 'health' | 'law' | 'architecture' | 'education' | 'agriculture' | 'vocational' | 'general';
+export type AcademicOption = { value: string; label: string; detail?: string; keywords?: string[]; id?: string };
+const norm = (s: string) => s.toLocaleLowerCase('en-IN').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export function normalizeAcademicName(value: string) { return value.toLocaleLowerCase('en-IN').replace(/[^a-z0-9]/g, ''); }
 export function searchAcademicOptions<T extends AcademicOption>(options: T[], query: string, limit = 50): T[] {
-  const normalizedQuery = normalizeSearchText(query);
-  if (!normalizedQuery) return options.slice(0, limit);
-  const terms = normalizedQuery.split(/\s+/).filter(Boolean);
-  return options.map((option) => {
-    const haystack = normalizeSearchText([option.label, option.detail || '', option.value, ...(option.keywords || [])].join(' '));
-    if (haystack.includes(normalizedQuery)) return { option, score: 0 };
-    if (terms.every((term) => haystack.includes(term))) return { option, score: 1 };
-    if (normalizedQuery.length < 4) return { option, score: 99 };
-    const distance = Math.min(...haystack.split(' ').map((word) => editDistance(word, normalizedQuery)));
-    return { option, score: distance <= Math.max(1, Math.floor(normalizedQuery.length / 4)) ? 2 : 99 };
-  }).filter(({ score }) => score < 99).sort((a, b) => a.score - b.score || a.option.label.localeCompare(b.option.label)).slice(0, limit).map(({ option }) => option);
+  const q = norm(query); if (!q) return options.slice(0, limit);
+  return options.map(option => ({ option, score: norm([option.label, option.detail || '', option.value, ...(option.keywords || [])].join(' ')).includes(q) ? 0 : 1 }))
+    .filter(x => x.score === 0).sort((a,b) => a.option.label.localeCompare(b.option.label)).slice(0,limit).map(x => x.option);
 }
+export type AcademicProgram = AcademicOption & { id: string; abbreviation: string; fullName: string; category: AcademicDiscipline; discipline: AcademicDiscipline; level: 'Certificate'|'Diploma'|'Undergraduate'|'Postgraduate'|'Integrated'|'Professional'|'Doctoral'|'Research'; durationYears: number|null; durationVariations: number[]; branches: AcademicOption[]; aliases: string[] };
 
-export type AcademicProgram = AcademicOption & {
-  discipline: AcademicDiscipline;
-  durationYears: number | null;
-  aliases: string[];
-  fullName: string;
+const branchGroups: Record<AcademicDiscipline, string[]> = {
+ engineering: ['Computer Science and Engineering|CSE|Computer Engineering','Artificial Intelligence and Machine Learning|AIML|AI ML','Artificial Intelligence and Data Science|AI&DS|AIDS AI DS','Electronics and Communication Engineering|ECE','Electrical and Electronics Engineering|EEE','Electrical Engineering|EE','Mechanical Engineering|ME','Civil Engineering|CE','Information Technology|IT','Chemical Engineering|ChE','Aerospace Engineering|AE','Aeronautical Engineering','Automobile Engineering','Biomedical Engineering','Biotechnology','Instrumentation and Control Engineering','Mechatronics Engineering','Robotics and Automation','Cyber Security','Data Science','Internet of Things|IoT','Computer Science and Business Systems|CSBS','Electronics and Instrumentation Engineering','Industrial Engineering','Manufacturing Engineering','Mining Engineering','Petroleum Engineering','Agricultural Engineering','Environmental Engineering','Marine Engineering','Metallurgical Engineering','Materials Science and Engineering','Food Technology','Textile Technology','Printing Technology','Production Engineering','Structural Engineering','Power Engineering','VLSI Design','Telecommunication Engineering','Software Engineering','Cloud Computing','Blockchain Technology','Big Data Analytics','Computer Networks','Embedded Systems','Renewable Energy Engineering','Nuclear Engineering','Geoinformatics','Water Resources Engineering','Transportation Engineering','Construction Technology','Fire and Safety Engineering','Pulp and Paper Technology','Ceramic Technology','Polymer Engineering','Biochemical Engineering','Dairy Engineering','Naval Architecture','Avionics','Engineering Physics','Engineering Mathematics','Other engineering specialization'],
+ computing: ['Computer Applications|CA','Software Development','Computer Science','Information Systems','Information Technology|IT','Artificial Intelligence|AI','Machine Learning|ML','Data Science|DS','Cyber Security','Cloud Computing','Computer Networks','Database Systems','Web Technologies','Mobile Application Development','Human Computer Interaction','Internet of Things|IoT','Blockchain Technology','Business Analytics','Computational Science','Other computing specialization'],
+ science: ['Physics','Chemistry','Mathematics','Statistics','Computer Science','Biotechnology','Microbiology','Botany','Zoology','Geology','Environmental Science','Biochemistry','Biophysics','Biology','Applied Mathematics','Applied Physics','Applied Chemistry','Electronics','Geography','Psychology','Forensic Science','Food Science','Data Science','Astrophysics','Nuclear Science','Marine Science','Oceanography','Meteorology','Materials Science','Nanoscience','Genetics','Molecular Biology','Plant Science','Animal Science','Wildlife Biology','Ecology','Fisheries Science','Nutrition','Home Science','Anthropology','Bioinformatics','Medical Laboratory Science','Clinical Research','Earth Science','Conservation Science','Actuarial Science','Operational Research','Other science major'],
+ commerce: ['General Commerce','Accounting','Accounting and Finance','Finance','Banking','Banking and Insurance','Taxation','Auditing','Economics','Business Analytics','Computer Applications','International Business','E-Commerce','Financial Markets','Insurance','Co-operation','Corporate Secretaryship','Capital Markets','Other commerce specialization'],
+ arts: ['English','Hindi','History','Political Science','Economics','Psychology','Sociology','Geography','Philosophy','Anthropology','Archaeology','Public Administration','Journalism','Mass Communication','Linguistics','Sanskrit','Tamil','Telugu','Urdu','French','German','Spanish','Bengali','Marathi','Punjabi','Kannada','Malayalam','Fine Arts','Visual Arts','Performing Arts','Music','Dance','Theatre','Film Studies','Education','Social Work','International Relations','Development Studies','Women and Gender Studies','Religious Studies','Library Science','Rural Development','Other humanities major'],
+ management: ['General Management','Finance','Marketing','Human Resources','Business Analytics','Operations','Entrepreneurship','International Business','Information Systems','Supply Chain Management','Healthcare Management','Hospitality Management','Tourism Management','Retail Management','Banking and Finance','Insurance Management','Agri-Business Management','Project Management','Public Systems Management','Family Business','Digital Marketing','Sports Management','Rural Management','Other management specialization'],
+ health: ['General Medicine','Surgery','Paediatrics','Obstetrics and Gynaecology','Community Medicine','Pharmacology','Orthopaedics','Anaesthesiology','Ophthalmology','Otorhinolaryngology','Dermatology','Psychiatry','Radiodiagnosis','Pathology','Microbiology','Anatomy','Physiology','Biochemistry','Forensic Medicine','Respiratory Medicine','General Nursing','Midwifery','Medical Surgical Nursing','Child Health Nursing','Mental Health Nursing','Community Health Nursing','Obstetric Nursing','Pharmacy Practice','Pharmaceutical Chemistry','Pharmacognosy','Pharmaceutics','Pharmacology','Quality Assurance','Clinical Pharmacy','Dental Surgery','Orthodontics','Oral Surgery','Periodontology','Prosthodontics','Conservative Dentistry','Public Health Dentistry','Physiotherapy','Occupational Therapy','Optometry','Medical Laboratory Technology','Radiology and Imaging Technology','Anaesthesia Technology','Dialysis Technology','Operation Theatre Technology','Nutrition and Dietetics','Public Health','Ayurveda','Homeopathy','Unani Medicine','Siddha Medicine','Veterinary Science','Other health specialization'],
+ law: ['General Law','Constitutional Law','Corporate Law','Criminal Law','Intellectual Property Law','International Law','Environmental Law','Human Rights Law','Taxation Law','Labour Law','Administrative Law','Family Law','Commercial Law','Banking Law','Cyber Law','Dispute Resolution','Other law specialization'],
+ architecture: ['Architecture','Urban Design','Landscape Architecture','Interior Design','Communication Design','Product Design','Industrial Design','Fashion Design','Textile Design','Graphic Design','Transportation Design','Animation','User Experience Design','Urban Planning','Regional Planning','Housing','Building Technology','Other design specialization'],
+ education: ['Elementary Education','Secondary Education','Special Education','Educational Technology','Language Education','Science Education','Mathematics Education','Social Science Education','Physical Education','Guidance and Counselling','Curriculum Studies','Educational Administration','Other education specialization'],
+ agriculture: ['Agronomy','Horticulture','Plant Pathology','Soil Science','Animal Science','Agricultural Economics','Agricultural Extension','Genetics and Plant Breeding','Seed Science','Plant Biotechnology','Agricultural Engineering','Dairy Science','Food Technology','Forestry','Fisheries','Veterinary Science','Entomology','Agricultural Statistics','Other agriculture specialization'],
+ vocational: ['Accounting and Taxation','Retail Management','Tourism and Hospitality','Healthcare','Food Processing','Information Technology','Web Development','Automotive Technology','Electrical Technology','Fashion Technology','Beauty and Wellness','Banking and Financial Services','Media and Entertainment','Agriculture','Renewable Energy','Other vocational specialization'],
+ general: ['General / Not Applicable','Research','Interdisciplinary Studies','Other specialization'],
 };
-
-const entries: [string, string, AcademicDiscipline, number | null, string[]][] = [
-  ['Diploma in Engineering', 'Diploma in Engineering', 'engineering', 3, ['Polytechnic Diploma', 'Engineering Diploma']],
-  ['B.E.', 'Bachelor of Engineering', 'engineering', 4, ['BE', 'B.E', 'Bachelor of Engg']],
-  ['B.Tech', 'Bachelor of Technology', 'engineering', 4, ['BTech', 'B.Tech.']],
-  ['Integrated B.Tech / M.Tech', 'Integrated Bachelor and Master of Technology', 'engineering', 5, ['Integrated BTech MTech', 'Dual Degree Engineering']],
-  ['M.E.', 'Master of Engineering', 'engineering', 2, ['ME', 'M.E', 'Master of Engg']],
-  ['M.Tech', 'Master of Technology', 'engineering', 2, ['MTech', 'M.Tech.']],
-  ['Ph.D.', 'Doctor of Philosophy', 'general', null, ['PhD', 'Doctorate', 'Research Degree']],
-  ['BCA', 'Bachelor of Computer Applications', 'computing', 3, ['B.C.A.', 'Bachelor of Computer Application']],
-  ['MCA', 'Master of Computer Applications', 'computing', 2, ['M.C.A.', 'Master of Computer Application']],
-  ['Integrated MCA', 'Integrated Master of Computer Applications', 'computing', 5, ['Integrated M.C.A.']],
-  ['B.Sc.', 'Bachelor of Science', 'science', 3, ['BSc', 'B.Sc', 'Bachelor of Science General']],
-  ['B.Sc. Honours', 'Bachelor of Science with Honours', 'science', 3, ['BSc Honours', 'B.Sc Hons', 'B.Sc. (Hons.)']],
-  ['B.Sc. Honours (4-year)', 'Four-year Bachelor of Science Honours', 'science', 4, ['Four-year B.Sc. Honours', 'BSc Honours 4 year']],
-  ['M.Sc.', 'Master of Science', 'science', 2, ['MSc', 'M.Sc']],
-  ['Integrated B.Sc. / M.Sc.', 'Integrated Bachelor and Master of Science', 'science', 5, ['Integrated BSc MSc', 'Integrated Science']],
-  ['B.Com.', 'Bachelor of Commerce', 'commerce', 3, ['BCom', 'B.Com', 'Bachelor of Commerce General']],
-  ['B.Com. Honours', 'Bachelor of Commerce with Honours', 'commerce', 3, ['BCom Honours', 'B.Com Hons', 'B.Com. (Hons.)']],
-  ['B.Com. Honours (4-year)', 'Four-year Bachelor of Commerce Honours', 'commerce', 4, ['Four-year B.Com. Honours', 'BCom Honours 4 year']],
-  ['M.Com.', 'Master of Commerce', 'commerce', 2, ['MCom', 'M.Com']],
-  ['B.A.', 'Bachelor of Arts', 'arts', 3, ['BA', 'B.A', 'Bachelor of Arts General']],
-  ['B.A. Honours', 'Bachelor of Arts with Honours', 'arts', 3, ['BA Honours', 'B.A Hons', 'B.A. (Hons.)']],
-  ['B.A. Honours (4-year)', 'Four-year Bachelor of Arts Honours', 'arts', 4, ['Four-year B.A. Honours', 'BA Honours 4 year']],
-  ['M.A.', 'Master of Arts', 'arts', 2, ['MA', 'M.A']],
-  ['BBA', 'Bachelor of Business Administration', 'management', 3, ['B.B.A.']],
-  ['MBA', 'Master of Business Administration', 'management', 2, ['M.B.A.']],
-  ['BMS', 'Bachelor of Management Studies', 'management', 3, ['B.M.S.']],
-  ['PGDM', 'Post Graduate Diploma in Management', 'management', 2, ['Postgraduate Diploma in Management']],
-  ['MBBS', 'Bachelor of Medicine and Bachelor of Surgery', 'health', 6, ['M.B.B.S.']],
-  ['BDS', 'Bachelor of Dental Surgery', 'health', 5, ['B.D.S.']],
-  ['BAMS', 'Bachelor of Ayurvedic Medicine and Surgery', 'health', 5, ['B.A.M.S.']],
-  ['BHMS', 'Bachelor of Homeopathic Medicine and Surgery', 'health', 5, ['B.H.M.S.']],
-  ['B.Sc. Nursing', 'Bachelor of Science in Nursing', 'health', 4, ['BSc Nursing', 'B.Sc Nursing']],
-  ['B.Pharm', 'Bachelor of Pharmacy', 'health', 4, ['BPharm', 'B.Pharmacy']],
-  ['M.Pharm', 'Master of Pharmacy', 'health', 2, ['MPharm', 'M.Pharmacy']],
-  ['Pharm.D', 'Doctor of Pharmacy', 'health', 6, ['PharmD', 'Pharm D']],
-  ['MD', 'Doctor of Medicine', 'health', 3, ['M.D.']],
-  ['MS', 'Master of Surgery', 'health', 3, ['M.S.']],
-  ['LL.B.', 'Bachelor of Laws', 'law', 3, ['LLB', 'L.L.B.', 'Bachelor of Law']],
-  ['B.A. LL.B.', 'Bachelor of Arts and Bachelor of Laws', 'law', 5, ['BA LLB', 'B.A. LLB']],
-  ['BBA LL.B.', 'Bachelor of Business Administration and Bachelor of Laws', 'law', 5, ['BBA LLB']],
-  ['LL.M.', 'Master of Laws', 'law', 2, ['LLM', 'L.L.M.']],
-  ['B.Arch.', 'Bachelor of Architecture', 'architecture', 5, ['BArch', 'B.Arch']],
-  ['M.Arch.', 'Master of Architecture', 'architecture', 2, ['MArch', 'M.Arch']],
-  ['B.Des.', 'Bachelor of Design', 'architecture', 4, ['BDes', 'B.Des']],
-  ['M.Des.', 'Master of Design', 'architecture', 2, ['MDes', 'M.Des']],
-  ['B.Ed.', 'Bachelor of Education', 'education', 2, ['BEd', 'B.Ed']],
-  ['M.Ed.', 'Master of Education', 'education', 2, ['MEd', 'M.Ed']],
-  ['B.Sc. Agriculture', 'Bachelor of Science in Agriculture', 'agriculture', 4, ['BSc Agriculture', 'B.Sc Agriculture', 'B.Ag.']],
-  ['M.Sc. Agriculture', 'Master of Science in Agriculture', 'agriculture', 2, ['MSc Agriculture', 'M.Sc Agriculture']],
-  ['Certificate', 'Certificate Programme', 'general', null, ['Certificate Course', 'Short Course']],
-  ['Diploma', 'Diploma Programme', 'general', null, ['Diploma Course']],
-  ['Postgraduate Diploma', 'Postgraduate Diploma Programme', 'general', 1, ['PG Diploma', 'PG Diploma Programme']],
-  ['Integrated Degree', 'Integrated Degree Programme', 'general', null, ['Dual Degree', 'Integrated Programme']],
-  ['Research Programme', 'Research Programme', 'general', null, ['Research Degree']],
-  ['Other qualification', 'Other recognised qualification', 'general', null, ['Other', 'Other Degree']],
-];
-
-export const academicPrograms: AcademicProgram[] = entries.map(([value, fullName, discipline, durationYears, aliases]) => ({
-  value,
-  label: `${value} — ${fullName}`,
-  keywords: aliases as string[],
-  fullName: fullName as string,
-  discipline: discipline as AcademicDiscipline,
-  durationYears,
-  aliases: aliases as string[],
-}));
-
-const specialization = (value: string, keywords: string[] = []): AcademicOption => ({ value, label: value, keywords });
-
-const engineering = [
-  specialization('Computer Science and Engineering', ['CSE', 'Computer Engineering']), specialization('Computer Science and Artificial Intelligence', ['CSAI', 'CSE AI']),
-  specialization('Artificial Intelligence and Machine Learning', ['AIML', 'AI & ML', 'AI ML']), specialization('Information Technology', ['IT']), specialization('Electronics and Communication Engineering', ['ECE']),
-  specialization('Electrical and Electronics Engineering', ['EEE']), specialization('Electrical Engineering', ['EE']), specialization('Mechanical Engineering', ['ME']), specialization('Civil Engineering', ['CE']),
-  'Chemical Engineering', 'Cyber Security', 'Data Science', 'Biotechnology', 'Aerospace Engineering',
-  'Automobile Engineering', 'Instrumentation and Control Engineering', 'Other engineering specialization',
-];
-const science = ['Computer Science', 'Mathematics', 'Physics', 'Chemistry', 'Statistics', 'Biotechnology', 'Microbiology', 'Botany', 'Zoology', 'Geology', 'Environmental Science', 'Other science major'];
-const commerce = ['General', 'Accounting and Finance', 'Banking and Insurance', 'Computer Applications', 'Taxation', 'Economics', 'Other commerce specialization'];
-const management = ['General Management', 'Finance', 'Marketing', 'Human Resources', 'Business Analytics', 'Operations', 'Entrepreneurship', 'International Business', 'Other management specialization'];
-const arts = ['General', 'English', 'History', 'Political Science', 'Economics', 'Psychology', 'Sociology', 'Geography', 'Philosophy', 'Languages', 'Other humanities major'];
-const health = ['General', 'General Medicine', 'Surgery', 'Paediatrics', 'Obstetrics and Gynaecology', 'Community Medicine', 'Pharmacology', 'Orthopaedics', 'Other health specialization'];
-const law = ['General', 'Constitutional Law', 'Corporate Law', 'Criminal Law', 'Intellectual Property Law', 'International Law', 'Other law specialization'];
-const agriculture = ['General', 'Agronomy', 'Horticulture', 'Plant Pathology', 'Soil Science', 'Animal Science', 'Agricultural Economics', 'Other agriculture specialization'];
-const general = ['General', 'Other specialization'];
-
-export const specializationsByDiscipline: Record<AcademicDiscipline, AcademicOption[]> = {
-  engineering: engineering.map((item) => typeof item === 'string' ? specialization(item) : item), computing: ['Computer Applications', 'Software Development', 'Information Systems', 'Data Science', 'Cyber Security', 'Other computing specialization'].map((value) => specialization(value)),
-  science: science.map((value) => specialization(value)), commerce: commerce.map((value) => specialization(value)), arts: arts.map((value) => specialization(value)),
-  management: management.map((value) => specialization(value)), health: health.map((value) => specialization(value)), law: law.map((value) => specialization(value)),
-  architecture: ['General', 'Architecture', 'Urban Design', 'Landscape Architecture', 'Interior Design', 'Communication Design', 'Product Design', 'Other design specialization'].map((value) => specialization(value)),
-  education: ['General', 'Elementary Education', 'Secondary Education', 'Special Education', 'Educational Technology', 'Other education specialization'].map((value) => specialization(value)),
-  agriculture: agriculture.map((value) => specialization(value)), general: general.map((value) => specialization(value)),
+const programBranchOverrides: Record<string, string[]> = {
+ MBBS: ['General Medicine','Surgery','Paediatrics','Obstetrics and Gynaecology','Community Medicine','Pharmacology','Orthopaedics','Anaesthesiology','Ophthalmology','Otorhinolaryngology','Dermatology','Psychiatry','Radiodiagnosis','Pathology','Microbiology','Anatomy','Physiology','Biochemistry','Forensic Medicine','Respiratory Medicine'],
+ MD: ['General Medicine','Paediatrics','Community Medicine','Pharmacology','Orthopaedics','Anaesthesiology','Ophthalmology','Otorhinolaryngology','Dermatology','Psychiatry','Radiodiagnosis','Pathology','Microbiology','Anatomy','Physiology','Biochemistry','Forensic Medicine','Respiratory Medicine'],
+ MS: ['Surgery','Orthopaedics','Ophthalmology','Otorhinolaryngology','Obstetrics and Gynaecology'],
+ BDS: ['Dental Surgery','Orthodontics','Oral Surgery','Periodontology','Prosthodontics','Conservative Dentistry','Public Health Dentistry'],
+ BPharm: ['Pharmaceutics','Pharmaceutical Chemistry','Pharmacognosy','Pharmacology','Quality Assurance'], MPharm: ['Pharmaceutics','Pharmaceutical Chemistry','Pharmacognosy','Pharmacology','Quality Assurance','Clinical Pharmacy'], PharmD: ['Pharmacy Practice','Clinical Pharmacy','Pharmacology'], DPharm: ['Pharmaceutics','Pharmaceutical Chemistry','Pharmacognosy','Pharmacology'],
+ 'BSc Nursing': ['General Nursing','Midwifery','Medical Surgical Nursing','Child Health Nursing','Mental Health Nursing','Community Health Nursing','Obstetric Nursing'], 'MSc Nursing': ['Medical Surgical Nursing','Child Health Nursing','Mental Health Nursing','Community Health Nursing','Obstetric Nursing'], GNM: ['General Nursing','Midwifery'],
+ BPT: ['Physiotherapy','Orthopaedics','Neurology','Cardiopulmonary','Sports Physiotherapy'], MPT: ['Physiotherapy','Orthopaedics','Neurology','Cardiopulmonary','Sports Physiotherapy'],
+ BArch: ['Architecture','Urban Design','Landscape Architecture','Building Technology'], MArch: ['Architecture','Urban Design','Landscape Architecture','Building Technology'], BPlan: ['Urban Planning','Regional Planning','Housing'], MPlan: ['Urban Planning','Regional Planning','Housing'], BDes: ['Communication Design','Product Design','Industrial Design','Fashion Design','Textile Design','Graphic Design','Transportation Design','Animation','User Experience Design'], MDes: ['Communication Design','Product Design','Industrial Design','Fashion Design','Textile Design','Graphic Design','Transportation Design','Animation','User Experience Design'],
+ 'Dip Civil': ['Civil Engineering','Structural Engineering','Construction Technology','Transportation Engineering','Water Resources Engineering'], 'Dip Mechanical': ['Mechanical Engineering','Automobile Engineering','Manufacturing Engineering','Production Engineering','Mechatronics Engineering'], 'Dip Electrical': ['Electrical Engineering','Electrical and Electronics Engineering','Power Engineering','Renewable Energy Engineering'], 'Dip Computer': ['Computer Science and Engineering','Information Technology','Cyber Security','Computer Networks'],
+ 'BSc Agriculture': ['Agronomy','Horticulture','Plant Pathology','Soil Science','Agricultural Economics','Agricultural Extension','Genetics and Plant Breeding','Seed Science','Plant Biotechnology','Entomology','Agricultural Statistics'], 'BSc Horticulture': ['Horticulture','Agronomy','Plant Pathology','Soil Science','Floriculture','Pomology'],
+ 'BSc CS': ['Computer Science','Data Science','Artificial Intelligence','Cyber Security','Information Technology'], 'BSc Mathematics': ['Mathematics','Applied Mathematics','Statistics','Operational Research'], 'BSc Psychology': ['Psychology','Clinical Psychology','Counselling Psychology'], 'BSc Biotechnology': ['Biotechnology','Microbiology','Biochemistry','Genetics','Molecular Biology','Bioinformatics'], 'BSc Forensic Science': ['Forensic Science','Chemistry','Biology','Cyber Forensics'],
+ 'MSc CS': ['Computer Science','Data Science','Artificial Intelligence','Cyber Security','Information Technology'], 'MSc Mathematics': ['Mathematics','Applied Mathematics','Statistics','Operational Research'], 'MSc Psychology': ['Psychology','Clinical Psychology','Counselling Psychology'], 'MSc Biotechnology': ['Biotechnology','Microbiology','Biochemistry','Genetics','Molecular Biology','Bioinformatics'], 'MSc Forensic Science': ['Forensic Science','Chemistry','Biology','Cyber Forensics'],
+ BMRIT: ['Medical Radiology and Imaging Technology','Radiology and Imaging Technology'], BPH: ['Public Health','Epidemiology','Health Promotion'], MPH: ['Public Health','Epidemiology','Health Policy','Health Administration'],
 };
-
-export function normalizeAcademicName(value: string): string {
-  return value.toLocaleLowerCase('en-IN').replace(/[^a-z0-9]/g, '');
-}
-
-export function findAcademicProgram(value: string): AcademicProgram | undefined {
-  const normalized = normalizeAcademicName(value);
-  if (!normalized) return undefined;
-  return academicPrograms.find((program) => [program.value, program.fullName, ...program.aliases].some((candidate) => normalizeAcademicName(candidate) === normalized));
-}
-
-export function studyYearOptions(programValue: string): AcademicOption[] {
-  const duration = findAcademicProgram(programValue)?.durationYears;
-  const count = duration ? Math.min(8, Math.ceil(duration)) : 8;
-  return Array.from({ length: count }, (_, index) => String(index + 1)).map((year) => ({ value: year, label: year }));
-}
-
-export function suggestedGraduationYear(programValue: string, studyYear: string, baseYear = new Date().getFullYear()): string {
-  const duration = findAcademicProgram(programValue)?.durationYears;
-  const currentYear = Number(studyYear);
-  if (!duration || !Number.isInteger(currentYear) || currentYear < 1 || currentYear > 8) return '';
-  return String(baseYear + Math.max(0, Math.ceil(duration) - currentYear));
-}
-
-export function shouldUpdateSuggestedGraduationYear(current: string, previousSuggestion: string, manuallyEdited: boolean): boolean {
-  return !manuallyEdited && (!current || current === previousSuggestion);
-}
-
-/** Institution search data; additions beyond user-supplied starters need validated reuse rights. */
-export type InstitutionRecord = AcademicOption & { city?: string; state?: string; identifiers?: Record<string, string>; aliases?: string[] };
-// Starter examples supplied by STUDOS. This is not a complete national directory.
-// Keep additions sourced and licensed before publishing a larger catalogue.
-export const institutionCatalogue: InstitutionRecord[] = [
-  { value: 'Vasireddy Venkatadri Institute of Technology', label: 'Vasireddy Venkatadri Institute of Technology', keywords: ['VVIT', 'VVITU', 'Vasireddy Venkatadri'] },
-  { value: "Vignan's Foundation for Science, Technology and Research", label: "Vignan's Foundation for Science, Technology and Research", keywords: ['Vignan', 'VFSTR', 'Vignan University'] },
-  { value: 'Andhra University', label: 'Andhra University', keywords: ['AU'] },
-  { value: 'Jawaharlal Nehru Technological University Kakinada', label: 'Jawaharlal Nehru Technological University Kakinada', keywords: ['JNTUK', 'JNTU Kakinada'] },
-  { value: 'Jawaharlal Nehru Technological University Hyderabad', label: 'Jawaharlal Nehru Technological University Hyderabad', keywords: ['JNTUH', 'JNTU Hyderabad'] },
-  { value: 'Osmania University', label: 'Osmania University', keywords: ['OU'] },
-  { value: 'University of Hyderabad', label: 'University of Hyderabad', keywords: ['UoH', 'HCU'] },
-  { value: 'Indian Institute of Technology Hyderabad', label: 'Indian Institute of Technology Hyderabad', keywords: ['IIT Hyderabad', 'IITH'] },
-  { value: 'National Institute of Technology Warangal', label: 'National Institute of Technology Warangal', keywords: ['NIT Warangal', 'NITW'] },
-  { value: 'Indian Institute of Technology Madras', label: 'Indian Institute of Technology Madras', keywords: ['IIT Madras', 'IITM'] },
-  { value: 'Indian Institute of Technology Bombay', label: 'Indian Institute of Technology Bombay', keywords: ['IIT Bombay', 'IITB'] },
-  { value: 'Indian Institute of Technology Delhi', label: 'Indian Institute of Technology Delhi', keywords: ['IIT Delhi', 'IITD'] },
-  { value: 'Indian Institute of Science', label: 'Indian Institute of Science', keywords: ['IISc', 'IISc Bangalore'] },
-  { value: 'Birla Institute of Technology and Science, Pilani', label: 'Birla Institute of Technology and Science, Pilani', keywords: ['BITS Pilani', 'BITS'] },
-  { value: 'Vellore Institute of Technology', label: 'Vellore Institute of Technology', keywords: ['VIT', 'VIT Vellore'] },
-  { value: 'SRM Institute of Science and Technology', label: 'SRM Institute of Science and Technology', keywords: ['SRMIST', 'SRM University'] },
-  { value: 'Amrita Vishwa Vidyapeetham', label: 'Amrita Vishwa Vidyapeetham', keywords: ['Amrita University', 'Amrita'] },
+const makeBranches = (d: AcademicDiscipline, abbreviation?: string) => [{value:'Not Applicable',label:'Not Applicable',keywords:['N/A','NA','None']}, ...(programBranchOverrides[abbreviation || ''] || branchGroups[d]).map(item => { const [value,...aliases] = item.split('|'); return { value, label:value, keywords:aliases }; })];
+export const specializationsByDiscipline: Record<AcademicDiscipline, AcademicOption[]> = Object.fromEntries(Object.keys(branchGroups).map(key => [key, makeBranches(key as AcademicDiscipline)])) as Record<AcademicDiscipline, AcademicOption[]>;
+type Raw = [string,string,AcademicDiscipline,number|null,string[],number[]?,AcademicProgram['level']?];
+const raw: Raw[] = [
+ ['Dip Eng','Diploma in Engineering','engineering',3,['Polytechnic Diploma'],[3],'Diploma'],['BE','Bachelor of Engineering','engineering',4,['B.E.','Bachelor of Engg'],[4],'Undergraduate'],['BTech','Bachelor of Technology','engineering',4,['B.Tech','B.Tech.'],[4],'Undergraduate'],['Integrated BTech-MTech','Integrated Bachelor of Technology and Master of Technology','engineering',5,['Dual Degree Engineering'],[5],'Integrated'],['ME','Master of Engineering','engineering',2,['M.E.'],[2],'Postgraduate'],['MTech','Master of Technology','engineering',2,['M.Tech'],[2],'Postgraduate'],
+ ['BCA','Bachelor of Computer Applications','computing',3,['B.C.A.'],[3,4],'Undergraduate'],['MCA','Master of Computer Applications','computing',2,['M.C.A.'],[2],'Postgraduate'],['Integrated MCA','Integrated Master of Computer Applications','computing',5,[],[5],'Integrated'],
+ ['BSc','Bachelor of Science','science',3,['B.Sc.'],[3,4],'Undergraduate'],['BSc Hons','Bachelor of Science with Honours','science',4,['B.Sc. Honours'],[3,4],'Undergraduate'],['BSc Research','Bachelor of Science (Research)','science',4,['BSc (Research)','BS'],[4],'Undergraduate'],['MSc','Master of Science','science',2,['M.Sc.'],[1,2],'Postgraduate'],['Integrated BSc-MSc','Integrated Bachelor of Science and Master of Science','science',5,[],[5],'Integrated'],['Integrated MSc','Integrated Master of Science','science',5,[],[5],'Integrated'],
+ ['BCom','Bachelor of Commerce','commerce',3,['B.Com.'],[3,4],'Undergraduate'],['BCom Hons','Bachelor of Commerce with Honours','commerce',4,['B.Com. Honours'],[3,4],'Undergraduate'],['MCom','Master of Commerce','commerce',2,['M.Com.'],[1,2],'Postgraduate'],
+ ['BA','Bachelor of Arts','arts',3,['B.A.'],[3,4],'Undergraduate'],['BA Hons','Bachelor of Arts with Honours','arts',4,['B.A. Honours'],[3,4],'Undergraduate'],['MA','Master of Arts','arts',2,['M.A.'],[1,2],'Postgraduate'],['Integrated BA-MA','Integrated Bachelor of Arts and Master of Arts','arts',5,[],[5],'Integrated'],
+ ['BBA','Bachelor of Business Administration','management',3,['B.B.A.'],[3,4],'Undergraduate'],['MBA','Master of Business Administration','management',2,['M.B.A.'],[1,2],'Postgraduate'],['BMS','Bachelor of Management Studies','management',3,['B.M.S.'],[3,4],'Undergraduate'],['BBM','Bachelor of Business Management','management',3,[],[3,4],'Undergraduate'],['PGDM','Post Graduate Diploma in Management','management',2,[],[1,2],'Diploma'],['Integrated MBA','Integrated Master of Business Administration','management',5,[],[5],'Integrated'],
+ ['MBBS','Bachelor of Medicine and Bachelor of Surgery','health',5.5,[],[5.5],'Undergraduate'],['BDS','Bachelor of Dental Surgery','health',5,[],[5],'Undergraduate'],['BAMS','Bachelor of Ayurvedic Medicine and Surgery','health',5.5,[],[5.5],'Undergraduate'],['BHMS','Bachelor of Homeopathic Medicine and Surgery','health',5.5,[],[5.5],'Undergraduate'],['BUMS','Bachelor of Unani Medicine and Surgery','health',5.5,[],[5.5],'Undergraduate'],['BSMS','Bachelor of Siddha Medicine and Surgery','health',5.5,[],[5.5],'Undergraduate'],['BNYS','Bachelor of Naturopathy and Yogic Sciences','health',5.5,[],[5.5],'Undergraduate'],['BVSc & AH','Bachelor of Veterinary Science and Animal Husbandry','health',5.5,[],[5.5],'Undergraduate'],['BSc Nursing','Bachelor of Science in Nursing','health',4,[],[4],'Undergraduate'],['GNM','General Nursing and Midwifery','health',3,[],[3],'Diploma'],['BPharm','Bachelor of Pharmacy','health',4,['B.Pharm'],[4],'Undergraduate'],['MPharm','Master of Pharmacy','health',2,['M.Pharm'],[2],'Postgraduate'],['PharmD','Doctor of Pharmacy','health',6,['Pharm.D'],[6],'Professional'],['MD','Doctor of Medicine','health',3,[],[3],'Postgraduate'],['MS','Master of Surgery','health',3,[],[3],'Postgraduate'],['BPT','Bachelor of Physiotherapy','health',4.5,[],[4.5],'Undergraduate'],['MPT','Master of Physiotherapy','health',2,[],[2],'Postgraduate'],['BOT','Bachelor of Occupational Therapy','health',4.5,[],[4.5],'Undergraduate'],['BASLP','Bachelor of Audiology and Speech-Language Pathology','health',4,[],[4],'Undergraduate'],['BOptom','Bachelor of Optometry','health',4,[],[4],'Undergraduate'],['BMLT','Bachelor of Medical Laboratory Technology','health',3,[],[3,4],'Undergraduate'],
+ ['LLB','Bachelor of Laws','law',3,['LL.B.'],[3],'Undergraduate'],['BA LLB','Bachelor of Arts and Bachelor of Laws','law',5,['B.A. LL.B.'],[5],'Integrated'],['BBA LLB','Bachelor of Business Administration and Bachelor of Laws','law',5,[],[5],'Integrated'],['BCom LLB','Bachelor of Commerce and Bachelor of Laws','law',5,[],[5],'Integrated'],['BSc LLB','Bachelor of Science and Bachelor of Laws','law',5,[],[5],'Integrated'],['LLM','Master of Laws','law',1,['LL.M.'],[1,2],'Postgraduate'],
+ ['BArch','Bachelor of Architecture','architecture',5,['B.Arch.'],[5],'Undergraduate'],['MArch','Master of Architecture','architecture',2,['M.Arch.'],[2],'Postgraduate'],['BPlan','Bachelor of Planning','architecture',4,[],[4],'Undergraduate'],['MPlan','Master of Planning','architecture',2,[],[2],'Postgraduate'],['BDes','Bachelor of Design','architecture',4,['B.Des.'],[4],'Undergraduate'],['MDes','Master of Design','architecture',2,['M.Des.'],[2],'Postgraduate'],
+ ['BEd','Bachelor of Education','education',2,['B.Ed.'],[2],'Undergraduate'],['MEd','Master of Education','education',2,['M.Ed.'],[2],'Postgraduate'],['D.El.Ed','Diploma in Elementary Education','education',2,[],[2],'Diploma'],['BPES','Bachelor of Physical Education and Sports','education',3,[],[3,4],'Undergraduate'],['MPES','Master of Physical Education and Sports','education',2,[],[2],'Postgraduate'],
+ ['BSc Agriculture','Bachelor of Science in Agriculture','agriculture',4,[],[4],'Undergraduate'],['BSc Horticulture','Bachelor of Science in Horticulture','agriculture',4,[],[4],'Undergraduate'],['BTech Agricultural Engineering','Bachelor of Technology in Agricultural Engineering','agriculture',4,[],[4],'Undergraduate'],['MSc Agriculture','Master of Science in Agriculture','agriculture',2,[],[2],'Postgraduate'],['MSc Forestry','Master of Science in Forestry','agriculture',2,[],[2],'Postgraduate'],
+ ['BFA','Bachelor of Fine Arts','arts',4,[],[3,4],'Undergraduate'],['BVA','Bachelor of Visual Arts','arts',4,[],[3,4],'Undergraduate'],['BPA','Bachelor of Performing Arts','arts',3,[],[3,4],'Undergraduate'],['MPA','Master of Performing Arts','arts',2,[],[2],'Postgraduate'],['BSW','Bachelor of Social Work','arts',3,[],[3,4],'Undergraduate'],['MSW','Master of Social Work','arts',2,[],[2],'Postgraduate'],['BLibISc','Bachelor of Library and Information Science','arts',1,[],[1],'Undergraduate'],['MLibISc','Master of Library and Information Science','arts',1,[],[1,2],'Postgraduate'],['BJMC','Bachelor of Journalism and Mass Communication','arts',3,[],[3,4],'Undergraduate'],['MJMC','Master of Journalism and Mass Communication','arts',2,[],[2],'Postgraduate'],['BHM','Bachelor of Hotel Management','management',4,[],[3,4],'Undergraduate'],['BTTM','Bachelor of Travel and Tourism Management','management',3,[],[3,4],'Undergraduate'],['MHM','Master of Hotel Management','management',2,[],[2],'Postgraduate'],['BPEd','Bachelor of Physical Education','education',2,[],[2,4],'Undergraduate'],['MPEd','Master of Physical Education','education',2,[],[2],'Postgraduate'],['BSc Forestry','Bachelor of Science in Forestry','agriculture',4,[],[4],'Undergraduate'],['BFSc','Bachelor of Fisheries Science','agriculture',4,[],[4],'Undergraduate'],['MFSc','Master of Fisheries Science','agriculture',2,[],[2],'Postgraduate'],['BTech Biotechnology','Bachelor of Technology in Biotechnology','engineering',4,[],[4],'Undergraduate'],['BTech Food Technology','Bachelor of Technology in Food Technology','engineering',4,[],[4],'Undergraduate'],
+ ['BVoc','Bachelor of Vocation','vocational',3,['B.Voc.'],[3],'Undergraduate'],['MVoc','Master of Vocation','vocational',2,['M.Voc.'],[2],'Postgraduate'],
+ ['BSc CS','Bachelor of Science in Computer Science','science',3,['B.Sc. Computer Science'],[3,4],'Undergraduate'],['BSc Mathematics','Bachelor of Science in Mathematics','science',3,['B.Sc. Mathematics'],[3,4],'Undergraduate'],['BSc Psychology','Bachelor of Science in Psychology','science',3,['B.Sc. Psychology'],[3,4],'Undergraduate'],['BSc Biotechnology','Bachelor of Science in Biotechnology','science',3,['B.Sc. Biotechnology'],[3,4],'Undergraduate'],['BSc Forensic Science','Bachelor of Science in Forensic Science','science',3,['B.Sc. Forensic Science'],[3,4],'Undergraduate'],
+ ['MSc CS','Master of Science in Computer Science','science',2,['M.Sc. Computer Science'],[2],'Postgraduate'],['MSc Mathematics','Master of Science in Mathematics','science',2,['M.Sc. Mathematics'],[2],'Postgraduate'],['MSc Psychology','Master of Science in Psychology','science',2,['M.Sc. Psychology'],[2],'Postgraduate'],['MSc Biotechnology','Master of Science in Biotechnology','science',2,['M.Sc. Biotechnology'],[2],'Postgraduate'],['MSc Forensic Science','Master of Science in Forensic Science','science',2,['M.Sc. Forensic Science'],[2],'Postgraduate'],['MSc Nursing','Master of Science in Nursing','health',2,['M.Sc. Nursing'],[2],'Postgraduate'],
+ ['DPharm','Diploma in Pharmacy','health',2,['D.Pharm','Diploma Pharmacy'],[2],'Diploma'],['Dip Civil','Diploma in Civil Engineering','engineering',3,['Diploma Civil Engineering'],[3],'Diploma'],['Dip Mechanical','Diploma in Mechanical Engineering','engineering',3,['Diploma Mechanical Engineering'],[3],'Diploma'],['Dip Electrical','Diploma in Electrical Engineering','engineering',3,['Diploma Electrical Engineering'],[3],'Diploma'],['Dip Computer','Diploma in Computer Engineering','engineering',3,['Diploma Computer Engineering'],[3],'Diploma'],['Dip Electronics','Diploma in Electronics and Communication Engineering','engineering',3,['Diploma ECE'],[3],'Diploma'],
+ ['BElEd','Bachelor of Elementary Education','education',4,['B.El.Ed.'],[4],'Undergraduate'],['BBS','Bachelor of Business Studies','management',3,['B.B.S.'],[3,4],'Undergraduate'],['BPH','Bachelor of Public Health','health',4,['B.P.H.'],[4],'Undergraduate'],['MPH','Master of Public Health','health',2,['M.P.H.'],[2],'Postgraduate'],['BMRIT','Bachelor of Medical Radiology and Imaging Technology','health',4,['B.Sc. Medical Radiology and Imaging Technology'],[4],'Professional'],['PGDCA','Post Graduate Diploma in Computer Applications','computing',1,['PG Diploma in Computer Applications'],[1,2],'Diploma'],
+ ['PGDHRM','Post Graduate Diploma in Human Resource Management','management',1,['PG Diploma in Human Resource Management'],[1,2],'Diploma'],['PhD','Doctor of Philosophy','general',null,['Ph.D.','Doctorate'],[],'Doctoral'],['MPhil','Master of Philosophy','general',1,[],[1,2],'Research'],['Integrated PhD','Integrated Doctor of Philosophy','general',6,[],[5,6],'Integrated'],
 ];
+export const academicPrograms: AcademicProgram[] = raw.map(([abbr,fullName,discipline,durationYears,aliases,variations,level]) => ({ id: abbr.toLowerCase().replace(/[^a-z0-9]+/g,'-'), value:abbr, abbreviation:abbr, fullName, discipline, category:discipline, durationYears, durationVariations:variations || (durationYears ? [durationYears] : []), level:level || 'Undergraduate', aliases, branches:makeBranches(discipline, abbr), label:abbr, detail:fullName, keywords:aliases }));
+export function findAcademicProgram(value: string) { const n=normalizeAcademicName(value); return academicPrograms.find(p=>[p.id,p.value,p.fullName,...p.aliases].some(x=>normalizeAcademicName(x)===n)); }
+export function branchesForProgram(value:string) { return findAcademicProgram(value)?.branches || makeBranches('general'); }
+const uniqueBranchValues = () => [...new Map(academicPrograms.flatMap(p => p.branches).map(branch => [normalizeAcademicName(branch.value), branch.value])).values()];
+export function branchCount() { return uniqueBranchValues().length; }
+export function genuineBranchCount() { return uniqueBranchValues().filter(value => !/(other|not applicable|general|research|interdisciplinary)/i.test(value)).length; }
+export function studyYearOptions(programValue: string, durationOverride?: number): AcademicOption[] { const p=findAcademicProgram(programValue); const duration=durationOverride || p?.durationYears; const count=duration ? Math.ceil(duration) : 8; return Array.from({length:Math.min(8,count)},(_,i)=>({value:String(i+1),label:`Year ${i+1}`})); }
+export function suggestedGraduationYear(programValue:string, studyYear:string, baseYear=new Date().getFullYear(), academicMonth=new Date().getMonth(), durationOverride?:number) { const p=findAcademicProgram(programValue), year=Number(studyYear), duration=durationOverride || p?.durationYears; if(!duration || !Number.isInteger(year) || year<1 || year>Math.ceil(duration)) return ''; const academicStartYear=baseYear-(academicMonth<6?1:0); return String(academicStartYear + Math.ceil(duration)-year+1); }
+export function graduationYearOptions(programValue:string, baseYear=new Date().getFullYear(), durationOverride?:number):AcademicOption[] { const p=findAcademicProgram(programValue); const candidates=[...(p?.durationVariations || []),p?.durationYears || 0,durationOverride || 0].filter(Boolean); const max=candidates.length ? Math.max(...candidates) : 4; return Array.from({length:Math.ceil(max)+1},(_,i)=>baseYear+i).map(y=>({value:String(y),label:String(y)})); }
+export function shouldUpdateSuggestedGraduationYear(current:string,previousSuggestion:string,manuallyEdited:boolean) { return !manuallyEdited && (!current || current===previousSuggestion); }

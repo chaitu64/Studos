@@ -13,6 +13,7 @@ import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
+import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { useApp } from '../../context/AppContext';
@@ -56,6 +57,7 @@ export default function SubmitIdeaScreen() {
   const [teamSizeNeeded, setTeamSizeNeeded] = useState(3);
   const [showPreview, setShowPreview] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [visibility, setVisibility] = useState<ContentVisibility>('public');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const toggleRole = (r: StudentRole) => {
@@ -110,7 +112,7 @@ export default function SubmitIdeaScreen() {
         teamSizeNeeded,
         currentTeamSize: 1,
         rolesNeeded: selectedRoles,
-        visibility: 'Public',
+        visibility: visibility === 'private' ? 'Private' : 'Public',
         roadmap: [
           { phase: 'Phase 1', title: 'Problem Discovery & Architecture Spec', completed: true },
           { phase: 'Phase 2', title: 'Prototype & Core MVP Development', completed: false },
@@ -316,6 +318,7 @@ export default function SubmitIdeaScreen() {
               </View>
             </View>
 
+            <VisibilitySelector value={visibility} onChange={setVisibility} />
             <Button
               title="Publish Idea to IdeaHub"
               variant="primary"

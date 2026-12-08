@@ -2,6 +2,36 @@
 
 StuDos is an Expo SDK 58 / React Native student community app. It combines student profiles, a community feed, study resources, ideas, teams, projects, messaging, and opportunity discovery.
 
+## App runtime files
+
+These are the main files and folders needed to install, start, and maintain the app. Keep the source, configuration, lockfile, and referenced assets in version control.
+
+| File or folder | Purpose | Required to start? |
+| --- | --- | --- |
+| `package.json` | Defines dependencies, npm scripts, and the active entry point (`expo-router/entry`). | Yes |
+| `package-lock.json` | Locks the npm dependency versions. Use `npm ci` for reproducible installs. | Yes for reproducible installs |
+| `app.json` | Expo app name, scheme, platform settings, plugins, and paths to app icons. | Yes |
+| `src/app/` | Expo Router routes and screens. `src/app/_layout.tsx` sets up the root providers and navigation; `src/app/index.tsx` is the welcome route. | Yes |
+| `src/app/(tabs)/` | Main tab routes and tab navigation. | Yes for the main app experience |
+| `src/context/` | Shared authentication and application state providers used by routes. | Yes |
+| `src/components/` | Reusable screens, controls, cards, and UI components imported by routes. | Yes |
+| `src/services/` | Supabase and other app service integrations. | Yes; cloud features also need configuration |
+| `src/types/`, `src/constants/`, `src/data/`, `src/utils/`, `src/navigation/` | Shared TypeScript models, theme values, app data, helpers, and route utilities. | Yes where imported by app code |
+| `assets/` | App and platform icons referenced by `app.json`, including the web favicon. | Yes for the configured app builds |
+| `tsconfig.json` | TypeScript settings and path aliases. | Yes for typechecking and editor support |
+| `.env.example` | Safe template for the public Expo environment variables needed by cloud features. | Needed to configure Supabase |
+| `.env` | Local values copied from `.env.example`; contains project credentials and stays untracked. | Needed for cloud auth/data, not for the UI shell to boot |
+| `backend/server.py`, `requirements.txt` | Optional Python API used by the live external opportunities integration. | No for the Expo app itself |
+| `backend/migrations/`, `supabase/` | Database migrations, Supabase functions, and database-side configuration for cloud functionality. | No for bundling the UI; required to provision or update backend features |
+
+### Files not used as the current Expo entry point
+
+The package entry is `expo-router/entry`, so Expo Router discovers screens under `src/app/`. The root `index.js` is not referenced by the current `package.json` entry and imports `./App`, which is not present in this repository. Do not switch the package entry to `index.js` without first adding and verifying the corresponding `App` component.
+
+### What Git should ignore
+
+`.gitignore` excludes installed dependencies (`node_modules/`), Expo cache (`.expo/`), build output (`dist/`, `web-build/`), local environment files (`.env` and `.env.*`), logs, and local `.gstack/` state. It explicitly keeps `.env.example` trackable. Do not add required source folders, `package.json`, `package-lock.json`, `app.json`, `tsconfig.json`, or referenced assets to `.gitignore`.
+
 ## Setup
 
 1. Install Node.js 22 or newer and run `npm install`.

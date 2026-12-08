@@ -1,48 +1,99 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Link, router, useLocalSearchParams } from 'expo-router';
-import { authService } from '../services/authService';
+import * as Linking from 'expo-linking';
+import { authErrorMessage, authService, getAuthCallbackUrl } from '../services/authService';
+import { useAuth } from '../context/AuthContext';
+
+const callbackKeys = ['code', 'access_token', 'refresh_token', 'token_hash', 'type', 'error', 'error_code', 'error_description', 'error_message', 'email'] as const;
 
 export default function AuthCallbackRoute() {
-  const { code, error_description, error } = useLocalSearchParams<{ code?: string; error_description?: string; error?: string }>();
-  const [message, setMessage] = useState('Completing sign-in…');
+  const params = useLocalSearchParams<Partial<Record<(typeof callbackKeys)[number], string | string[]>>>();
+  const serializedParams = JSON.stringify(callbackKeys.map((key) => [key, params[key]]));
+  const { session, authCallback, processAuthCallback } = useAuth();
+  const [email, setEmail] = useState(() => typeof params.email === 'string' ? params.email : '');
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
+  const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
     let active = true;
-    const finishSignIn = async () => {
-      if (error || error_description) {
-        setMessage(error_description || error || 'Sign-in failed.');
-        return;
+    const routeParams = Object.fromEntries(JSON.parse(serializedParams)) as Partial<Record<(typeof callbackKeys)[number], string | string[]>>;
+    const suppliedParams = callbackKeys.some((key) => routeParams[key] !== undefined);
+    const buildRouteUrl = () => {
+      const callbackUrl = new URL(getAuthCallbackUrl());
+      for (const key of callbackKeys) {
+        const value = routeParams[key];
+        if (typeof value === 'string' && value) callbackUrl.searchParams.set(key, value);
       }
-      if (!code || Array.isArray(code)) {
-        setMessage('Sign-in did not return an authorization code.');
-        return;
-      }
+      return callbackUrl.toString();
+    };
+    const finish = async () => {
       try {
-        const result = await completeWithTimeout(authService.completeOAuthSignIn(code), 20000);
-        const { error: exchangeError } = result;
-        if (exchangeError) throw exchangeError;
-        if (active) router.replace('/(tabs)');
+        const initialUrl = suppliedParams ? null : await Linking.getInitialURL();
+        const targetUrl = suppliedParams ? buildRouteUrl() : initialUrl;
+        if (!targetUrl) return; // The root listener handles warm-start links.
+        const parsed = new URL(targetUrl);
+        const incomingEmail = parsed.searchParams.get('email') || new URLSearchParams(parsed.hash.replace(/^#/, '')).get('email');
+        if (active && incomingEmail) setEmail(incomingEmail);
+        const outcome = await processAuthCallback(targetUrl);
+        if (active && outcome.status === 'ignored') setTimedOut(true);
       } catch (cause) {
-        if (active) setMessage(cause instanceof Error ? cause.message : 'Sign-in failed.');
+        if (active) {
+          setTimedOut(true);
+          setResendMessage(authErrorMessage(cause, 'This sign-in link could not be opened. Return to login and try again.'));
+        }
       }
     };
-    void finishSignIn();
-    return () => { active = false; };
-  }, [code, error, error_description]);
+    void finish();
+    const timeout = setTimeout(() => { if (active) setTimedOut(true); }, 12000);
+    return () => { active = false; clearTimeout(timeout); };
+  }, [serializedParams, processAuthCallback]);
 
-  const failed = message !== 'Completing sign-in…';
-  return <View style={styles.container}>{failed ? null : <ActivityIndicator color="#FF3B30" />}<Text accessibilityRole={failed ? 'alert' : undefined} style={[styles.text, failed && styles.error]}>{message}</Text>{failed ? <Link href="/login" style={styles.link}>Back to login</Link> : null}</View>;
+  const resend = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setResendMessage('Enter the email address used to create your account.');
+      return;
+    }
+    setResending(true); setResendMessage('');
+    try {
+      const { error } = await authService.resendVerification(normalizedEmail);
+      if (error) throw error;
+      setResendMessage('Supabase accepted the request. Check your inbox and spam folder.');
+    } catch (cause) {
+      setResendMessage(authErrorMessage(cause, 'Could not request another confirmation email. Try again later.'));
+    } finally { setResending(false); }
+  };
+
+  const succeeded = authCallback?.status === 'success' || Boolean(timedOut && session && !authCallback);
+  const failed = authCallback?.status === 'error' || Boolean(timedOut && !authCallback && !session);
+  const statusMessage = authCallback?.status === 'error'
+    ? authCallback.message
+    : authCallback?.status === 'success'
+      ? session ? authCallback.method === 'existing' ? 'You are already signed in.' : 'Email verified successfully. Continue to your profile.' : 'Email verified successfully. Log in to continue to your profile.'
+      : failed ? 'This verification link has expired or is incomplete. Request a new confirmation email, or return to login.'
+        : 'Completing your sign-in…';
+
+  return <View style={styles.container}>
+    {!succeeded && !failed ? <ActivityIndicator color="#FF3B30" /> : null}
+    <Text accessibilityRole={failed ? 'alert' : undefined} style={[styles.text, failed && styles.error]}>{statusMessage}</Text>
+    {succeeded ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace(session ? '/onboarding' : '/login')} style={styles.button}><Text style={styles.buttonText}>{session ? 'Continue to STUDOS' : 'Log in to STUDOS'}</Text></TouchableOpacity> : null}
+    {failed ? <>
+      <TextInput accessibilityLabel="Email address for a new confirmation link" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#7A8291" style={styles.input} />
+      <TouchableOpacity accessibilityRole="button" disabled={resending} onPress={() => void resend()} style={styles.button}><Text style={styles.buttonText}>{resending ? 'Requesting email…' : 'Resend verification email'}</Text></TouchableOpacity>
+      {resendMessage ? <Text accessibilityRole="alert" style={styles.text}>{resendMessage}</Text> : null}
+      <Link href="/login" style={styles.link}>Return to login</Link>
+    </> : null}
+  </View>;
 }
 
-async function completeWithTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  try {
-    return await Promise.race([
-      operation,
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Google sign-in timed out. Check your connection and try again.')), timeoutMs); }),
-    ]);
-  } finally { clearTimeout(timer!); }
-}
-
-const styles = StyleSheet.create({ container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, backgroundColor: '#090B0F' }, text: { color: '#A5ACBA', fontSize: 14, textAlign: 'center' }, error: { color: '#FF8C86' }, link: { color: '#FF7770', fontWeight: '700', paddingVertical: 8 } });
+const styles = StyleSheet.create({
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, backgroundColor: '#090B0F' },
+  text: { color: '#A5ACBA', fontSize: 14, textAlign: 'center' },
+  error: { color: '#FF8C86' },
+  input: { width: '100%', maxWidth: 360, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: '#303642', paddingHorizontal: 13, color: '#F5F6F8' },
+  button: { minHeight: 46, minWidth: 220, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#FF3B30', paddingHorizontal: 18 },
+  buttonText: { color: '#FFF', fontWeight: '700' },
+  link: { color: '#FF7770', fontWeight: '700', paddingVertical: 8 },
+});

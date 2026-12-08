@@ -4,6 +4,7 @@ import { postService } from './postService';
 export type CommunityPollOption = { id: string; text: string; votes: number };
 export type CommunityPoll = {
   id: string; author_id: string; title: string; description: string; external_url: string | null;
+  visibility?: 'public' | 'private';
   closes_at: string | null; created_at: string; closed: boolean; has_voted: boolean;
   options: CommunityPollOption[];
 };
@@ -15,7 +16,7 @@ export const pollService = {
     return data as CommunityPoll;
   },
 
-  async create(input: { title: string; description: string; options: string[]; externalUrl?: string; closesAt?: string | null }) {
+  async create(input: { title: string; description: string; options: string[]; externalUrl?: string; closesAt?: string | null; visibility?: 'public' | 'private' }) {
     const db = requireSupabase();
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
@@ -24,17 +25,26 @@ export const pollService = {
       poll_title: input.title.trim(), poll_description: input.description.trim(),
       option_values: input.options.map((option) => option.trim()).filter(Boolean),
       poll_external_url: input.externalUrl?.trim() || null, poll_closes_at: input.closesAt || null,
+      poll_visibility: input.visibility || 'public',
     });
     if (error) throw error;
     try {
       const post = await postService.create({
-        title: input.title.trim(), content: input.description.trim(), type: 'poll',
-        category: 'Survey / Poll', tags: ['poll'], metadata: { pollId }, links: input.externalUrl ? [input.externalUrl] : [],
+        title: input.title.trim(), content: input.description.trim() || input.title.trim(), type: 'poll',
+        visibility: input.visibility || 'public',
+        category: 'Poll', tags: ['poll'], metadata: { pollId }, links: input.externalUrl ? [input.externalUrl] : [],
       });
       return { pollId, post };
     } catch (cause) {
-      await db.from('polls').delete().eq('id', pollId).eq('author_id', user.id);
-      throw cause;
+      // The post write may have committed before its response failed. Never delete
+      // the poll here: an existing feed post could otherwise point to a missing poll.
+      const { data: existing } = await db.from('posts').select('id').eq('author_id', user.id).contains('metadata', { pollId }).limit(1).maybeSingle();
+      if (existing?.id) {
+        try { return { pollId, post: await postService.getById(existing.id) }; }
+        catch { /* The row exists; surface a cautious error rather than creating another poll. */ }
+      }
+      if (__DEV__) console.warn('[Supabase poll publication incomplete]', { feature: 'community polls', operation: 'create feed post', relation: 'posts', pollId, message: cause instanceof Error ? cause.message : 'unknown' });
+      throw new Error('Poll publishing could not be confirmed. Refresh the feed before trying again.');
     }
   },
 

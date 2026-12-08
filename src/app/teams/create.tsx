@@ -12,8 +12,9 @@ import { Colors, Typography, Spacing } from '../../constants/theme';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
+import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
 import { useApp } from '../../context/AppContext';
-import { ProjectStage, StudentRole } from '../../types';
+import type { ProjectStage, StudentRole } from '../../types';
 
 const STAGES: ProjectStage[] = ['Concept', 'Research', 'Prototype', 'MVP', 'Launched'];
 
@@ -37,6 +38,7 @@ export default function CreateTeamScreen() {
   const [stage, setStage] = useState<ProjectStage>('Prototype');
   const [selectedRoles, setSelectedRoles] = useState<StudentRole[]>(['Developer', 'AI/ML Engineer']);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [visibility, setVisibility] = useState<ContentVisibility>('public');
 
   const toggleRole = (r: StudentRole) => {
     if (selectedRoles.includes(r)) {
@@ -71,6 +73,7 @@ export default function CreateTeamScreen() {
         hackathonOrEvent: hackathonOrEvent.trim() || undefined,
         stage,
         openRoles,
+        visibility,
       });
 
       Alert.alert('Team Created!', 'Your squad recruitment listing is live.', [
@@ -164,6 +167,7 @@ export default function CreateTeamScreen() {
           onChangeText={setDescription}
         />
 
+        <VisibilitySelector value={visibility} onChange={setVisibility} />
         <Button
           title="Publish Team Listing"
           variant="primary"

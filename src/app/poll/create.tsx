@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, BorderRadius, Spacing, Typography } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 import { pollService } from '../../services/pollService';
+import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
 
 export default function CreatePollScreen() {
   const { session } = useAuth();
@@ -15,6 +16,7 @@ export default function CreatePollScreen() {
   const [externalUrl, setExternalUrl] = useState('');
   const [closesOn, setClosesOn] = useState('');
   const [busy, setBusy] = useState(false);
+  const [visibility, setVisibility] = useState<ContentVisibility>('public');
   const [error, setError] = useState('');
   useEffect(() => { if (!session) router.replace('/login' as never); }, [session]);
 
@@ -33,15 +35,15 @@ export default function CreatePollScreen() {
     if (externalUrl.trim()) { try { if (new URL(externalUrl.trim()).protocol !== 'https:') throw new Error(); } catch { setError('Survey links must use HTTPS.'); return; } }
     setBusy(true);
     try {
-      const created = await pollService.create({ title: title.trim(), description: description.trim(), options: normalizedOptions, externalUrl: externalUrl.trim() || undefined, closesAt: closeAt });
-      Alert.alert('Survey shared', 'Your survey is now in the student feed.');
+      const created = await pollService.create({ title: title.trim(), description: description.trim(), options: normalizedOptions, externalUrl: externalUrl.trim() || undefined, closesAt: closeAt, visibility });
+      Alert.alert('Poll published', 'Your poll is now in the student feed.');
       router.replace(`/post/${created.post.id}` as never);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The survey could not be published.'); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'The poll could not be published.'); }
     finally { setBusy(false); }
   };
 
   return <SafeAreaView style={styles.safe} edges={['top','bottom']}>
-    <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)' as never)} style={styles.back}><Ionicons name="arrow-back" size={20} color={Colors.textPrimary}/></Pressable><Text style={styles.headerTitle}>Create a survey or poll</Text><View style={styles.back}/></View>
+    <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)' as never)} style={styles.back}><Ionicons name="arrow-back" size={20} color={Colors.textPrimary}/></Pressable><Text style={styles.headerTitle}>Create Poll</Text><View style={styles.back}/></View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.intro}>Ask a question, collect student feedback, or share an external survey.</Text>
       <Text style={styles.label}>Title</Text><TextInput value={title} onChangeText={setTitle} maxLength={180} placeholder="What do you want to learn?" placeholderTextColor={Colors.textMuted} style={styles.input}/>
@@ -50,8 +52,9 @@ export default function CreatePollScreen() {
       {options.map((option, index) => <View key={index} style={styles.optionRow}><TextInput value={option} onChangeText={(value) => setOptions((items) => items.map((item, itemIndex) => itemIndex === index ? value : item))} maxLength={240} placeholder={`Choice ${index + 1}`} placeholderTextColor={Colors.textMuted} style={[styles.input,{flex:1}]}/>{options.length > 2 ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove choice ${index + 1}`} onPress={() => setOptions((items) => items.filter((_, itemIndex) => itemIndex !== index))} style={styles.remove}><Ionicons name="close" size={18} color={Colors.textMuted}/></Pressable> : null}</View>)}
       <Text style={styles.label}>External survey link (optional)</Text><TextInput value={externalUrl} onChangeText={setExternalUrl} autoCapitalize="none" keyboardType="url" placeholder="https://forms.example.com/..." placeholderTextColor={Colors.textMuted} style={styles.input}/>
       <Text style={styles.label}>Close date (optional)</Text><TextInput value={closesOn} onChangeText={setClosesOn} placeholder="YYYY-MM-DD" placeholderTextColor={Colors.textMuted} style={styles.input}/>
+      <VisibilitySelector value={visibility} onChange={setVisibility} />
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={[styles.submit,busy && {opacity:.6}]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Publish survey</Text>}</Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={[styles.submit,busy && {opacity:.6}]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Publish Poll</Text>}</Pressable>
     </ScrollView>
   </SafeAreaView>;
 }

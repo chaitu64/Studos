@@ -4,8 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, BorderRadius, Spacing, Typography } from '../../constants/theme';
 import type { StudentHelpRequest, StudentProblem } from '../../services/studentCommunityService';
+import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 
-export type CommunityDraft = { title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; helpType: string };
+export type CommunityDraft = { title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; helpType: string; visibility: ContentVisibility };
 type Props = { visible: boolean; kind: 'problem' | 'help'; initial?: StudentProblem | StudentHelpRequest; onClose: () => void; onSubmit: (draft: CommunityDraft) => Promise<void> };
 
 export function CommunityRecordComposer({ visible, kind, initial, onClose, onSubmit }: Props) {
@@ -19,6 +20,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const [tags, setTags] = useState('tags' in (initial || {}) ? ((initial as StudentProblem | undefined)?.tags || []).join(', ') : '');
   const [skills, setSkills] = useState('skillsNeeded' in (initial || {}) ? ((initial as StudentHelpRequest | undefined)?.skillsNeeded || []).join(', ') : '');
   const [helpType, setHelpType] = useState('helpType' in (initial || {}) ? (initial as StudentHelpRequest | undefined)?.helpType || '' : '');
+  const [visibility, setVisibility] = useState<ContentVisibility>(initial?.visibility || 'public');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -32,6 +34,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
       setTags('tags' in (initial || {}) ? ((initial as StudentProblem | undefined)?.tags || []).join(', ') : '');
       setSkills('skillsNeeded' in (initial || {}) ? ((initial as StudentHelpRequest | undefined)?.skillsNeeded || []).join(', ') : '');
       setHelpType('helpType' in (initial || {}) ? (initial as StudentHelpRequest | undefined)?.helpType || '' : '');
+      setVisibility(initial?.visibility || 'public');
       setError('');
     }, 0);
     return () => clearTimeout(timer);
@@ -47,7 +50,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
     try {
       const attachmentUrls = attachments.split(/[\n,\s]+/).map((item) => item.trim()).filter(Boolean);
       for (const value of attachmentUrls) { try { const url = new URL(value); if (url.protocol !== 'https:') throw new Error(); } catch { throw new Error('Attachments must be valid HTTPS links.'); } }
-      await onSubmit({ title, description, context, expectedSolution, attachments: attachmentUrls, category, tags: tags.split(',').map((item) => item.trim()).filter(Boolean), skillsNeeded: skills.split(',').map((item) => item.trim()).filter(Boolean), helpType });
+      await onSubmit({ title, description, context, expectedSolution, attachments: attachmentUrls, category, tags: tags.split(',').map((item) => item.trim()).filter(Boolean), skillsNeeded: skills.split(',').map((item) => item.trim()).filter(Boolean), helpType, visibility });
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Your request could not be saved.'); }
     finally { setSaving(false); }
   };
@@ -61,6 +64,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
       <Text style={styles.label}>Category</Text><TextInput value={category} onChangeText={setCategory} placeholder="e.g. Campus, Technology, Learning" placeholderTextColor={Colors.textSubtle} style={styles.input}/>
       {help ? <><Text style={styles.label}>Skills needed</Text><TextInput value={skills} onChangeText={setSkills} placeholder="Separate skills with commas" placeholderTextColor={Colors.textSubtle} style={styles.input}/><Text style={styles.label}>Type of help</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>{(['collaboration', 'technical', 'mentorship', 'feedback', 'other'] as const).map((value) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: helpType === value }} onPress={() => setHelpType(value)} style={[styles.input, { minHeight: 38, paddingVertical: 8, paddingHorizontal: 10, borderColor: helpType === value ? Colors.primary : Colors.border }]}><Text style={{ color: helpType === value ? Colors.primary : Colors.textSecondary, fontSize: 12, textTransform: 'capitalize' }}>{value}</Text></Pressable>)}</View></> : <><Text style={styles.label}>Tags</Text><TextInput value={tags} onChangeText={setTags} placeholder="Separate tags with commas" placeholderTextColor={Colors.textSubtle} style={styles.input}/></>}
       <Text style={styles.label}>Attachments or supporting links (optional)</Text><TextInput value={attachments} onChangeText={setAttachments} multiline placeholder="HTTPS links, one per line" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" keyboardType="url" style={[styles.input, { minHeight: 70 }]}/>
+      <VisibilitySelector value={visibility} onChange={setVisibility} />
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <Text style={styles.note}>Your post is attached to your signed-in STUDOS account.</Text>
       <Pressable accessibilityRole="button" onPress={() => void submit()} disabled={saving} style={[styles.submit, saving && styles.disabled]}>{saving ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>{initial ? 'Save changes' : help ? 'Post help request' : 'Publish problem'}</Text>}</Pressable>

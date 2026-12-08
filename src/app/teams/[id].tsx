@@ -73,7 +73,7 @@ export default function TeamDetailScreen() {
       const conversationId = await chatService.existingConversation(team.lead.id);
       if (conversationId) router.push(`/chat/${conversationId}` as never);
       else if (chatRequestsEnabled) router.push({ pathname: '/messages', params: { recipient: team.lead.id } } as never);
-      else Alert.alert('Messaging setup required', 'Chat requests are not available until the reviewed database migration is deployed and verified.');
+      else Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
     } catch (cause) {
       Alert.alert('Could not start a conversation', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {

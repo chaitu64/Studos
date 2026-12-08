@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { router, usePathname } from 'expo-router';
+import { usePathname } from 'expo-router';
 import {
   UserProfile,
   Idea,
@@ -11,15 +11,16 @@ import {
   CommunityPost,
   CommunityPostComment,
 } from '../types';
+import { chatService } from '../services/chatService';
 import { dataService } from '../services/dataService';
 import { supabaseConfigured } from '../services/supabase';
 import { postService } from '../services/postService';
-import { uploadPostImages } from '../services/postMediaService';
 import { sharedContentService } from '../services/sharedContentService';
 import { authIdentityProfile, getStudentProfile, updateStudentProfile } from '../services/profileService';
 import { studentServicesService } from '../services/studentServicesService';
 import { notificationService } from '../services/notificationService';
-import { addDemoIdeaComment, createStudentIdea, getDemoIdeas, toggleDemoIdeaSave, toggleDemoIdeaSpark, toAppIdea } from '../services/demoIdeasService';
+import { subscribeSavedContentChanges } from '../services/savedContentEvents';
+import { addIdeaComment as addStudentIdeaComment, createStudentIdea, getIdeas, toggleIdeaSave, toggleIdeaSpark, toAppIdea } from '../services/ideasService';
 import type { StudentService } from '../services/homeDiscoveryData';
 import { useAuth } from './AuthContext';
 
@@ -67,7 +68,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session } = useAuth();
+  const { session, refreshProfileRouteState } = useAuth();
   const pathname = usePathname();
   const loadVersion = useRef(0);
   const dataOwnerId = useRef<string | null>(null);
@@ -87,6 +88,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [dataErrors, setDataErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => subscribeSavedContentChanges(({ kind, id, saved }) => {
+    if (kind === 'post') setCommunityPosts((rows) => rows.map((post) => post.id === id ? { ...post, isSaved: saved } : post));
+    if (kind === 'idea') setIdeas((rows) => rows.map((idea) => idea.id === id ? { ...idea, isBookmarked: saved } : idea));
+    if (kind === 'service') setStudentServices((rows) => rows.map((service) => service.id === id ? { ...service, isSavedByViewer: saved } : service));
+  }), []);
 
   const loadData = useCallback(async () => {
     const version = ++loadVersion.current;
@@ -126,7 +133,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { key: 'profile', table: 'profiles', run: () => getStudentProfile(session.user.id, authIdentityProfile(session.user), session.user) },
       ...(needs.has('students') ? [{ key: 'students', table: 'profiles', run: () => sharedContentService.students() }] : []),
       ...(needs.has('services') ? [{ key: 'services', table: 'services', run: () => studentServicesService.list() }] : []),
-      ...(needs.has('ideas') ? [{ key: 'ideas', table: 'ideas', run: () => getDemoIdeas({ limit: 30 }).then((result) => result.items.map(toAppIdea)) }] : []),
+      ...(needs.has('ideas') ? [{ key: 'ideas', table: 'ideas', run: () => getIdeas({ limit: 30 }).then((result) => result.items.map(toAppIdea)) }] : []),
       ...(needs.has('teams') ? [{ key: 'teams', table: 'teams,team_members,team_applications', run: () => sharedContentService.list<TeamListing>('teams') }] : []),
       ...(needs.has('leaderboard') ? [{ key: 'leaderboard', table: 'leaderboard,profiles', run: () => sharedContentService.leaderboard() }] : []),
       ...(needs.has('posts') ? [{ key: 'posts', table: 'posts,post_likes,post_comments,saved_posts', run: () => postService.feed(1, 20).then((result) => result.posts) }] : []),
@@ -153,7 +160,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'profile': {
           const profile = result.value as UserProfile;
           setUser(profile);
-          if (!profile.onboardingCompleted && pathname !== '/onboarding') router.replace('/onboarding' as never);
           break;
         }
         case 'students': setStudents(result.value as UserProfile[]); break;
@@ -180,6 +186,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [session, pathname]);
 
   useEffect(() => { const timer = setTimeout(() => { void loadData(); }, 0); return () => clearTimeout(timer); }, [loadData]);
+  const inboxOwner = session?.user.id;
+  useEffect(() => {
+    if (!inboxOwner) return;
+    let active = true;
+    let version = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      const request = ++version;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void chatService.conversations().then((rows) => {
+          if (active && request === version) {
+            setConversations(rows);
+            setDataErrors(({ conversations: _previous, ...other }) => other);
+          }
+        }).catch(() => {
+          if (active && request === version) setDataErrors((other) => ({ ...other, conversations: 'Messages could not be refreshed.' }));
+        });
+      }, 80);
+    };
+    refresh();
+    const unsubscribe = chatService.subscribeInbox(inboxOwner, refresh);
+    return () => { active = false; clearTimeout(timer); unsubscribe(); };
+  }, [inboxOwner]);
   const refreshNotifications = useCallback(async () => {
     const requestId = ++notificationsRequest.current;
     setNotificationsLoading(true); setNotificationsError('');
@@ -194,6 +224,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally { if (requestId === notificationsRequest.current) setNotificationsLoading(false); }
   }, []);
   useEffect(() => {
+    if (!session?.user.id) return;
+    return notificationService.subscribe(session.user.id, () => { void refreshNotifications(); });
+  }, [session?.user.id, refreshNotifications]);
+  useEffect(() => {
     notificationsRequest.current += 1;
     const timer = setTimeout(() => {
       if (!session?.user.id) { setNotifications([]); setNotificationsError(''); setNotificationsLoading(false); return; }
@@ -206,23 +240,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!session || !supabaseConfigured) throw new Error('Sign in to edit your profile.');
     const refreshed = await updateStudentProfile(session.user.id, updated, user);
     setUser(refreshed);
+    await refreshProfileRouteState();
     return refreshed;
   };
 
   const toggleUpvoteIdea = async (id: string) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to vote on an idea.');
-    const active = await toggleDemoIdeaSpark(id, session.user.id);
+    const active = await toggleIdeaSpark(id, session.user.id);
     setIdeas((rows) => rows.map((idea) => idea.id === id ? { ...idea, isUpvoted: active, upvotes: Math.max(0, (idea.upvotes || 0) + (active ? 1 : -1)) } : idea));
   };
 
   const toggleBookmarkIdea = async (id: string) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to save ideas.');
-    const active = await toggleDemoIdeaSave(id, session.user.id);
+    const active = await toggleIdeaSave(id, session.user.id);
     setIdeas((rows) => rows.map((idea) => idea.id === id ? { ...idea, isBookmarked: active } : idea));
   };
   const addIdeaComment = async (id: string, content: string) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to comment on ideas.');
-    const saved = await addDemoIdeaComment(id, content);
+    const saved = await addStudentIdeaComment(id, content);
     const comment = { id: saved.id, userId: saved.authorId, userName: saved.authorName, userAvatar: saved.avatarUrl || '', userRole: saved.branch || '', content: saved.body, createdAt: saved.createdAt, likes: 0 };
     setIdeas((rows) => rows.map((idea) => idea.id === id ? { ...idea, commentsCount: (idea.commentsCount || 0) + 1 } : idea));
     return comment;
@@ -231,24 +266,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const submitIdea = async (newIdea: Omit<Idea, 'id' | 'createdAt' | 'upvotes' | 'commentsCount' | 'creator'>) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to submit an idea.');
     const created = await createStudentIdea({
-      title: newIdea.title, description: newIdea.tagline || newIdea.problemStatement,
+      title: newIdea.title, description: newIdea.problemStatement || newIdea.tagline,
       category: newIdea.category, ideaType: newIdea.ideaType, stage: newIdea.stage,
       tags: newIdea.tags, skillsNeeded: newIdea.requiredSkills, collaborationOpen: newIdea.collaborationOpen,
       problemStatement: newIdea.problemStatement, proposedSolution: newIdea.proposedSolution,
       targetAudience: newIdea.targetAudience, rolesNeeded: newIdea.rolesNeeded,
+      visibility: newIdea.visibility === 'Private' ? 'private' : 'public',
       githubUrl: newIdea.resources?.find((item) => /github\.com/i.test(item.url))?.url,
       youtubeUrl: newIdea.resources?.find((item) => /youtube\.com|youtu\.be/i.test(item.url))?.url,
       links: newIdea.resources?.map((item) => item.url) || [],
     });
     const mapped = toAppIdea(created);
-    setIdeas((rows) => [mapped, ...rows.filter((idea) => idea.id !== mapped.id)]);
+    if (mapped.visibility === 'Public') setIdeas((rows) => [mapped, ...rows.filter((idea) => idea.id !== mapped.id)]);
     return mapped;
   };
 
   const createTeam = async (newTeam: Omit<TeamListing, 'id' | 'createdAt' | 'applicantCount' | 'lead' | 'members'>) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to create a team.');
     const created = await sharedContentService.create<TeamListing>('teams', { ...newTeam, id: '', lead: { id: session.user.id, name: user.name, avatar: user.avatar, role: user.branch || 'Student', isLead: true }, members: [], applicantCount: 0, createdAt: new Date().toISOString() });
-    setTeams((rows) => [created, ...rows]); return created;
+    if (user.openToTeams && created.visibility !== 'private') setTeams((rows) => [created, ...rows]);
+    return created;
   };
 
   const applyToTeam = async (teamId: string, roleName: string, message = '') => {
@@ -310,15 +347,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addCommunityPost = async (newPost: Omit<CommunityPost, 'id' | 'createdAt' | 'createdAtTimestamp' | 'likesCount' | 'commentsCount' | 'author'>) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to create a post.');
-    const image_urls = await uploadPostImages((newPost.images || []).map((uri) => ({ uri, fileName: uri.split(/[?#]/)[0].split('/').pop() } as any)));
-    const created = await postService.create({ title: newPost.title || newPost.content.trim().slice(0, 80) || 'Post', content: newPost.content, type: newPost.type, category: newPost.category, tags: newPost.tags, image_urls, links: newPost.links, attachments: newPost.attachments, metadata: { githubUrl: newPost.githubUrl, demoUrl: newPost.demoUrl, technologies: newPost.technologies, rolesNeeded: newPost.rolesNeeded, problemStatement: newPost.problemStatement, proposedSolution: newPost.proposedSolution, targetAudience: newPost.targetAudience, stage: newPost.stage, servicePricing: newPost.servicePricing, serviceAvailability: newPost.serviceAvailability, eventName: newPost.eventName, eventRoleNeeded: newPost.eventRoleNeeded, eventDate: newPost.eventDate, ...newPost.metadata } });
-    setCommunityPosts((rows) => [created, ...rows]); return created;
+    const created = await postService.create({ title: newPost.title || newPost.content.trim().slice(0, 80) || 'Post', content: newPost.content, type: newPost.type, category: newPost.category, tags: newPost.tags, visibility: newPost.visibility, links: newPost.links, attachments: newPost.attachments, metadata: { githubUrl: newPost.githubUrl, demoUrl: newPost.demoUrl, technologies: newPost.technologies, rolesNeeded: newPost.rolesNeeded, problemStatement: newPost.problemStatement, proposedSolution: newPost.proposedSolution, targetAudience: newPost.targetAudience, stage: newPost.stage, servicePricing: newPost.servicePricing, serviceAvailability: newPost.serviceAvailability, eventName: newPost.eventName, eventRoleNeeded: newPost.eventRoleNeeded, eventDate: newPost.eventDate, ...newPost.metadata } });
+    if (created.visibility !== 'private') setCommunityPosts((rows) => [created, ...rows]); return created;
   };
 
   const editCommunityPost = async (id: string, patch: Partial<CommunityPost>) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to edit a community post.');
-    const updated = await postService.update(id, { title: patch.title, content: patch.content, type: patch.type, category: patch.category, tags: patch.tags, links: patch.links, attachments: patch.attachments, metadata: patch.metadata });
-    setCommunityPosts((previous) => previous.map((post) => post.id === id ? updated : post));
+    const updated = await postService.update(id, { title: patch.title, content: patch.content, type: patch.type, category: patch.category, tags: patch.tags, links: patch.links, attachments: patch.attachments, visibility: patch.visibility, metadata: patch.metadata });
+    setCommunityPosts((previous) => updated.visibility === 'private' ? previous.filter((post) => post.id !== id) : previous.some((post) => post.id === id) ? previous.map((post) => post.id === id ? updated : post) : [updated, ...previous]);
   };
   const deleteCommunityPost = async (id: string) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to delete a community post.');

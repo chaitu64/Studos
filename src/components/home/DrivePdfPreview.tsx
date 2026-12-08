@@ -24,7 +24,7 @@ export function DrivePdfPreview({ url, height = 460, readerMode = false, onOpenE
     return () => clearTimeout(timeout);
   }, [attempt, readerMode, status, url]);
 
-  if (!previewUrl) return <View style={[styles.state, readerMode ? styles.readerError : { height }]}><Ionicons name="document-text-outline" size={24} color={Colors.textMuted}/><Text style={styles.message}>This PDF preview is unavailable. Check the Drive link or open the document externally.</Text>{drive?.url ? <TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={openExternal}><Text style={styles.actionText}>Open externally</Text></TouchableOpacity> : null}</View>;
+  if (!previewUrl) return <View style={[styles.state, readerMode ? styles.readerError : { height }]}><Ionicons name="document-text-outline" size={24} color={Colors.textMuted}/><Text style={styles.message}>This PDF preview is unavailable. Check the Drive link or open the document in Drive.</Text>{drive?.url ? <TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={openExternal}><Text style={styles.actionText}>Open in Drive</Text></TouchableOpacity> : null}</View>;
 
   const renderFrame = (frameHeight: number | string) => Platform.OS === 'web' ? React.createElement('iframe' as React.ElementType, {
       src: previewUrl,
@@ -46,12 +46,12 @@ export function DrivePdfPreview({ url, height = 460, readerMode = false, onOpenE
       onError={() => setStatus('error')}
       onHttpError={({ nativeEvent }) => { if (nativeEvent.statusCode >= 400) setStatus('error'); }}
       onShouldStartLoadWithRequest={({ url: nextUrl }) => /^https:\/\/(drive|accounts|docs)\.google\.com\//i.test(nextUrl) || nextUrl === 'about:blank'}
-      style={[styles.webView, { height: frameHeight as number }]}
+      style={readerMode ? styles.readerWebView : [styles.webView, { height: frameHeight as number }]}
     />;
-  const frame = (frameHeight: number | string) => <View key={attempt} style={[styles.frame, readerMode && styles.readerFrame, { height: frameHeight as number }]}>
+  const frame = (frameHeight: number | string) => <View key={attempt} style={[styles.frame, readerMode && styles.readerFrame, !readerMode && { height: frameHeight as number }]}>
     {renderFrame(frameHeight)}
     {status === 'loading' ? <View pointerEvents="none" style={styles.overlay}><ActivityIndicator color={Colors.primary} /><Text style={styles.message}>Loading Google Drive preview…</Text></View> : null}
-    {status === 'error' ? <View style={styles.overlay}><Text style={styles.message}>Unable to display this PDF. Check the file’s Drive sharing permissions, retry the preview, or open it externally.</Text><View style={styles.errorActions}><TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={() => { setStatus('loading'); setAttempt((value) => value + 1); }}><Text style={styles.actionText}>Retry preview</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={openExternal}><Text style={styles.actionText}>Open externally</Text></TouchableOpacity></View></View> : null}
+    {status === 'error' ? <View style={styles.overlay}><Text style={styles.message}>Unable to display this PDF. Check the file’s Drive sharing permissions, retry the preview, or open it in Drive.</Text><View style={styles.errorActions}><TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={() => { setStatus('loading'); setAttempt((value) => value + 1); }}><Text style={styles.actionText}>Retry preview</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={openExternal}><Text style={styles.actionText}>Open in Drive</Text></TouchableOpacity></View></View> : null}
   </View>;
 
   return <View style={readerMode ? styles.readerRoot : undefined}>
@@ -59,7 +59,7 @@ export function DrivePdfPreview({ url, height = 460, readerMode = false, onOpenE
       <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => setExpanded(true)}><Text style={styles.actionText}>Full screen</Text></TouchableOpacity>
     </View> : null}
     {!readerMode ? frame(height) : null}
-    {readerMode ? frame(height) : null}
+    {readerMode ? frame('100%') : null}
     <Modal visible={expanded} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setExpanded(false)} supportedOrientations={['portrait', 'landscape']}>
       <View style={styles.modal}><View style={styles.modalHeader}><Text style={styles.modalTitle}>PDF reader</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close PDF reader" style={styles.closeButton} onPress={() => setExpanded(false)}><Ionicons name="close" size={20} color={Colors.textPrimary}/><Text style={styles.actionText}>Close</Text></TouchableOpacity></View>{frame('100%')}</View>
     </Modal>
@@ -71,6 +71,7 @@ const styles = StyleSheet.create({
   readerRoot: { flex: 1, width: '100%' },
   readerFrame: { flex: 1, marginVertical: 0, borderRadius: 0, borderWidth: 0, backgroundColor: '#10131A' },
   webView: { flex: 1, backgroundColor: Colors.surface },
+  readerWebView: { flex: 1, width: '100%', backgroundColor: '#10131A' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 14 },
   action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: Colors.primarySubtle },
   actionText: { color: Colors.primary, fontWeight: '700', fontSize: 13 },

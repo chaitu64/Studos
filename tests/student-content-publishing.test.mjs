@@ -6,16 +6,17 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const migration = read('../backend/migrations/017_community_publishing.sql');
 const home = read('../src/app/(tabs)/index.tsx');
 const postService = read('../src/services/postService.ts');
-const ideaService = read('../src/services/demoIdeasService.ts');
+const ideaService = read('../src/services/ideasService.ts');
 const pollService = read('../src/services/pollService.ts');
 const community = read('../src/services/studentCommunityService.ts');
 const postMedia = read('../src/services/postMediaService.ts');
 const appContext = read('../src/context/AppContext.tsx');
 
-test('student Create menu exposes seven supported types without official Explore opportunity forms', () => {
-  for (const type of ['Post', 'Idea', 'Problem', 'Project', 'Help Request', 'PDF / Resource', 'Survey / Poll']) {
+test('student Create menu exposes supported types without official Explore opportunity forms', () => {
+  for (const type of ['Post', 'Idea', 'Problem', 'Build', 'Service', 'Help Needed', 'Poll']) {
     assert.ok(home.includes(`CreateOption label="${type}"`), `missing ${type} creation option`);
   }
+  for (const removed of ['Project', 'PDF / Resource', 'Survey / Poll']) assert.doesNotMatch(home, new RegExp(`CreateOption label="${removed}"`));
   assert.doesNotMatch(home, /CreateOption label="(?:Hackathon|Internship|Job|Scholarship|Competition|Opportunity)"/);
 });
 
@@ -27,11 +28,11 @@ test('community post, ideas, problems and help use authenticated ownership and o
   assert.match(community, /\.eq\('author_id', user\.id\)/);
 });
 
-test('image uploads preserve supported image formats instead of labeling every file JPEG', () => {
-  assert.match(postMedia, /extension === 'png' \? 'image\/png'/);
-  assert.match(postMedia, /extension === 'webp' \? 'image\/webp'/);
-  assert.match(postMedia, /asset\.mimeType \|\| inferredMimeType/);
-  assert.doesNotMatch(appContext, /mimeType: 'image\/jpeg'/);
+test('post creation cannot upload image assets and existing post images remain readable', () => {
+  assert.doesNotMatch(postMedia, /ImagePicker|\.upload\(/);
+  assert.doesNotMatch(appContext, /uploadPostImages|image_urls/);
+  assert.doesNotMatch(postService, /image_urls\s*:/);
+  assert.match(postService, /images:\s*row\.image_urls/);
 });
 
 test('official opportunity listing types are denied by restrictive database policies', () => {

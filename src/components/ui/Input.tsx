@@ -28,16 +28,21 @@ export const Input: React.FC<InputProps> = ({
   rightIcon,
   containerStyle,
   inputStyle,
+  style,
+  onFocus,
+  onBlur,
   ...rest
 }) => {
+  const [focused, setFocused] = React.useState(false);
   return (
     <View style={[styles.container, containerStyle]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <View
         style={[
           styles.inputWrapper,
-          error ? styles.inputError : undefined,
           rest.multiline ? styles.multilineWrapper : undefined,
+          focused && styles.inputFocused,
+          error ? styles.inputError : undefined,
         ]}
       >
         {leftIcon ? <View style={styles.iconLeft}>{leftIcon}</View> : null}
@@ -45,8 +50,10 @@ export const Input: React.FC<InputProps> = ({
           accessibilityLabel={rest.accessibilityLabel || label}
           accessibilityHint={rest.accessibilityHint || helperText}
           placeholderTextColor={Colors.textSubtle}
-          style={[styles.input, inputStyle]}
           {...rest}
+          onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+          onBlur={(event) => { setFocused(false); onBlur?.(event); }}
+          style={[styles.input, rest.multiline && styles.multilineInput, inputStyle, style]}
         />
         {rightIcon ? <View style={styles.iconRight}>{rightIcon}</View> : null}
       </View>
@@ -87,12 +94,15 @@ const styles = StyleSheet.create({
   inputError: {
     borderColor: Colors.error,
   },
+  inputFocused: { borderColor: Colors.primary },
   input: {
     flex: 1,
     color: Colors.textPrimary,
     fontSize: Typography.body,
     paddingVertical: 8,
+    outlineStyle: 'none' as TextStyle['outlineStyle'],
   },
+  multilineInput: { width: '100%', textAlignVertical: 'top' },
   iconLeft: {
     marginRight: 8,
   },

@@ -1,36 +1,34 @@
+import { uuid } from 'expo';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   ActivityIndicator,
+  AppState,
   StyleSheet,
   ScrollView,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Alert,
   Modal,
   RefreshControl,
   type ScrollViewInstance,
+  useWindowDimensions,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, BorderRadius } from '../../constants/theme';
 import { Avatar } from '../../components/ui/Avatar';
+import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
 import { dataService } from '../../services/dataService';
 import { chatService } from '../../services/chatService';
 import { ChatMessage, ChatConversation } from '../../types';
-
-const QUICK_REPLIES = [
-  'Let’s set up a quick 15-min call! 📞',
-  'Here is my GitHub repo with the prototype 🚀',
-  'Free to jam this evening on Figma! 🎨',
-  'What tech stack are we thinking for this?',
-];
 
 function formatMessageTime(value: string) {
   if (value === 'Just now') return value;
@@ -48,21 +46,44 @@ function formatDateSeparator(value: string) {
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
   return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
+function readableName(value: string) {
+  return value === value.toLocaleUpperCase() && /[A-Z]/.test(value)
+    ? value.toLocaleLowerCase().replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase())
+    : value;
+}
+
 
 export default function ChatConversationScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { conversations, refreshAll, user } = useApp();
+  const { session } = useAuth();
+  return session && id ? <Thread key={`${session.user.id}:${id}`} id={id} /> : null;
+}
+
+function Thread({ id }: { id: string }) {
+  const { width } = useWindowDimensions();
+  const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const [receipts, setReceipts] = useState<{ at: string; id: string }[]>([]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
+    return () => sub.remove();
+  }, []);
+  const { conversations, user } = useApp();
   const [loadedConversation, setLoadedConversation] = useState<ChatConversation | null>(null);
   const conv = (loadedConversation?.id === id ? loadedConversation : null) || conversations.find((c) => c.id === id);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [requestIntroduction, setRequestIntroduction] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [membersVisible, setMembersVisible] = useState(false);
+  const [optionsVisible, setOptionsVisible] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [conversationMembers, setConversationMembers] = useState<{ id: string; name: string; avatar: string }[]>([]);
   const [membersError, setMembersError] = useState('');
   const [isOlderLoading, setIsOlderLoading] = useState(false);
@@ -71,15 +92,29 @@ export default function ChatConversationScreen() {
   const [realtimeError, setRealtimeError] = useState('');
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const pendingMessageSequence = useRef(0);
+  const retryClientMessage = useRef<{ text: string; id: string } | null>(null);
   const contentHeight = useRef(0);
   const scrollOffset = useRef(0);
   const nearBottom = useRef(true);
   const preserveHistoryPosition = useRef(false);
+  const scrollOnKeyboard = useRef(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => {
+      if (scrollOnKeyboard.current) scrollRef.current?.scrollToEnd({ animated: true });
+      scrollOnKeyboard.current = false;
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => { scrollOnKeyboard.current = false; });
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !focused || !foreground) return;
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    const refreshReceipts = () => {
+      void chatService.readReceipts(id).then((rows) => { if (active) setReceipts(rows); })
+        .catch(() => { if (active) setRealtimeError('Read receipts could not be refreshed.'); });
+    };
     const refreshRecentMessages = () => {
       if (!active) return;
       void chatService.messages(id).then((recent) => {
@@ -99,11 +134,18 @@ export default function ChatConversationScreen() {
         if (!authorizedConversation) {
           throw new Error('This conversation is unavailable to your account.');
         }
-        const [msgList, members] = await Promise.all([chatService.messages(id), chatService.members(id)]);
+        const [msgList, members, introduction] = await Promise.all([
+          chatService.messages(id),
+          chatService.members(id),
+          chatService.acceptedIntroduction(id).catch(() => null),
+        ]);
         if (!active) return;
         setLoadedConversation(authorizedConversation);
         setConversationMembers(members);
+        setRequestIntroduction(introduction);
         setMessages(msgList);
+        setHasOlder(msgList.length === 50);
+        nearBottom.current = true;
         setLoadError('');
         if (!unsubscribe) {
           // Subscribe only after this Auth user has been verified as a conversation member.
@@ -114,12 +156,13 @@ export default function ChatConversationScreen() {
               setRealtimeState('connected');
               setRealtimeError('');
               // Refetch after subscription and reconnects to close any delivery gap.
+              refreshReceipts();
               refreshRecentMessages();
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
               setRealtimeState('reconnecting');
               setRealtimeError(error?.message || 'The live message connection was interrupted.');
             }
-          });
+          }, refreshReceipts);
         }
       } catch (cause) {
         if (active) {
@@ -132,21 +175,29 @@ export default function ChatConversationScreen() {
     };
     void load(true);
     return () => { active = false; unsubscribe?.(); };
-  }, [id, reloadKey]);
+  }, [id, reloadKey, focused, foreground]);
+
+  const latestReceived = messages.filter((msg) => !msg.isCurrentUser).at(-1)?.id;
+  useEffect(() => {
+    if (focused && foreground && latestReceived) {
+      void chatService.markRead(id, latestReceived).catch(() => setLoadError('Read status could not be saved. Retry to sync.'));
+    }
+  }, [id, focused, foreground, latestReceived, reloadKey]);
 
   const loadOlder = async () => {
     const oldest = messages[0];
-    if (!oldest || isOlderLoading || messages.length < 50) return;
+    if (!oldest || isOlderLoading || !hasOlder) return;
     setIsOlderLoading(true);
     preserveHistoryPosition.current = true;
     try {
       const older = await chatService.messages(id, { createdAt: oldest.timestamp, id: oldest.id });
+      setHasOlder(older.length === 50);
       if (!older.length) preserveHistoryPosition.current = false;
       setMessages((existing) => {
         const known = new Set(existing.map((message) => message.id));
         return [...older.filter((message) => !known.has(message.id)), ...existing];
       });
-    } catch (cause) { Alert.alert('Messages not loaded', cause instanceof Error ? cause.message : 'Try again.'); }
+    } catch (cause) { preserveHistoryPosition.current = false; Alert.alert('Messages not loaded', cause instanceof Error ? cause.message : 'Try again.'); }
     finally { setIsOlderLoading(false); }
   };
 
@@ -165,11 +216,17 @@ export default function ChatConversationScreen() {
     finally { setRefreshing(false); }
   };
 
+  const sendLock = useRef(false);
   const handleSend = async (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
-    if (!text || !conv || sending) return;
+    if (!text || !conv || sendLock.current) return;
+    sendLock.current = true;
 
     setInputText('');
+    const clientMessageId = retryClientMessage.current?.text === text
+      ? retryClientMessage.current.id
+      : uuid.v4();
+    retryClientMessage.current = { text, id: clientMessageId };
     const newMsg: ChatMessage = {
       id: `pending-${conv.id}-${pendingMessageSequence.current++}`,
       conversationId: conv.id,
@@ -177,26 +234,28 @@ export default function ChatConversationScreen() {
       senderName: user.name,
       senderAvatar: user.avatar,
       text,
-      timestamp: 'Just now',
+      timestamp: new Date().toISOString(),
       isCurrentUser: true,
     };
 
     setMessages((prev) => [...prev, newMsg]);
     setSending(true);
     try {
-      const confirmed = await chatService.sendMessage(conv.id, text);
+      const confirmed = await chatService.sendMessage(conv.id, text, clientMessageId);
+      retryClientMessage.current = null;
       setMessages((previous) => {
         const withoutPendingOrDuplicate = previous.filter((message) => message.id !== newMsg.id && message.id !== confirmed.id);
         return [...withoutPendingOrDuplicate, { ...newMsg, id: confirmed.id, timestamp: confirmed.timestamp }]
           .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
       });
       // Refresh the inbox preview separately so a refresh error cannot report a saved message as unsent.
-      void refreshAll().catch((cause) => console.warn('Conversation preview refresh failed:', cause));
+      // The inbox subscription refreshes its preview after the database update.
     } catch (cause) {
       setMessages((previous) => previous.filter((message) => message.id !== newMsg.id));
-      setInputText(text);
+      setInputText((draft) => draft.trim() ? `${text}\n${draft}` : text);
       Alert.alert('Message not sent', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
+      sendLock.current = false;
       setSending(false);
     }
 
@@ -212,10 +271,24 @@ export default function ChatConversationScreen() {
     try { setConversationMembers(await chatService.members(conv.id)); }
     catch (cause) { setMembersError(cause instanceof Error ? cause.message : 'Team members could not be loaded.'); }
   };
-
-  const blockConversationPartner = () => {
+  const openPartnerProfile = async () => {
     if (!conv || conv.type !== 'direct') return;
-    const partner = conversationMembers.find((member) => member.id !== user.id);
+    try {
+      const members = conversationMembers.length ? conversationMembers : await chatService.members(conv.id);
+      const partner = members.find((member) => member.id !== user.id);
+      if (!partner) throw new Error('The student profile could not be found.');
+      router.push(`/student/real/${partner.id}` as never);
+    } catch (cause) { Alert.alert('Profile unavailable', cause instanceof Error ? cause.message : 'Try again.'); }
+  };
+
+  const blockConversationPartner = async () => {
+    if (!conv || conv.type !== 'direct') return;
+    let members = conversationMembers;
+    if (!members.length) {
+      try { members = await chatService.members(conv.id); }
+      catch { Alert.alert('Unavailable', 'The other student could not be identified.'); return; }
+    }
+    const partner = members.find((member) => member.id !== user.id);
     if (!partner) { Alert.alert('Unavailable', 'The other student could not be identified.'); return; }
     Alert.alert('Block this student?', 'They will not be able to send you new message requests or messages in this conversation.', [
       { text: 'Cancel', style: 'cancel' },
@@ -244,23 +317,23 @@ export default function ChatConversationScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'web' ? undefined : 'padding'}
       >
         {/* Custom Header Bar */}
         <View style={styles.topHeader}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => safeBack()}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to messages" style={styles.backBtn} onPress={() => safeBack()}>
             <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>
 
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View ${conv.name}'s profile`} onPress={async () => { try { const members = await chatService.members(conv.id); const other = members.find((member) => member.id !== user.id); if (other && conv.type === 'direct') router.push(`/student/real/${other.id}` as never); } catch (cause) { Alert.alert('Could not open profile', cause instanceof Error ? cause.message : 'Please try again.'); } }}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={conv.type === 'direct' ? `View ${conv.name}'s profile` : 'View team members'} onPress={() => { if (conv.type === 'team') void showMembers(); else void openPartnerProfile(); }}>
             <Avatar uri={conv.avatar} name={conv.name} size={40} />
           </TouchableOpacity>
 
           <View style={styles.headerInfo}>
-            <Text style={styles.headerName} numberOfLines={1}>{conv.name}</Text>
+            <Text style={styles.headerName} numberOfLines={1}>{readableName(conv.name)}</Text>
             <Text style={styles.headerSubtitle} numberOfLines={1}>{conv.subtitle}</Text>
           </View>
-          {conv.type === 'team' ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="View team conversation members" onPress={() => { void showMembers(); }} style={styles.membersButton}><Ionicons name="people-outline" size={20} color={Colors.textSecondary} /></TouchableOpacity> : <TouchableOpacity accessibilityRole="button" accessibilityLabel="Conversation options" onPress={blockConversationPartner} style={styles.membersButton}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textSecondary} /></TouchableOpacity>}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Conversation options" onPress={() => setOptionsVisible(true)} style={styles.membersButton}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textSecondary} /></TouchableOpacity>
         </View>
 
         {/* Message Thread */}
@@ -273,6 +346,7 @@ export default function ChatConversationScreen() {
         </View> : null}
         <ScrollView
           ref={scrollRef}
+          style={styles.messageList}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refreshThread()} tintColor={Colors.primary} colors={[Colors.primary]} />}
           contentContainerStyle={styles.messagesContainer}
           showsVerticalScrollIndicator={false}
@@ -283,33 +357,38 @@ export default function ChatConversationScreen() {
             } else if (nearBottom.current) scrollRef.current?.scrollToEnd({ animated: false });
             contentHeight.current = height;
           }}
-          onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; scrollOffset.current = contentOffset.y; nearBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 72; }}
+          onScroll={(event) => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; scrollOffset.current = contentOffset.y; nearBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 72; setShowScrollBottom(!nearBottom.current); }}
+          onLayout={() => { if (nearBottom.current || scrollOnKeyboard.current) scrollRef.current?.scrollToEnd({ animated: false }); }}
           scrollEventThrottle={100}
         >
-          {messages.length >= 50 ? <TouchableOpacity accessibilityRole="button" disabled={isOlderLoading} onPress={() => void loadOlder()} style={styles.loadOlder}><Text style={styles.retryText}>{isOlderLoading ? 'Loading…' : 'Load older messages'}</Text></TouchableOpacity> : null}
-          {/* Encryption/Security Notice */}
-          <View style={styles.encryptedBanner}>
-            <Ionicons name="people-outline" size={12} color={Colors.textMuted} />
-            <Text style={styles.encryptedText}>
-              A space for student collaboration
-            </Text>
-          </View>
-
-          {messages.map((msg, index) => (
+          {requestIntroduction ? <Text style={styles.introduction}>Request introduction: {requestIntroduction}</Text> : null}
+          {hasOlder ? <TouchableOpacity accessibilityRole="button" disabled={isOlderLoading} onPress={() => void loadOlder()} style={styles.loadOlder}><Text style={styles.retryText}>{isOlderLoading ? 'Loading…' : 'Load older messages'}</Text></TouchableOpacity> : null}
+          {!messages.length && !loading ? <Text style={styles.emptyThread}>No messages yet. Say hello.</Text> : null}
+          {messages.map((msg, index) => {
+            const previous = messages[index - 1];
+            const next = messages[index + 1];
+            const sameGroupBefore = previous?.senderId === msg.senderId && Math.abs(Date.parse(msg.timestamp) - Date.parse(previous.timestamp)) < 5 * 60_000;
+            const sameGroupAfter = next?.senderId === msg.senderId && Math.abs(Date.parse(next.timestamp) - Date.parse(msg.timestamp)) < 5 * 60_000;
+            const showSender = conv.type === 'team' && !msg.isCurrentUser && !sameGroupBefore;
+            const showAvatar = conv.type === 'team' && !msg.isCurrentUser && !sameGroupAfter;
+            const lastOutgoing = msg.isCurrentUser && !messages.slice(index + 1).some((item) => item.isCurrentUser);
+            return (
             <React.Fragment key={msg.id}>
             {index === 0 || new Date(messages[index - 1].timestamp).toDateString() !== new Date(msg.timestamp).toDateString() ? <Text style={styles.dateSeparator}>{formatDateSeparator(msg.timestamp)}</Text> : null}
-            <View style={[styles.bubbleWrapper, msg.isCurrentUser ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
-              {!msg.isCurrentUser ? (
+            <View style={[styles.bubbleWrapper, sameGroupBefore && styles.bubbleGrouped, msg.isCurrentUser ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
+              {showAvatar ? (
                 <Avatar uri={msg.senderAvatar} name={msg.senderName} size={28} style={styles.msgAvatar} />
-              ) : null}
+              ) : conv.type === 'team' && !msg.isCurrentUser ? <View style={styles.avatarSpacer} /> : null}
 
               <View
                 style={[
                   styles.bubble,
+                  { maxWidth: Math.min(Math.max(width - 32, 0), 760) * 0.8 },
                   msg.isCurrentUser ? styles.bubbleRight : styles.bubbleLeft,
+                  msg.id.startsWith('pending-') && styles.bubblePending,
                 ]}
               >
-                {!msg.isCurrentUser ? (
+                {showSender ? (
                   <Text style={styles.senderLabel}>{msg.senderName}</Text>
                 ) : null}
                 <Text
@@ -320,47 +399,39 @@ export default function ChatConversationScreen() {
                 >
                   {msg.text}
                 </Text>
-                <Text
+                {(!sameGroupAfter || msg.id.startsWith('pending-')) ? <Text
                   style={[
                     styles.timestampText,
                     msg.isCurrentUser ? styles.timestampRight : styles.timestampLeft,
                   ]}
                 >
                   {formatMessageTime(msg.timestamp)}
-                </Text>
+                  {msg.id.startsWith('pending-') ? '  Sending' : lastOutgoing && conv.type === 'direct' && receipts.some((receipt) =>
+                    receipt.at > msg.timestamp || (receipt.at === msg.timestamp && receipt.id >= msg.id)) ? '  Read' : ''}
+                </Text> : null}
               </View>
             </View>
             </React.Fragment>
-          ))}
+          ); })}
         </ScrollView>
 
-        {/* Quick Reply Suggestions */}
-        <View style={styles.quickRepliesBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRepliesScroll}>
-            {QUICK_REPLIES.map((reply) => (
-              <TouchableOpacity
-                key={reply}
-                style={styles.quickReplyChip}
-                onPress={() => handleSend(reply)}
-              >
-                <Text style={styles.quickReplyText}>{reply}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
+        {showScrollBottom ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Scroll to latest message" onPress={() => scrollRef.current?.scrollToEnd({ animated: true })} style={styles.scrollBottom}><Ionicons name="arrow-down" size={18} color={Colors.textPrimary} /></TouchableOpacity> : null}
         {/* Input Composer */}
         <View style={styles.composerContainer}>
           <TextInput
-            placeholder="Type a message or code idea..."
+            placeholder="Message…"
             placeholderTextColor={Colors.textSubtle}
             value={inputText}
             onChangeText={setInputText}
+            onFocus={() => { scrollOnKeyboard.current = nearBottom.current; }}
             style={styles.composerInput}
             multiline
+            scrollEnabled
+            accessibilityLabel="Message"
           />
 
           <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel="Send message"
             style={[
               styles.sendBtn,
               inputText.trim() ? styles.sendBtnActive : undefined,
@@ -376,6 +447,15 @@ export default function ChatConversationScreen() {
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
+      <Modal visible={optionsVisible} transparent animationType="fade" onRequestClose={() => setOptionsVisible(false)}>
+        <View style={styles.membersOverlay}><View style={styles.membersCard}>
+          {conv.type === 'team' ? <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void showMembers(); }} style={styles.menuAction}><Text style={styles.memberName}>View members</Text></TouchableOpacity> : <>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void openPartnerProfile(); }} style={styles.menuAction}><Text style={styles.memberName}>View profile</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void blockConversationPartner(); }} style={styles.menuAction}><Text style={[styles.memberName, { color: Colors.error }]}>Block student</Text></TouchableOpacity>
+          </>}
+          <TouchableOpacity accessibilityRole="button" onPress={() => setOptionsVisible(false)} style={styles.menuAction}><Text style={styles.memberName}>Cancel</Text></TouchableOpacity>
+        </View></View>
+      </Modal>
       <Modal visible={membersVisible} transparent animationType="fade" onRequestClose={() => setMembersVisible(false)}>
         <View style={styles.membersOverlay}><View style={styles.membersCard}>
           <View style={styles.membersHeading}><Text style={styles.membersTitle}>Team members</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close team members" onPress={() => setMembersVisible(false)} style={styles.membersClose}><Ionicons name="close" size={20} color={Colors.textMuted} /></TouchableOpacity></View>
@@ -404,6 +484,8 @@ const styles = StyleSheet.create({
   membersClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   memberRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   memberName: { color: Colors.textPrimary, fontSize: Typography.body, fontWeight: Typography.medium },
+  menuAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14 },
+  scrollBottom: { alignSelf: 'flex-end', marginRight: 16, marginBottom: 6, width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -412,7 +494,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 7,
     backgroundColor: Colors.surfaceElevated,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
@@ -439,30 +521,21 @@ const styles = StyleSheet.create({
   messagesContainer: {
     padding: 16,
     paddingBottom: 10,
-  },
-  loadOlder: { alignSelf: 'center', minHeight: 42, justifyContent: 'center', paddingHorizontal: 12 },
-  dateSeparator: { alignSelf: 'center', marginVertical: 10, paddingHorizontal: 10, paddingVertical: 4, borderRadius: BorderRadius.full, overflow: 'hidden', color: Colors.textMuted, backgroundColor: Colors.surfaceHighlight, fontSize: 11 },
-  encryptedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.surfaceHighlight,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: BorderRadius.full,
+    width: '100%',
+    maxWidth: 760,
     alignSelf: 'center',
-    marginBottom: 16,
   },
-  encryptedText: {
-    fontSize: 10,
-    color: Colors.textMuted,
-    marginLeft: 4,
-  },
+  messageList: { flex: 1 },
+  loadOlder: { alignSelf: 'center', minHeight: 42, justifyContent: 'center', paddingHorizontal: 12 },
+  introduction: { alignSelf: 'center', maxWidth: 360, textAlign: 'center', color: Colors.textMuted, fontSize: Typography.footnote, marginBottom: 12 },
+  emptyThread: { alignSelf: 'center', color: Colors.textMuted, fontSize: Typography.footnote, marginTop: 20 },
+  dateSeparator: { alignSelf: 'center', marginVertical: 10, paddingHorizontal: 10, paddingVertical: 4, borderRadius: BorderRadius.full, overflow: 'hidden', color: Colors.textMuted, backgroundColor: Colors.surfaceHighlight, fontSize: 11 },
   bubbleWrapper: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    marginBottom: 12,
+    marginBottom: 9,
   },
+  bubbleGrouped: { marginTop: -6 },
   bubbleWrapperLeft: {
     justifyContent: 'flex-start',
   },
@@ -473,10 +546,11 @@ const styles = StyleSheet.create({
     marginRight: 8,
     marginBottom: 2,
   },
+  avatarSpacer: { width: 36 },
   bubble: {
-    maxWidth: '78%',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    minWidth: 0,
+    paddingVertical: 7,
+    paddingHorizontal: 11,
     borderRadius: BorderRadius.lg,
   },
   bubbleLeft: {
@@ -489,6 +563,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     borderBottomRightRadius: 4,
   },
+  bubblePending: { opacity: 0.7 },
   senderLabel: {
     fontSize: 10,
     fontWeight: '800',
@@ -506,7 +581,7 @@ const styles = StyleSheet.create({
     color: '#FFF',
   },
   timestampText: {
-    fontSize: 9,
+    fontSize: 11,
     marginTop: 4,
     alignSelf: 'flex-end',
   },
@@ -516,34 +591,15 @@ const styles = StyleSheet.create({
   timestampRight: {
     color: 'rgba(255, 255, 255, 0.7)',
   },
-  quickRepliesBar: {
-    backgroundColor: Colors.surfaceSubtle,
-    paddingVertical: 6,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-  },
-  quickRepliesScroll: {
-    paddingHorizontal: 12,
-    gap: 8,
-  },
-  quickReplyChip: {
-    backgroundColor: Colors.surfaceElevated,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  quickReplyText: {
-    fontSize: Typography.footnote,
-    color: Colors.textSecondary,
-  },
   composerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 8,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     borderTopWidth: 1,
     borderTopColor: Colors.border,
   },
@@ -557,12 +613,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     color: Colors.textPrimary,
     fontSize: Typography.body,
-    maxHeight: 100,
+    minHeight: 42,
+    maxHeight: 112,
   },
   sendBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: Colors.surfaceHighlight,
     alignItems: 'center',
     justifyContent: 'center',

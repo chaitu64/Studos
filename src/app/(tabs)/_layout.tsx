@@ -14,12 +14,15 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textMuted,
+        tabBarShowLabel: false,
+        tabBarAccessibilityLabel: undefined,
         tabBarStyle: {
           backgroundColor: Colors.surface,
           borderTopColor: Colors.border,
           borderTopWidth: 1,
-          paddingTop: 5,
-          paddingBottom: 5,
+          paddingTop: 7,
+          paddingBottom: 7,
+          minHeight: 58,
         },
         tabBarLabelStyle: {
           fontSize: Typography.caption,
@@ -33,7 +36,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarLabel: 'Home',
+          tabBarAccessibilityLabel: 'Home',
           tabBarIcon: ({ focused }) => <MaterialCommunityIcons name="home-variant-outline" size={21} color={focused ? Colors.primary : Colors.textMuted} />,
         }}
       />
@@ -41,7 +44,7 @@ export default function TabLayout() {
         name="study"
         options={{
           title: 'Study',
-          tabBarLabel: 'Study',
+          tabBarAccessibilityLabel: 'Study Hub',
           tabBarIcon: ({ focused }) => <MaterialCommunityIcons name="book-open-variant" size={21} color={focused ? Colors.primary : Colors.textMuted} />,
         }}
       />
@@ -49,7 +52,7 @@ export default function TabLayout() {
         name="explore"
         options={{
           title: 'Explore',
-          tabBarLabel: 'Explore',
+          tabBarAccessibilityLabel: 'Explore',
           tabBarIcon: ({ focused }) => <MaterialCommunityIcons name="compass-outline" size={21} color={focused ? Colors.primary : Colors.textMuted} />,
         }}
       />
@@ -57,7 +60,7 @@ export default function TabLayout() {
         name="swipe"
         options={{
           title: 'Connect',
-          tabBarLabel: 'Connect',
+          tabBarAccessibilityLabel: 'Teams',
           tabBarIcon: ({ focused }) => <MaterialCommunityIcons name="account-group-outline" size={21} color={focused ? Colors.primary : Colors.textMuted} />,
         }}
       />
@@ -65,7 +68,7 @@ export default function TabLayout() {
         name="profile"
         options={{
           title: 'Profile',
-          tabBarLabel: 'Profile',
+          tabBarAccessibilityLabel: 'Profile',
           tabBarIcon: ({ focused }) => <View style={{ width: 27, height: 27, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: focused ? 1.5 : 0, borderColor: focused ? Colors.primary : 'transparent' }}>
             {user.avatar ? <Avatar key={user.avatar} uri={user.avatar} name={user.name} size={22} /> : <MaterialCommunityIcons name="account-outline" size={21} color={focused ? Colors.primary : Colors.textMuted} />}
           </View>,

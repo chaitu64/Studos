@@ -56,46 +56,91 @@ test('two authenticated identities keep private data scoped and student idea int
   assert.equal(privateProfile.data.length, 0, 'private profile rows must be invisible across accounts');
 
   const title = `RLS test ${Date.now()}`;
-  const created = await a.from('posts').insert({ author_id: idA, user_id: idA, title, content: 'Disposable authorization test', category: 'story', tags: [], image_urls: [] }).select('id').single();
+  const created = await a.from('posts').insert({ author_id: idA, user_id: idA, title, content: 'Disposable authorization test', category: 'story', tags: [], visibility: 'public' }).select('id').single();
   assert.ifError(created.error);
   const postId = created.data.id;
+  const privateRows = [];
   try {
     const visible = await b.from('posts').select('id').eq('id', postId).single();
-    assert.ifError(visible.error);
-    const sampleIdea = await b.from('ideas').select('id,demo_author_id,title').limit(1).maybeSingle();
-    assert.ifError(sampleIdea.error);
-    if (sampleIdea.data) {
-      const studentAuthor = await b.from('profiles').select('id').eq('id', sampleIdea.data.demo_author_id).single();
-      assert.ifError(studentAuthor.error);
-      assert.equal(studentAuthor.data.id, sampleIdea.data.demo_author_id, 'sample authors remain separate from Auth identities');
-      const existingSpark = await b.from('idea_live_sparks').select('idea_id').eq('idea_id', sampleIdea.data.id).eq('user_id', idB).maybeSingle();
-      assert.ifError(existingSpark.error);
-      let insertedSpark = false;
-      let commentId;
-      try {
-        if (!existingSpark.data) {
-          const spark = await b.from('idea_live_sparks').insert({ idea_id: sampleIdea.data.id, user_id: idB }).select('idea_id').single();
-          assert.ifError(spark.error);
-          insertedSpark = true;
-          const crossDeleteSpark = await a.from('idea_live_sparks').delete().eq('idea_id', sampleIdea.data.id).eq('user_id', idB).select('idea_id');
-          assert.ifError(crossDeleteSpark.error); assert.equal(crossDeleteSpark.data.length, 0, 'users cannot remove another account’s Spark');
-        }
-        const comment = await b.from('idea_live_comments').insert({ idea_id: sampleIdea.data.id, user_id: idB, body: `RLS comment test ${Date.now()}` }).select('id').single();
-        assert.ifError(comment.error); commentId = comment.data.id;
-        const crossDeleteComment = await a.from('idea_live_comments').delete().eq('id', commentId).select('id');
-        assert.ifError(crossDeleteComment.error); assert.equal(crossDeleteComment.data.length, 0, 'users cannot remove another account’s comment');
-      } finally {
-        if (commentId) {
-          const cleanup = await b.from('idea_live_comments').delete().eq('id', commentId).eq('user_id', idB).select('id');
-          assert.ifError(cleanup.error);
-          assert.equal(cleanup.data.length, 1, 'the test must remove its own idea comment');
-        }
-        if (insertedSpark) {
-          const cleanup = await b.from('idea_live_sparks').delete().eq('idea_id', sampleIdea.data.id).eq('user_id', idB).select('idea_id');
-          assert.ifError(cleanup.error);
-          assert.equal(cleanup.data.length, 1, 'the test must remove its own Spark');
-        }
+    assert.ifError(visible.error); assert.equal(visible.data.id, postId, 'public posts must be readable by another authenticated student');
+
+    const verifyPrivateRow = async (table, ownerColumn, payload) => {
+      const inserted = await a.from(table).insert({ ...payload, [ownerColumn]: idA, visibility: 'private' }).select('id').single();
+      assert.ifError(inserted.error);
+      const record = { table, ownerColumn, id: inserted.data.id };
+      privateRows.push(record);
+      const own = await a.from(table).select('id,visibility').eq('id', record.id).single();
+      assert.ifError(own.error); assert.equal(own.data.visibility, 'private');
+      const crossAccount = await b.from(table).select('*').eq('id', record.id).maybeSingle();
+      assert.ifError(crossAccount.error); assert.equal(crossAccount.data, null, `${table} private rows must be hidden by direct API reads`);
+      const crossUpdate = await b.from(table).update({ visibility: 'public' }).eq('id', record.id).select('id');
+      assert.ifError(crossUpdate.error); assert.equal(crossUpdate.data.length, 0, `${table} visibility must be owner-managed`);
+      const published = await a.from(table).update({ visibility: 'public' }).eq('id', record.id).select('id').single();
+      assert.ifError(published.error);
+      const publicRead = await b.from(table).select('id,visibility').eq('id', record.id).single();
+      assert.ifError(publicRead.error); assert.equal(publicRead.data.visibility, 'public');
+      const reprivate = await a.from(table).update({ visibility: 'private' }).eq('id', record.id).select('id').single();
+      assert.ifError(reprivate.error);
+    };
+
+    await verifyPrivateRow('posts', 'author_id', { user_id: idA, title: `Private post ${Date.now()}`, content: 'Private post integration test', post_type: 'story', category: 'story', tags: [] });
+    await verifyPrivateRow('ideas', 'author_id', { demo_author_id: null, title: `Private idea ${Date.now()}`, description: 'Private idea integration test description.', category: null, idea_type: 'Software', stage: 'Concept', tags: [], skills_needed: [], roles_needed: [], collaboration_open: true, links: [] });
+    await verifyPrivateRow('problems', 'author_id', { title: `Private problem ${Date.now()}`, description: 'Private problem integration test description with enough detail to meet the regular form validation minimum.', category: 'Testing', context: '', expected_solution: '', attachments: [], tags: [] });
+    await verifyPrivateRow('help_requests', 'author_id', { title: `Private help ${Date.now()}`, description: 'Private help integration test description with enough detail to meet the regular form validation minimum.', category: 'Testing', attachments: [], help_type: 'technical', skills_needed: [] });
+    await verifyPrivateRow('services', 'provider_id', { title: `Private service ${Date.now()}`, description: 'Private service integration test description.', category: 'Testing', price_from: null, is_active: true });
+    await verifyPrivateRow('teams', 'owner_id', { title: `Private team ${Date.now()}`, payload: {} });
+    await verifyPrivateRow('team_openings', 'author_id', { event_name: 'Private project', role_title: 'Private role', description: 'Private team role integration test.', skills_needed: [], openings: 1, status: 'open' });
+    const privatePoll = await a.rpc('create_community_poll', {
+      poll_title: `Private poll ${Date.now()}`, poll_description: 'Private poll integration test.',
+      option_values: ['First', 'Second'], poll_visibility: 'private',
+    });
+    assert.ifError(privatePoll.error);
+    privateRows.push({ table: 'polls', ownerColumn: 'author_id', id: privatePoll.data });
+    const ownerPoll = await a.rpc('get_community_poll', { target_poll_id: privatePoll.data });
+    assert.ifError(ownerPoll.error); assert.equal(ownerPoll.data.visibility, 'private');
+    const otherPoll = await b.rpc('get_community_poll', { target_poll_id: privatePoll.data });
+    assert.ok(otherPoll.error, 'private polls must not be retrievable through the SECURITY DEFINER detail RPC');
+    const pollPublic = await a.from('polls').update({ visibility: 'public' }).eq('id', privatePoll.data).select('id').single();
+    assert.ifError(pollPublic.error);
+    const publicPoll = await b.rpc('get_community_poll', { target_poll_id: privatePoll.data });
+    assert.ifError(publicPoll.error); assert.equal(publicPoll.data.visibility, 'public');
+    const pollPrivate = await a.from('polls').update({ visibility: 'private' }).eq('id', privatePoll.data).select('id').single();
+    assert.ifError(pollPrivate.error);
+    const idea = await a.from('ideas').insert({
+      author_id: idA, title: `RLS idea test ${Date.now()}`, description: 'Disposable cross-account authorization test idea.',
+      problem_statement: '', proposed_solution: '', target_audience: '', category: null,
+      idea_type: 'Software', stage: 'Concept', tags: [], skills_needed: [], roles_needed: [],
+      collaboration_open: true, links: [],
+    }).select('id').single();
+    assert.ifError(idea.error);
+    let ideaCommentId;
+    let ideaSparked = false;
+    try {
+      const visibleIdea = await b.from('ideas').select('id,author_id').eq('id', idea.data.id).single();
+      assert.ifError(visibleIdea.error); assert.equal(visibleIdea.data.author_id, idA);
+      const spark = await b.from('idea_sparks').insert({ idea_id: idea.data.id, user_id: idB }).select('idea_id').single();
+      assert.ifError(spark.error); ideaSparked = true;
+      const crossDeleteSpark = await a.from('idea_sparks').delete().eq('idea_id', idea.data.id).eq('user_id', idB).select('idea_id');
+      assert.ifError(crossDeleteSpark.error); assert.equal(crossDeleteSpark.data.length, 0, 'users cannot remove another account\'s Spark');
+      const ideaComment = await b.from('idea_comments').insert({ idea_id: idea.data.id, user_id: idB, body: `RLS comment test ${Date.now()}` }).select('id').single();
+      assert.ifError(ideaComment.error); ideaCommentId = ideaComment.data.id;
+      const crossDeleteComment = await a.from('idea_comments').delete().eq('id', ideaCommentId).select('id');
+      assert.ifError(crossDeleteComment.error); assert.equal(crossDeleteComment.data.length, 0, 'users cannot remove another account\'s comment');
+      const crossUpdate = await b.from('ideas').update({ title: 'Cross-owner edit' }).eq('id', idea.data.id).select('id');
+      assert.ifError(crossUpdate.error); assert.equal(crossUpdate.data.length, 0, 'users cannot edit another account\'s idea');
+      const crossDelete = await b.from('ideas').delete().eq('id', idea.data.id).select('id');
+      assert.ifError(crossDelete.error); assert.equal(crossDelete.data.length, 0, 'users cannot delete another account\'s idea');
+    } finally {
+      if (ideaCommentId) {
+        const cleanup = await b.from('idea_comments').delete().eq('id', ideaCommentId).eq('user_id', idB).select('id');
+        assert.ifError(cleanup.error); assert.equal(cleanup.data.length, 1);
       }
+      if (ideaSparked) {
+        const cleanup = await b.from('idea_sparks').delete().eq('idea_id', idea.data.id).eq('user_id', idB).select('idea_id');
+        assert.ifError(cleanup.error); assert.equal(cleanup.data.length, 1);
+      }
+      const cleanupIdea = await a.from('ideas').delete().eq('id', idea.data.id).eq('author_id', idA).select('id');
+      assert.ifError(cleanupIdea.error); assert.equal(cleanupIdea.data.length, 1);
     }
     const like = await b.from('post_likes').insert({ post_id: postId, user_id: idB });
     assert.ifError(like.error);
@@ -130,16 +175,16 @@ test('two authenticated identities keep private data scoped and student idea int
     assert.ifError(unchanged.error); assert.equal(unchanged.data.content, 'Disposable authorization test');
 
     const driveId = `RLS${Date.now()}_STUDOS_TEST_FILE_ID`;
-    const resource = await a.from('study_resources').insert({ user_id: idA, title: 'RLS resource test', category: 'notes', subject: 'Test', academic_year: '2026', drive_url: `https://drive.google.com/file/d/${driveId}/view`, drive_file_id: driveId, rights_confirmed_at: new Date().toISOString() }).select('id').single();
+    const resource = await a.from('study_resources').insert({ user_id: idA, title: 'RLS resource test', category: 'notes', subject: 'Test', study_year: 1, drive_url: `https://drive.google.com/file/d/${driveId}/view`, drive_file_id: driveId }).select('id').single();
     assert.ifError(resource.error);
     try {
-      const duplicate = await b.from('study_resources').insert({ user_id: idB, title: 'Duplicate RLS test', category: 'notes', subject: 'Test', academic_year: '2026', drive_url: `https://drive.google.com/file/d/${driveId}/view`, drive_file_id: driveId, rights_confirmed_at: new Date().toISOString() });
+      const duplicate = await b.from('study_resources').insert({ user_id: idB, title: 'Duplicate RLS test', category: 'notes', subject: 'Test', study_year: 1, drive_url: `https://drive.google.com/file/d/${driveId}/view`, drive_file_id: driveId });
       assert.equal(duplicate.error?.code, '23505', 'Drive IDs must be unique to prevent cross-account duplicates');
       const attemptedDelete = await b.from('study_resources').delete().eq('id', resource.data.id).select('id');
       assert.ifError(attemptedDelete.error); assert.equal(attemptedDelete.data.length, 0);
       const stillThere = await a.from('study_resources').select('id').eq('id', resource.data.id).single();
       assert.ifError(stillThere.error);
-      const visibleResource = await b.from('study_resources').select('id,title,subject,academic_year,drive_url').eq('id', resource.data.id).single();
+      const visibleResource = await b.from('study_resources').select('id,title,subject,study_year,drive_url,youtube_link,chatgpt_link').eq('id', resource.data.id).single();
       assert.ifError(visibleResource.error); assert.equal(visibleResource.data.id, resource.data.id, 'authorized users should be able to read Study Hub records');
     } finally {
       const cleanup = await a.from('study_resources').delete().eq('id', resource.data.id).select('id');
@@ -157,6 +202,11 @@ test('two authenticated identities keep private data scoped and student idea int
       assert.ifError(cleanup.error);
     }
   } finally {
+    for (const row of privateRows.reverse()) {
+      const cleanupPrivate = await a.from(row.table).delete().eq('id', row.id).eq(row.ownerColumn, idA).select('id');
+      assert.ifError(cleanupPrivate.error);
+      assert.equal(cleanupPrivate.data.length, 1, `the test must remove its private ${row.table} row`);
+    }
     const cleanup = await a.from('posts').delete().eq('id', postId).select('id');
     assert.ifError(cleanup.error);
     assert.equal(cleanup.data.length, 1, 'the test must remove its own post');

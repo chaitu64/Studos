@@ -13,8 +13,7 @@ from (values
   ('profiles'), ('content'), ('ideas'), ('ideas_feed'), ('services'),
   ('help_requests'), ('team_openings'), ('private_details'), ('problems'),
   ('portfolio'), ('idea_actors'), ('idea_comments'), ('idea_requests'),
-  ('idea_sparks'), ('idea_live_collaborators'), ('idea_live_comments'),
-  ('idea_live_requests'), ('idea_live_sparks'), ('idea_live_saves'),
+  ('idea_sparks'), ('idea_collaborators'), ('idea_saves'),
   ('contact_requests'), ('study_resources'), ('study_resource_links')
 ) as expected(name)
 order by name;

@@ -1,4 +1,5 @@
 import { requireSupabase } from './supabase';
+import { notifySavedContentChanged } from './savedContentEvents';
 
 let bookmarkRelationAvailable: boolean | null = null;
 let warnedUnavailable = false;
@@ -21,7 +22,7 @@ export const studentIdeaBookmarksService = {
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
     if (!user) return false;
-    const { data, error } = await db.from('idea_live_saves')
+    const { data, error } = await db.from('idea_saves')
       .select('idea_id').eq('idea_id', ideaId).eq('user_id', user.id).maybeSingle();
     if (error) { schemaUnavailable(error); throw error; }
     bookmarkRelationAvailable = true;
@@ -33,7 +34,7 @@ export const studentIdeaBookmarksService = {
     const db = requireSupabase();
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError || !user) return { ids: new Set(), available: false };
-    const { data, error } = await db.from('idea_live_saves').select('idea_id')
+    const { data, error } = await db.from('idea_saves').select('idea_id')
       .eq('user_id', user.id).in('idea_id', ideaIds);
     if (error) {
       const schemaError = schemaUnavailable(error);
@@ -52,7 +53,7 @@ export const studentIdeaBookmarksService = {
     if (!user) throw new Error('Sign in to view saved ideas.');
     const ids: string[] = [];
     for (let from = 0; ; from += 500) {
-      const result = await db.from('idea_live_saves').select('idea_id').eq('user_id', user.id).range(from, from + 499);
+      const result = await db.from('idea_saves').select('idea_id').eq('user_id', user.id).range(from, from + 499);
       if (result.error) {
         schemaUnavailable(result.error);
         throw result.error;
@@ -64,15 +65,33 @@ export const studentIdeaBookmarksService = {
     return ids;
   },
 
+  async savedRows(): Promise<{ idea_id: string; created_at: string }[]> {
+    const db = requireSupabase();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in to view saved ideas.');
+    const { data, error } = await db.from('idea_saves').select('idea_id,created_at').eq('user_id', user.id).order('created_at', { ascending: false });
+    if (error) { schemaUnavailable(error); throw error; }
+    bookmarkRelationAvailable = true;
+    return data || [];
+  },
+
   async toggle(ideaId: string): Promise<boolean> {
     if (bookmarkRelationAvailable === false) throw new Error('Idea bookmarks are unavailable until migration 009 is applied.');
     const db = requireSupabase();
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in to save an idea.');
-    const { data, error } = await db.rpc('toggle_student_idea_save', { target_idea_id: ideaId });
-    if (error) { schemaUnavailable(error); throw error; }
+    const { data: existing, error: readError } = await db.from('idea_saves')
+      .select('idea_id').eq('idea_id', ideaId).eq('user_id', user.id).maybeSingle();
+    if (readError) { schemaUnavailable(readError); throw readError; }
+    const result = existing
+      ? await db.from('idea_saves').delete().eq('idea_id', ideaId).eq('user_id', user.id)
+      : await db.from('idea_saves').upsert({ idea_id: ideaId, user_id: user.id }, { onConflict: 'idea_id,user_id', ignoreDuplicates: true });
+    if (result.error) { schemaUnavailable(result.error); throw result.error; }
     bookmarkRelationAvailable = true;
-    return Boolean(data);
+    const saved = !existing;
+    notifySavedContentChanged({ kind: 'idea', id: ideaId, saved });
+    return saved;
   },
 };

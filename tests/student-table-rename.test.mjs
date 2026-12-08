@@ -19,7 +19,7 @@ test('student relation migration renames relations without dropping or copying r
 });
 
 test('Supabase client and database schema use the renamed relation names', () => {
-  for (const name of ['profiles', 'content', 'ideas', 'ideas_feed', 'services', 'help_requests', 'team_openings', 'private_details', 'problems', 'portfolio', 'idea_actors', 'idea_comments', 'idea_requests', 'idea_sparks', 'idea_live_collaborators', 'idea_live_comments', 'idea_live_requests', 'idea_live_sparks', 'idea_live_saves', 'contact_requests']) {
+  for (const name of ['profiles', 'content', 'ideas', 'ideas_feed', 'services', 'help_requests', 'team_openings', 'private_details', 'problems', 'portfolio', 'idea_actors', 'idea_comments', 'idea_requests', 'idea_sparks', 'idea_collaborators', 'idea_saves', 'contact_requests']) {
     assert.match(databaseTypes, new RegExp(`\\b${name}: RelationShape`));
   }
   assert.match(supabase, /createClient<Database>/);

@@ -7,18 +7,30 @@ const typeFor = (value: string): NotificationItem['type'] => {
 };
 
 export const notificationService = {
+  subscribe(userId: string, refresh: () => void) {
+    const db = requireSupabase();
+    const channel = db.channel(`notifications:${userId}:${Date.now()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${userId}` }, refresh)
+      .subscribe((status) => { if (status === 'SUBSCRIBED') refresh(); });
+    return () => { void db.removeChannel(channel); };
+  },
+
   async list(): Promise<NotificationItem[]> {
     const db = requireSupabase(); const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError; if (!user) return [];
-    const { data, error } = await db.from('notifications').select('id,recipient_id,event_type,title,body,target_path,is_read,is_demo,created_at')
-      .eq('recipient_id', user.id).order('created_at', { ascending: false }).limit(100);
+    const filters = (query: any) => query.eq('recipient_id', user.id).order('created_at', { ascending: false }).limit(100);
+    let { data, error } = await filters(db.from('notifications').select('id,recipient_id,event_type,title,body,target_path,is_read,is_demo,created_at'));
+    // Older deployed schemas do not have the optional demo marker yet.
+    if (error?.code === '42703' && /is_demo/i.test(error.message || '')) {
+      ({ data, error } = await filters(db.from('notifications').select('id,recipient_id,event_type,title,body,target_path,is_read,created_at')));
+    }
     if (error) {
       if (__DEV__) console.warn('[Supabase query failed]', { feature: 'load notifications', relation: 'notifications', code: error.code, message: error.message, details: error.details, hint: error.hint });
       throw error;
     }
-    return (data || []).map((row) => ({
+    return (data || []).map((row: any) => ({
       id: row.id, type: typeFor(row.event_type), title: row.title, message: row.body,
-      timestamp: row.created_at, read: row.is_read, actionUrl: row.target_path || undefined, isDemo: row.is_demo,
+      timestamp: row.created_at, read: row.is_read, actionUrl: row.target_path || undefined, isDemo: row.is_demo ?? false,
     }));
   },
 

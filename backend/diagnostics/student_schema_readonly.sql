@@ -7,8 +7,7 @@ with target(table_name) as (
     ('services'), ('ideas'), ('ideas_feed'),
     ('profiles'), ('idea_actors'), ('idea_sparks'),
     ('idea_comments'), ('idea_requests'),
-    ('idea_live_sparks'), ('idea_live_comments'),
-    ('idea_live_requests'), ('idea_live_collaborators'),
+    ('idea_collaborators'), ('idea_saves'),
     ('study_resources'), ('notifications')
 )
 select c.table_name, c.column_name, c.data_type, c.udt_name, c.is_nullable, c.column_default
@@ -22,8 +21,7 @@ with target(table_name) as (
     ('services'), ('ideas'), ('ideas_feed'),
     ('profiles'), ('idea_actors'), ('idea_sparks'),
     ('idea_comments'), ('idea_requests'),
-    ('idea_live_sparks'), ('idea_live_comments'),
-    ('idea_live_requests'), ('idea_live_collaborators'),
+    ('idea_collaborators'), ('idea_saves'),
     ('study_resources'), ('notifications')
 )
 select tc.table_name, tc.constraint_name, tc.constraint_type,
@@ -46,8 +44,7 @@ with target(table_name) as (
     ('services'), ('ideas'), ('ideas_feed'),
     ('profiles'), ('idea_actors'), ('idea_sparks'),
     ('idea_comments'), ('idea_requests'),
-    ('idea_live_sparks'), ('idea_live_comments'),
-    ('idea_live_requests'), ('idea_live_collaborators'),
+    ('idea_collaborators'), ('idea_saves'),
     ('study_resources'), ('notifications')
 )
 select c.relname as relation_name, c.relkind, c.relrowsecurity as rls_enabled,
@@ -63,8 +60,7 @@ with target(table_name) as (
     ('services'), ('ideas'), ('ideas_feed'),
     ('profiles'), ('idea_actors'), ('idea_sparks'),
     ('idea_comments'), ('idea_requests'),
-    ('idea_live_sparks'), ('idea_live_comments'),
-    ('idea_live_requests'), ('idea_live_collaborators'),
+    ('idea_collaborators'), ('idea_saves'),
     ('study_resources'), ('notifications')
 )
 select p.schemaname, p.tablename, p.policyname, p.permissive, p.roles,
@@ -79,8 +75,7 @@ with target(table_name) as (
     ('services'), ('ideas'), ('ideas_feed'),
     ('profiles'), ('idea_actors'), ('idea_sparks'),
     ('idea_comments'), ('idea_requests'),
-    ('idea_live_sparks'), ('idea_live_comments'),
-    ('idea_live_requests'), ('idea_live_collaborators'),
+    ('idea_collaborators'), ('idea_saves'),
     ('study_resources'), ('notifications')
 )
 select table_schema, table_name, grantee, privilege_type
@@ -98,8 +93,6 @@ union all select 'idea_actors', count(*) from public.idea_actors
 union all select 'idea_sparks', count(*) from public.idea_sparks
 union all select 'idea_comments', count(*) from public.idea_comments
 union all select 'idea_requests', count(*) from public.idea_requests
-union all select 'idea_live_sparks', count(*) from public.idea_live_sparks
-union all select 'idea_live_comments', count(*) from public.idea_live_comments
-union all select 'idea_live_requests', count(*) from public.idea_live_requests
-union all select 'idea_live_collaborators', count(*) from public.idea_live_collaborators
+union all select 'idea_collaborators', count(*) from public.idea_collaborators
+union all select 'idea_saves', count(*) from public.idea_saves
 union all select 'study_resources', count(*) from public.study_resources;

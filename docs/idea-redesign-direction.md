@@ -24,5 +24,5 @@ Preview comparison: `.oil-ui/idea-redesign/shots/sheet.png` (three alternatives)
 
 - The feed card has dynamic height and no required image; title/body navigation opens the details route, and author navigation uses the author's real identity.
 - Details preserve all proposal text, separate skills/topics, validate external links before opening, and provide keyboard avoidance and comment retry/error states.
-- Idea collaboration requests are inserted as pending records in `student_idea_live_requests`; the frontend does not implement request approval. Server-side owner/moderator approval and RLS need live schema verification before release.
+- Idea collaboration requests are inserted as pending records in `student_idea_requests`; the frontend does not implement request approval. Server-side owner/moderator approval and RLS need live schema verification before release.
 - Web comparison screenshots passed the Oil screenshot runner's console, image-load, and horizontal-overflow checks. These are HTML layout exploration previews, not Android screenshots or app-device verification.

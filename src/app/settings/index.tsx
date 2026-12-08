@@ -75,7 +75,7 @@ export default function SettingsScreen() {
             <View style={styles.infoIcon}><Ionicons name="shield-checkmark-outline" size={19} color={Colors.accentCyan} /></View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowLabel}>Message requests</Text>
-              <Text style={styles.rowDetail}>{chatRequestsEnabled ? 'Allow other students to send you private chat requests.' : 'Available after messaging setup is deployed and verified.'}</Text>
+              <Text style={styles.rowDetail}>{chatRequestsEnabled ? 'Allow other students to send you private chat requests.' : 'Message requests are temporarily unavailable.'}</Text>
             </View>
             <Switch accessibilityLabel="Allow message requests" value={allowChatRequests} disabled={!chatRequestsEnabled || savingChatPrivacy} onValueChange={(value) => void updateChatPreference(value)} trackColor={{ false: Colors.surfaceHighlight, true: Colors.primary }} thumbColor={Colors.textPrimary} />
           </View>

@@ -26,10 +26,10 @@ The migration has not been applied to the live database by this code change.
 | `studos_demo_idea_sparks` | `student_idea_sparks` | Seeded sample Sparks and totals |
 | `studos_demo_idea_comments` | `student_idea_comments` | Seeded sample comments and totals |
 | `studos_demo_idea_requests` | `student_idea_requests` | Seeded collaboration request records; moderation workflow not implemented in the client |
-| `studos_demo_live_sparks` | `student_idea_live_sparks` | Authenticated Spark toggle; rows use the signed-in Auth user ID |
-| `studos_demo_live_comments` | `student_idea_live_comments` | Authenticated comments; rows use the signed-in Auth user ID |
-| `studos_demo_live_requests` | `student_idea_live_requests` | Authenticated pending collaboration requests |
-| `studos_demo_live_collaborators` | `student_idea_live_collaborators` | Accepted authenticated collaborators only |
+| `studos_demo_live_sparks` | `student_idea_sparks` | Authenticated Spark toggle; rows use the signed-in Auth user ID |
+| `studos_demo_live_comments` | `student_idea_comments` | Authenticated comments; rows use the signed-in Auth user ID |
+| `studos_demo_live_requests` | `student_idea_requests` | Authenticated pending collaboration requests |
+| `studos_demo_live_collaborators` | `student_idea_collaborators` | Accepted authenticated collaborators only |
 | `studos_demo_ideas_feed` | `student_ideas_feed` | Preferred feed source; falls back to `student_ideas` if the view is missing or inaccessible |
 | — | `student_services` | Active Home and student profile services |
 | — | `study_resources` | Individual PDF feed, filtered by file name, PDF link, and matching Drive file ID |

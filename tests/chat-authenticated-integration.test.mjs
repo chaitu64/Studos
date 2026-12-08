@@ -100,8 +100,9 @@ async function assertAuthProfiles(a, b, idA, idB) {
   assert.equal(discoverA.data.auth_user_id, idA);
 }
 
-function waitForRealtime(subscriber, conversationId, timeoutMs = 15000) {
-  return new Promise((resolve, reject) => {
+async function waitForRealtime(subscriber, conversationId, send, timeoutMs = 15000) {
+  let sent;
+  const event = await new Promise((resolve, reject) => {
     let channel;
     const finish = (error, value) => {
       clearTimeout(timer);
@@ -115,11 +116,16 @@ function waitForRealtime(subscriber, conversationId, timeoutMs = 15000) {
         filter: `conversation_id=eq.${conversationId}`,
       }, (payload) => finish(null, payload.new))
       .subscribe((status, error) => {
+        if (status === 'SUBSCRIBED' && !sent) {
+          sent = Promise.resolve(send()).then((result) => { assert.ifError(result.error); return result; });
+          sent.catch((error) => finish(error));
+        }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           finish(error || new Error(`Realtime subscription failed: ${status}`));
         }
       });
   });
+  return [event, await sent];
 }
 
 async function assertAnonymousDenied(conversationId) {
@@ -181,24 +187,30 @@ test('normal authenticated chat: discover, request, accept, send, receive, persi
     assert.ok(forgedMember.error, 'clients must not write conversation memberships');
     assert.equal(forgedMember.error.code, '42501', 'membership writes must be denied by privileges/RLS, not merely fail as a duplicate');
 
-    const eventAtB = waitForRealtime(b, conversationId);
     const messageA = `Persisted STUDOS message A ${Date.now()}`;
-    const insertedA = await a.from('messages').insert({
+    const [realtimeAtB, insertedA] = await waitForRealtime(b, conversationId, () => a.from('messages').insert({
       conversation_id: conversationId, sender_id: idA, content: messageA,
-    }).select('id,conversation_id,sender_id,content,created_at').single();
+    }).select('id,conversation_id,sender_id,content,created_at').single());
     assert.ifError(insertedA.error);
-    const realtimeAtB = await eventAtB;
     assert.equal(realtimeAtB.id, insertedA.data.id);
     assert.equal(realtimeAtB.sender_id, idA);
     assert.equal(realtimeAtB.content, messageA);
 
-    const eventAtA = waitForRealtime(a, conversationId);
+    const inbox = await b.rpc('chat_inbox_activity');
+    assert.ifError(inbox.error);
+    const preview = inbox.data.find((row) => row.conversation_id === conversationId);
+    assert.equal(preview.latest_text, messageA);
+    assert.equal(Number(preview.unread), 1);
+    const mark = await b.rpc('mark_chat_read', { target_conversation: conversationId, through_message: insertedA.data.id });
+    assert.ifError(mark.error);
+    const read = await b.rpc('chat_inbox_activity');
+    assert.ifError(read.error);
+    assert.equal(Number(read.data.find((row) => row.conversation_id === conversationId).unread), 0);
     const messageB = `Persisted STUDOS reply B ${Date.now()}`;
-    const insertedB = await b.from('messages').insert({
+    const [realtimeAtA, insertedB] = await waitForRealtime(a, conversationId, () => b.from('messages').insert({
       conversation_id: conversationId, sender_id: idB, content: messageB,
-    }).select('id,conversation_id,sender_id,content,created_at').single();
+    }).select('id,conversation_id,sender_id,content,created_at').single());
     assert.ifError(insertedB.error);
-    const realtimeAtA = await eventAtA;
     assert.equal(realtimeAtA.id, insertedB.data.id);
     assert.equal(realtimeAtA.sender_id, idB);
     assert.equal(realtimeAtA.content, messageB);
@@ -264,20 +276,22 @@ test('opt-in disposable-account security checks: request ownership, decline, dup
     assert.equal(decline.data, null);
     const afterDecline = await a.rpc('direct_chat_contact_status', { target_user_id: idB });
     assert.ifError(afterDecline.error);
-    assert.equal(afterDecline.data, 'available', 'decline must not create a conversation');
+    assert.equal(afterDecline.data, 'unavailable', 'a declined sender cannot request the same recipient again');
+    const repeated = await a.rpc('request_direct_conversation', { target_user_id: idB, request_message: null });
+    assert.ok(repeated.error);
 
     // Request counts are based on all requests in 24 hours. Use one disposable pair only.
-    for (let index = 0; index < 9; index += 1) {
-      const row = await a.rpc('request_direct_conversation', {
-        target_user_id: idB, request_message: `Rate limit probe ${index + 1}`,
+    for (let index = 0; index < 10; index += 1) {
+      const row = await b.rpc('request_direct_conversation', {
+        target_user_id: idA, request_message: `Rate limit probe ${index + 1}`,
       });
       assert.ifError(row.error);
       requestIds.push(row.data);
-      const cancelled = await a.rpc('cancel_conversation_request', { request_id: row.data });
+      const cancelled = await b.rpc('cancel_conversation_request', { request_id: row.data });
       assert.ifError(cancelled.error);
     }
-    const limit = await a.rpc('request_direct_conversation', {
-      target_user_id: idB, request_message: 'Eleventh request must be rate limited',
+    const limit = await b.rpc('request_direct_conversation', {
+      target_user_id: idA, request_message: 'Eleventh request must be rate limited',
     });
     assert.ok(limit.error, 'request throttle must reject after ten requests in 24 hours');
     assert.match(limit.error.message, /limit|later|rate/i);

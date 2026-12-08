@@ -40,6 +40,7 @@ export interface UserProfile {
   email?: string;
   authProvider?: string;
   emailVerified?: boolean;
+  avatarStoragePath?: string;
   collegeEmail?: string;
   dateOfBirth?: string;
   avatar: string;
@@ -60,6 +61,7 @@ export interface UserProfile {
   /** False when the optional public-link columns have not been deployed yet. */
   profileLinksAvailable?: boolean;
   onboardingCompleted?: boolean;
+  openToTeams?: boolean;
   phoneNumber?: string;
   ideasCount?: number;
   hackathonsCount?: number;
@@ -74,6 +76,10 @@ export type StudentIdentity =
   | { type: 'demo'; id: string };
 
 export interface StudentDirectoryProfile extends UserProfile {
+  /** Public profiles.id, distinct from Auth ownership UUID. */
+  profileId: string;
+  /** Auth UUID used by content author/provider/uploader columns. */
+  authUserId: string;
   identity: StudentIdentity;
   isDemo: boolean;
 }
@@ -145,6 +151,7 @@ export interface TeamMember {
 
 export interface TeamListing {
   id: string;
+  visibility?: 'public' | 'private';
   name: string;
   tagline: string;
   description: string;
@@ -295,6 +302,7 @@ export interface CommunityPostComment {
 
 export interface CommunityPost {
   id: string;
+  visibility?: 'public' | 'private';
   type: CommunityPostType;
   title: string;
   content: string;
@@ -404,63 +412,30 @@ export interface AcademicPdf {
 
 export interface StudyResource {
   id: string;
+  visibility?: 'public' | 'private';
   type: StudyResourceType;
   title: string;
   subject: string;
   college?: string;
-  university?: string;
   degree?: string;
   studyYear?: string;
-  regulation?: string;
-  unitModule?: string;
-  subjectCode?: string;
-  language?: string;
-  academicYear: string;
-  pageCount: number;
-  description: string;
-  aiSummary?: string;
-  summaryIsPreview?: boolean;
-  topics: string[];
+  semester?: string;
   fileName: string;
   pdfUrl?: string;
-  pdfFileName?: string;
   youtubeLink?: string;
+  chatgptLink?: string;
   driveFileId?: string;
-  fileSizeMb?: number;
-  sourceFolderUrl?: string;
   createdAt?: string;
-  resourceKind?: 'folder' | 'pdf' | 'link';
-  parentResourceId?: string | null;
-  driveMimeType?: string | null;
-  driveThumbnailUrl?: string | null;
-  driveFileSize?: number | null;
-  driveCreatedAt?: string | null;
-  driveModifiedAt?: string | null;
-  thumbnailUrl?: string;
-  thumbnailAsset?: number;
-  fileSize?: number;
   fileType: 'application/pdf';
-  semester?: string;
-  branch?: string;
-  thumbnailStatus: 'pending' | 'processing' | 'completed' | 'failed';
-  summaryStatus?: 'pending' | 'processing' | 'completed' | 'unavailable' | 'failed';
+  description: string;
+  pageCount: number;
+  topics: string[];
+  resourceKind: 'pdf';
+  thumbnailStatus: 'failed';
   uploader: CommunityPost['author'];
   uploadedAt: string;
   isBookmarked?: boolean;
 }
 
 export type StudyResourceLinkType = 'youtube' | 'chatgpt';
-
-export interface StudyResourceLink {
-  id: string;
-  study_resource_id: string;
-  resource_type: StudyResourceLinkType;
-  title: string;
-  url: string;
-  submitted_by: string;
-  created_at: string;
-  updated_at: string;
-  contributorName?: string;
-  isMine: boolean;
-}
 

@@ -1,7 +1,60 @@
-import { requireSupabase } from './supabase';
+import { requireSupabase, supabaseProjectRef } from './supabase';
+import { Platform } from 'react-native';
+import * as Linking from 'expo-linking';
+import { parseAuthCallbackUrl } from './authCallbackUrl';
 
-export type SignupInput = { first_name: string; middle_name?: string; last_name: string; email: string; password: string; college?: string; degree?: string; branch?: string; study_year?: number; graduation_year?: number; bio?: string; phone_number?: string; skills?: string[]; interests?: string[]; github_url?: string; linkedin_url?: string; portfolio_url?: string };
+export type SignupInput = { email: string; password: string; first_name?: string; middle_name?: string; last_name?: string; college?: string; degree?: string; branch?: string; study_year?: number; graduation_year?: number; bio?: string; phone_number?: string; skills?: string[]; interests?: string[]; github_url?: string; linkedin_url?: string; portfolio_url?: string };
+
+export const getAuthCallbackUrl = () => Platform.OS === 'web' ? Linking.createURL('auth-callback') : 'studos://auth-callback';
+export const getPasswordRecoveryUrl = () => Platform.OS === 'web' ? Linking.createURL('reset-password') : 'studos://reset-password';
+
 const oauthExchanges = new Map<string, ReturnType<ReturnType<typeof requireSupabase>['auth']['exchangeCodeForSession']>>();
+const callbackRequests = new Map<string, Promise<AuthCallbackOutcome>>();
+
+type AuthErrorDetails = { code?: string; status?: number; message?: string; name?: string };
+const redactAuthMessage = (message: string) => message
+  .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email redacted]')
+  .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+  .replace(/\b(?:access_token|refresh_token|token_hash|code)=([^&\s]+)/gi, '[auth parameter redacted]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[token redacted]')
+  .replace(/\bsb_(?:publishable|secret)_[A-Za-z0-9_-]+\b/g, '[key redacted]')
+  .slice(0, 300);
+
+export function logAuthError(operation: string, error: unknown) {
+  if (!error) return;
+  const details = error as AuthErrorDetails;
+  // Auth/API failures are handled by the UI. Keep diagnostics visible without
+  // turning recoverable sign-in failures into the React Native red overlay.
+  console.warn('[STUDOS Auth]', {
+    operation,
+    projectRef: supabaseProjectRef || 'unconfigured',
+    code: details.code || details.name || 'unknown',
+    status: details.status,
+    message: redactAuthMessage(details.message || 'Unknown authentication error.'),
+  });
+}
+
+export function authErrorMessage(error: unknown, fallback: string) {
+  const details = error as AuthErrorDetails;
+  const code = `${details?.code || ''} ${details?.name || ''}`;
+  const message = details?.message || (error instanceof Error ? error.message : '');
+  if (/AuthRetryableFetchError|error sending confirmation email/i.test(`${code} ${message}`)) {
+    return 'STUDOS could not send the confirmation email. Check the email server settings, then try resending. If an account was created, it must be confirmed before you can log in.';
+  }
+  if (/email_not_confirmed|user_not_confirmed/i.test(code)) {
+    return 'This account still needs email confirmation. Check your inbox or request another confirmation email.';
+  }
+  if (/otp_expired|access_denied|token_not_found|invalid_token/i.test(`${code} ${message}`)
+    || /expired|already been used|invalid.*link|link.*invalid/i.test(message)) {
+    return 'This verification link has expired or was already used. Request a new confirmation email, or return to login.';
+  }
+  if (/invalid_credentials/i.test(code)) return 'Email or password is incorrect.';
+  if (/already confirmed/i.test(message)) return 'This email is already confirmed. Log in to continue.';
+  if (/fetch failed|network request failed|networkerror/i.test(message)) {
+    return 'Could not reach STUDOS authentication. Check your connection and try again.';
+  }
+  return fallback;
+}
 
 export const authService = {
   signIn: async (email: string, password: string) => {
@@ -9,30 +62,133 @@ export const authService = {
     // Keep login limited to Auth. Profile rows are initialized by the database
     // trigger; waiting on two extra PostgREST writes can make a valid login
     // appear stuck, and those writes may fail independently of authentication.
-    return db.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+    const result = await db.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+    logAuthError('signIn', result.error);
+    return result;
   },
-  signUp: (input: SignupInput, emailRedirectTo?: string) => {
+  signUp: async (input: SignupInput, emailRedirectTo?: string) => {
     const { email, password, ...profile } = input;
-    return requireSupabase().auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: profile, ...(emailRedirectTo ? { emailRedirectTo } : {}) } });
+    const data = Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== undefined && value !== ''));
+    const result = await requireSupabase().auth.signUp({ email: email.trim().toLowerCase(), password, options: { ...(Object.keys(data).length ? { data } : {}), ...(emailRedirectTo ? { emailRedirectTo } : {}) } });
+    logAuthError('signUp', result.error);
+    return result;
   },
-  signInWithGoogle: (redirectTo: string | undefined, skipBrowserRedirect: boolean) => requireSupabase().auth.signInWithOAuth({
-    provider: 'google',
-    options: { ...(redirectTo ? { redirectTo } : {}), skipBrowserRedirect },
-  }),
+  signInWithGoogle: async (redirectTo: string | undefined, skipBrowserRedirect: boolean) => {
+    const result = await requireSupabase().auth.signInWithOAuth({
+      provider: 'google',
+      options: { ...(redirectTo ? { redirectTo } : {}), skipBrowserRedirect },
+    });
+    logAuthError('googleOAuth', result.error);
+    return result;
+  },
   completeOAuthSignIn: (code: string) => {
-    const pending = oauthExchanges.get(code);
+    const key = fingerprint(code);
+    const pending = oauthExchanges.get(key);
     if (pending) return pending;
     const exchange = (async () => {
     const db = requireSupabase();
     const result = await db.auth.exchangeCodeForSession(code);
+    logAuthError('exchangeOAuthCode', result.error);
     return result;
     })();
-    oauthExchanges.set(code, exchange);
-    void exchange.catch(() => oauthExchanges.delete(code));
+    oauthExchanges.set(key, exchange);
+    while (oauthExchanges.size > 32) oauthExchanges.delete(oauthExchanges.keys().next().value!);
+    void exchange.catch(() => oauthExchanges.delete(key));
     return exchange;
   },
-  signOut: () => requireSupabase().auth.signOut(),
-  resetPassword: (email: string, redirectTo = 'studos://reset-password') => requireSupabase().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo }),
-  updatePassword: (password: string) => requireSupabase().auth.updateUser({ password }),
-  resendVerification: (email: string) => requireSupabase().auth.resend({ type: 'signup', email: email.trim().toLowerCase() }),
+  signOut: async () => {
+    const result = await requireSupabase().auth.signOut();
+    logAuthError('signOut', result.error);
+    return result;
+  },
+  resetPassword: async (email: string, redirectTo = 'studos://reset-password') => {
+    const result = await requireSupabase().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo });
+    logAuthError('resetPassword', result.error);
+    return result;
+  },
+  updatePassword: async (password: string) => {
+    const result = await requireSupabase().auth.updateUser({ password });
+    logAuthError('updatePassword', result.error);
+    return result;
+  },
+  resendVerification: async (email: string) => {
+    const result = await requireSupabase().auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    logAuthError('resendSignupConfirmation', result.error);
+    return result;
+  },
 };
+
+export type AuthCallbackOutcome =
+  | { status: 'ignored' }
+  | { status: 'success'; method: 'code' | 'tokens' | 'token_hash' | 'existing' }
+  | { status: 'error'; code: string; message: string };
+
+const fingerprint = (value: string) => {
+  // Keep only a non-reversible in-memory key for callback de-duplication.
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+  return `${value.length}:${(hash >>> 0).toString(16)}`;
+};
+
+export function processAuthCallbackUrl(rawUrl: string): Promise<AuthCallbackOutcome> {
+  const key = fingerprint(rawUrl);
+  const existing = callbackRequests.get(key);
+  if (existing) return existing;
+  const request = processAuthCallbackUrlOnce(rawUrl);
+  callbackRequests.set(key, request);
+  while (callbackRequests.size > 32) callbackRequests.delete(callbackRequests.keys().next().value!);
+  return request;
+}
+
+async function processAuthCallbackUrlOnce(rawUrl: string): Promise<AuthCallbackOutcome> {
+  const callback = parseAuthCallbackUrl(rawUrl, {
+    platform: Platform.OS,
+    isDev: __DEV__,
+    webOrigin: Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined,
+  });
+  if (!callback) return { status: 'ignored' };
+
+  const { code, accessToken, refreshToken, tokenHash, type, errorCode, errorDescription } = callback;
+  if (errorCode || errorDescription) {
+    const error = { code: errorCode || 'auth_callback_error', message: errorDescription || errorCode };
+    logAuthError('authCallback', error);
+    return { status: 'error', code: error.code, message: authErrorMessage(error, 'This sign-in link could not be completed. Return to login and try again.') };
+  }
+
+  try {
+    if (code) {
+      const { error } = await authService.completeOAuthSignIn(code);
+      if (error) throw error;
+      return { status: 'success', method: 'code' };
+    }
+
+    if (tokenHash) {
+      const allowedTypes = ['signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email'] as const;
+      if (!allowedTypes.includes(type as (typeof allowedTypes)[number])) {
+        return { status: 'error', code: 'invalid_otp_type', message: 'This verification link has an unsupported type. Request a new link or return to login.' };
+      }
+      const { error } = await requireSupabase().auth.verifyOtp({ type: type as (typeof allowedTypes)[number], token_hash: tokenHash });
+      if (error) throw error;
+      return { status: 'success', method: 'token_hash' };
+    }
+
+    if (accessToken && refreshToken) {
+      const { error } = await requireSupabase().auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (error) throw error;
+      return { status: 'success', method: 'tokens' };
+    }
+
+    const { data, error } = await requireSupabase().auth.getSession();
+    if (error) throw error;
+    if (data.session) return { status: 'success', method: 'existing' };
+    return { status: 'error', code: 'missing_auth_payload', message: 'This verification link has expired or is incomplete. Request a new confirmation email, or return to login.' };
+  } catch (cause) {
+    const details = cause as AuthErrorDetails;
+    logAuthError('authCallback', cause);
+    return {
+      status: 'error',
+      code: details?.code || details?.name || 'auth_callback_failed',
+      message: authErrorMessage(cause, 'This sign-in link could not be completed. Request a new link or return to login.'),
+    };
+  }
+}

@@ -47,9 +47,29 @@ test('Explore search is header-launched and controls retain the compact horizont
   assert.match(explore, /accessibilityState=\{\{ selected: sortBy === 'all' \}\}/);
 });
 
-test('Connect categories remain horizontally scrollable without the indicator and service cards fill the deck area', () => {
-  assert.match(connect, /ScrollView horizontal style=\{styles\.filterScroll\} showsHorizontalScrollIndicator=\{false\}/);
-  assert.match(connect, /filterScroll: \{[^}]*overflow: 'hidden'/);
+test('Connect uses compact scrollable categories and content-driven service cards', () => {
+  assert.match(connect, /<ScrollView horizontal showsHorizontalScrollIndicator=\{false\} style=\{styles\.categoryScroll\}/);
+  assert.match(connect, /categoryPill: \{ minHeight: 34/);
+  assert.match(connect, /discoveryCard: \{ width: '100%', padding: 14/);
+  assert.match(connect, /<FlatList/);
+  assert.match(connect, /Student service/);
+  assert.match(connect, /What(?:'|&apos;)s offered/);
+  assert.match(connect, /serviceDivider/);
+  assert.match(connect, /serviceProviderLabel/);
+  assert.match(connect, /View details/);
+  assert.doesNotMatch(connect, />Browse</);
   assert.match(card, /serviceCard: \{ flex: 1, minHeight: 0, maxHeight: 480/);
   assert.match(card, /serviceCardScroll: \{ flex: 1, minHeight: 0, maxHeight: 460/);
+});
+
+test('Connect gives student and team-opening cards room for wrapped details', () => {
+  assert.match(connect, /styles\.profileCard/);
+  assert.match(connect, /styles\.teamOpeningCard/);
+  assert.match(connect, /Student profile/);
+  assert.match(connect, /profile\?\.interests/);
+  assert.match(connect, /profileStudyCard: \{ minWidth: 0/);
+  assert.match(connect, /personCardCopy: \{ flex: 1, minWidth: 0/);
+  assert.match(connect, /teamCardActions: \{ flexDirection: 'row'/);
+  assert.match(connect, /teamCardAction: \{ minHeight: 64.*flexDirection: 'column'/);
+  assert.match(connect, /serviceCardAction: \{ minHeight: 64.*flexDirection: 'column'/);
 });

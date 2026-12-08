@@ -8,6 +8,7 @@ import { useApp } from '../../context/AppContext';
 import { sharedContentService } from '../../services/sharedContentService';
 import { supabaseConfigured } from '../../services/supabase';
 import type { Idea } from '../../types';
+import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
 
 interface IdeaCardProps { idea: Idea; onOpen?: (idea: Idea) => void; }
 type Engagement = { sparkCount: number; commentCount: number; isSparkedByViewer: boolean; isSavedByViewer: boolean; bookmarkAvailable?: boolean };
@@ -34,6 +35,10 @@ export const IdeaCard = React.memo(function IdeaCard({ idea, onOpen }: IdeaCardP
     catch { setEngagement(null); }
   }, [idea.id]);
   useEffect(() => { void Promise.resolve().then(refreshEngagement); }, [refreshEngagement]);
+  useEffect(() => subscribeSavedContentChanges((change) => {
+    if (change.kind !== 'idea' || change.id !== idea.id) return;
+    setEngagement((current) => ({ ...(current || { sparkCount: idea.upvotes || 0, commentCount: idea.commentsCount || 0, isSparkedByViewer: Boolean(idea.isUpvoted), isSavedByViewer: Boolean(idea.isBookmarked) }), isSavedByViewer: change.saved }));
+  }), [idea.id, idea.isBookmarked, idea.upvotes, idea.commentsCount, idea.isUpvoted]);
 
   const share = async () => {
     try { await Share.share({ title: idea.title, message: `${idea.title}\n\n${idea.tagline || idea.problemStatement}` }); }
