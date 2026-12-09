@@ -33,6 +33,18 @@ export type StudentHelpRequest = {
   isSavedByViewer?: boolean;
 };
 
+export type StudentHelpRequestComment = {
+  id: string;
+  helpRequestId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+  isOwn: boolean;
+};
+
 export type StudentTeamOpening = {
   id: string; authorId: string;
   visibility: 'public' | 'private';
@@ -93,6 +105,13 @@ async function savedHelpSet(ids: string[]) {
   return new Set((data || []).map((row: any) => row.help_request_id));
 }
 
+function helpRequestCommentError(error: { code?: string; message?: string }) {
+  if (error.code === '42P01' || error.code === 'PGRST205') {
+    return new Error('Help Request comments require database migration 032_help_request_comments.sql.');
+  }
+  return error instanceof Error ? error : new Error(error.message || 'The Help Request comment action failed.');
+}
+
 export const studentCommunityService = {
   async problem(id: string): Promise<StudentProblem> {
     const { data, error } = await requireSupabase().from('problems').select('id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at').eq('id', id).single();
@@ -106,7 +125,8 @@ export const studentCommunityService = {
     const { data, error } = await requireSupabase().from('help_requests').select('id,author_id,title,description,attachments,category,skills_needed,help_type,status,visibility,created_at,updated_at').eq('id', id).single();
     if (error) throw error;
     const identities = await resolveAuthors([data]);
-    return { id: data.id, authorId: data.author_id, title: data.title, description: data.description, attachments: data.attachments || [], category: data.category || '', skillsNeeded: Array.isArray(data.skills_needed) ? data.skills_needed : [], helpType: data.help_type || '', status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth) };
+    const saved = await savedHelpSet([data.id]);
+    return { id: data.id, authorId: data.author_id, title: data.title, description: data.description, attachments: data.attachments || [], category: data.category || '', skillsNeeded: Array.isArray(data.skills_needed) ? data.skills_needed : [], helpType: data.help_type || '', status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth), isSavedByViewer: saved.has(data.id) };
   },
 
   async problems(offset = 0, limit = 60): Promise<StudentProblem[]> {
@@ -190,6 +210,120 @@ export const studentCommunityService = {
     const { data, error } = await db.from('help_request_saves').select('help_request_id,created_at').eq('user_id', user.id).order('created_at', { ascending: false });
     if (error) throw error;
     return data || [];
+  },
+
+  async helpRequestComments(helpRequestId: string): Promise<{ comments: StudentHelpRequestComment[]; total: number }> {
+    const db = requireSupabase();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError) throw authError;
+    const { data, error, count } = await db
+      .from('help_request_comments')
+      .select('id,help_request_id,author_id,body,created_at,updated_at', { count: 'exact' })
+      .eq('help_request_id', helpRequestId)
+      .order('created_at', { ascending: true });
+    if (error) throw helpRequestCommentError(error);
+    const authorIds = [...new Set((data || []).map((row: any) => row.author_id))];
+    const profiles = authorIds.length
+      ? await db.from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url').in('auth_user_id', authorIds)
+      : { data: [], error: null };
+    if (profiles.error) throw profiles.error;
+    const byAuthorId = new Map((profiles.data || []).map((profile: any) => [profile.auth_user_id, profile]));
+    const comments = (data || []).map((row: any) => {
+      const profile = byAuthorId.get(row.author_id);
+      return {
+        id: row.id,
+        helpRequestId: row.help_request_id,
+        authorId: row.author_id,
+        authorName: formatStudentName(profile),
+        authorAvatar: profile?.avatar_url || '',
+        body: row.body,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        isOwn: row.author_id === user?.id,
+      };
+    });
+    return { comments, total: count ?? comments.length };
+  },
+
+  async addHelpRequestComment(helpRequestId: string, body: string): Promise<StudentHelpRequestComment> {
+    const content = body.trim();
+    if (!content || content.length > 4000) throw new Error('Comments must be between 1 and 4,000 characters.');
+    const db = requireSupabase();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in to comment on Help Requests.');
+    const { data: profile, error: profileError } = await db
+      .from('profiles')
+      .select('first_name,middle_name,last_name,avatar_url')
+      .eq('auth_user_id', user.id)
+      .maybeSingle();
+    if (profileError) throw profileError;
+    const { data, error } = await db
+      .from('help_request_comments')
+      .insert({ help_request_id: helpRequestId, author_id: user.id, body: content })
+      .select('id,help_request_id,author_id,body,created_at,updated_at')
+      .single();
+    if (error) throw helpRequestCommentError(error);
+    return {
+      id: data.id,
+      helpRequestId: data.help_request_id,
+      authorId: data.author_id,
+      authorName: formatStudentName(profile),
+      authorAvatar: profile?.avatar_url || '',
+      body: data.body,
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+      isOwn: true,
+    };
+  },
+
+  async updateHelpRequestComment(commentId: string, body: string): Promise<{ body: string; updatedAt: string }> {
+    const content = body.trim();
+    if (!content || content.length > 4000) throw new Error('Comments must be between 1 and 4,000 characters.');
+    const db = requireSupabase();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in to edit your comment.');
+    const updatedAt = new Date().toISOString();
+    const { data, error } = await db
+      .from('help_request_comments')
+      .update({ body: content, updated_at: updatedAt })
+      .eq('id', commentId)
+      .eq('author_id', user.id)
+      .select('body,updated_at')
+      .maybeSingle();
+    if (error) throw helpRequestCommentError(error);
+    if (!data) throw new Error('Comment could not be updated. You may not have permission to edit it.');
+    return { body: data.body, updatedAt: data.updated_at };
+  },
+
+  async deleteHelpRequestComment(commentId: string): Promise<void> {
+    const db = requireSupabase();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in to delete your comment.');
+    const { data, error } = await db
+      .from('help_request_comments')
+      .delete()
+      .eq('id', commentId)
+      .eq('author_id', user.id)
+      .select('id');
+    if (error) throw helpRequestCommentError(error);
+    if (!data?.length) throw new Error('Comment could not be deleted. You may not have permission to delete it.');
+  },
+
+  async reportHelpRequest(helpRequestId: string, reason: 'spam' | 'misleading' | 'inappropriate' | 'other'): Promise<void> {
+    const db = requireSupabase();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in to report a Help Request.');
+    const { error } = await db.from('reports').insert({
+      reporter_id: user.id,
+      target_type: 'help_request',
+      target_id: helpRequestId,
+      reason,
+    });
+    if (error) throw error;
   },
 
   async teamOpenings(): Promise<StudentTeamOpening[]> {

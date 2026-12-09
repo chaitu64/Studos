@@ -27,6 +27,54 @@ test('comment update and delete are scoped to the authenticated owner', () => {
   assert.match(detail, /postService\.deleteComment/);
 });
 
+test('post detail prioritizes content and keeps engagement and comments functional', () => {
+  const contentStart = detail.indexOf('<View style={styles.postContent}>');
+  const contentEnd = detail.indexOf('<View style={styles.commentsHeader}>', contentStart);
+  assert.notEqual(contentStart, -1);
+  assert.notEqual(contentEnd, -1);
+  const content = detail.slice(contentStart, contentEnd);
+  const contentOrder = [
+    'styles.authorRow',
+    'styles.postTitle',
+    'styles.postBody',
+    'post.tags?.length',
+    "post.type === 'poll' && typeof post.metadata?.pollId === 'string'",
+    'post.technologies?.length',
+    'styles.actions',
+  ];
+  let previousIndex = -1;
+  for (const marker of contentOrder) {
+    const index = content.indexOf(marker);
+    assert.ok(index > previousIndex, `expected ${marker} after the previous post section`);
+    previousIndex = index;
+  }
+  assert.match(content, /Ionicons name="code-slash-outline"/);
+  assert.match(content, /CommunityPollCard pollId=\{post\.metadata\.pollId\} variant="detail"/);
+  assert.match(content, /post\.isLiked \? 'Unlike' : 'Like'\} post,/);
+  assert.match(content, /accessibilityLabel=\{post\.isSaved \? 'Remove from saved posts'/);
+  const actionStart = detail.indexOf('<View style={styles.actions}>');
+  const actionEnd = detail.indexOf('</View>', actionStart);
+  const actions = detail.slice(actionStart, actionEnd);
+  assert.equal((actions.match(/<TouchableOpacity/g) || []).length, 2);
+  assert.match(actions, /handleLike/);
+  assert.match(actions, /handleSave/);
+  assert.doesNotMatch(actions, /comment|chatbubble/i);
+  assert.match(detail, /Comments \(\{commentCount\}\)/);
+  const commentsHeader = detail.indexOf('<View style={styles.commentsHeader}>');
+  const composer = detail.indexOf('<View style={styles.composer}>');
+  const commentList = detail.indexOf('comments.length ? comments.map');
+  assert.ok(commentsHeader < composer && composer < commentList);
+  assert.equal((detail.match(/placeholder="Share your thoughts\.\.\."/g) || []).length, 1);
+  assert.match(detail, /accessibilityLabel="Write a comment"/);
+  assert.match(detail, /No comments yet/);
+  assert.match(detail, /Be the first to share your thoughts/);
+  assert.match(detail, /post\.commentsAvailable === false \?/);
+  assert.match(detail, /placeholder="Share your thoughts\.\.\."/);
+  assert.match(detail, /accessibilityLabel="Send comment"/);
+  assert.match(detail, /Ionicons name="arrow-up"/);
+  assert.doesNotMatch(detail, /styles\.(?:postCard|commentCountBadge|commentCard|emptyIcon)/);
+});
+
 test('post cards render actual interaction counts and unavailable relations are deduplicated', () => {
   assert.match(card, /post\.likesCount !== undefined/);
   assert.match(card, /post\.commentsCount !== undefined/);

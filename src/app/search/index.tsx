@@ -12,9 +12,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, BorderRadius } from '../../constants/theme';
 import { Avatar } from '../../components/ui/Avatar';
-import { Badge } from '../../components/ui/Badge';
-import { Card } from '../../components/ui/Card';
-import { EmptyState } from '../../components/ui/EmptyState';
 import { SearchField } from '../../components/ui/SearchField';
 import { useApp } from '../../context/AppContext';
 import { studentDirectoryService } from '../../services/studentDirectoryService';
@@ -31,13 +28,61 @@ import { resourceReaderRoute } from '../../navigation/resourceReader';
 
 const SEARCH_TABS = ['All', 'Students', 'Ideas', 'Problems', 'Help requests', 'Openings', 'Services', 'Study resources', 'Posts', 'Teams', 'Opportunities', 'Rooms'];
 
+type SearchResultRowProps = {
+  title: string;
+  subtitle?: string;
+  onPress: () => void;
+  avatar?: { uri?: string; name: string; isVerified?: boolean };
+  icon?: React.ComponentProps<typeof Ionicons>['name'];
+  metadata?: string;
+};
+
+function SearchResultRow({ title, subtitle, onPress, avatar, icon, metadata }: SearchResultRowProps) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      activeOpacity={0.72}
+      style={styles.resultRow}
+      onPress={onPress}
+    >
+      {avatar ? (
+        <Avatar uri={avatar.uri} name={avatar.name} size={38} isVerified={avatar.isVerified} />
+      ) : (
+        <View style={styles.resultIcon}>
+          <Ionicons name={icon || 'search-outline'} size={20} color={Colors.primary} />
+        </View>
+      )}
+      <View style={styles.resultInfo}>
+        <Text style={styles.resultName} numberOfLines={2}>{title}</Text>
+        {subtitle ? <Text style={styles.resultSub} numberOfLines={2}>{subtitle}</Text> : null}
+      </View>
+      {metadata ? <Text style={styles.resultMeta} numberOfLines={1}>{metadata}</Text> : null}
+      <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+    </TouchableOpacity>
+  );
+}
+
 export default function GlobalSearchScreen() {
   const { ideas, communityPosts, teams, opportunities, dataErrors, isLoading: appLoading } = useApp();
   const [students, setStudents] = useState<StudentDirectoryProfile[]>([]);
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
-  useEffect(() => { let active = true; void Promise.allSettled([studentDirectoryService.list({ limit: 500 }), supabaseConfigured ? sharedContentService.chatRooms() : Promise.resolve([])]).then((results) => { if (!active) return; if (results[0].status === 'fulfilled') setStudents(results[0].value.students); else setStudents([]); if (results[1].status === 'fulfilled') setRooms(results[1].value); else setRooms([]); setLoadError(results.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'Students' : 'Rooms'] : []).join(', ')); }); return () => { active = false; }; }, [reload]);
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([
+      studentDirectoryService.list({ limit: 500 }),
+      supabaseConfigured ? sharedContentService.chatRooms() : Promise.resolve([]),
+    ]).then((results) => {
+      if (!active) return;
+      if (results[0].status === 'fulfilled') setStudents(results[0].value.students);
+      else setStudents([]);
+      if (results[1].status === 'fulfilled') setRooms(results[1].value);
+      else setRooms([]);
+      setLoadError(results.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'Students' : 'Rooms'] : []).join(', '));
+    });
+    return () => { active = false; };
+  }, [reload]);
   const [query, setQuery] = useState('');
   const [selectedTab, setSelectedTab] = useState('All');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -49,17 +94,20 @@ export default function GlobalSearchScreen() {
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const [searchingSources, setSearchingSources] = useState(false);
 
-  useEffect(() => subscribeStudyResourceChanges(() => setReload((value) => value + 1)), []);
-
   const q = query.trim().toLowerCase();
+
+  useEffect(() => subscribeStudyResourceChanges(() => {
+    setLoadError('');
+    setSourceErrors([]);
+    setSearchingSources(Boolean(q));
+    setReload((value) => value + 1);
+  }), [q]);
 
   useEffect(() => {
     let active = true;
-    let requestTimer: ReturnType<typeof setTimeout> | undefined;
-    const startTimer = setTimeout(() => {
-      if (!q) { setProblems([]); setHelpRequests([]); setOpenings([]); setServiceRows([]); setResources([]); setSourceErrors([]); setSearchingSources(false); return; }
-      setSearchingSources(true);
-      requestTimer = setTimeout(() => {
+    if (!q) return () => { active = false; };
+
+    const requestTimer = setTimeout(() => {
       void Promise.allSettled([
         studentCommunityService.problems(), studentCommunityService.helpRequests(), studentCommunityService.teamOpenings(),
         studentServicesService.listDiscoverable(), listStudyResources({ search: q, limit: 30 }),
@@ -71,9 +119,8 @@ export default function GlobalSearchScreen() {
         setProblems(value<StudentProblem>(0)); setHelpRequests(value<StudentHelpRequest>(1)); setOpenings(value<StudentTeamOpening>(2)); setServiceRows(value<StudentService>(3)); setResources(value<StudyResource>(4));
         setSourceErrors(errors); setSearchingSources(false);
       });
-      }, 280);
-    }, 0);
-    return () => { active = false; clearTimeout(startTimer); if (requestTimer) clearTimeout(requestTimer); };
+    }, 280);
+    return () => { active = false; clearTimeout(requestTimer); };
   }, [q, reload]);
 
   // Search Results
@@ -127,6 +174,22 @@ export default function GlobalSearchScreen() {
     (q ? matchedRooms.length : 0) + matchedProblems.length + matchedHelp.length + matchedOpenings.length + matchedServices.length + matchedResources.length;
   const appSourceErrors = ['students', 'ideas', 'teams', 'posts', 'opportunities'].filter((key) => dataErrors[key]);
   const unavailableSources = [...new Set([...sourceErrors, ...loadError.split(', ').filter(Boolean), ...appSourceErrors.map((key) => `${key} data`)])];
+  const categoryErrorSources: Record<string, string[]> = {
+    Students: ['Students', 'students data'],
+    Ideas: ['ideas data'],
+    Problems: ['Problems'],
+    'Help requests': ['Help requests'],
+    Openings: ['Team openings'],
+    Services: ['Services'],
+    'Study resources': ['Study resources'],
+    Posts: ['posts data'],
+    Teams: ['teams data'],
+    Opportunities: ['opportunities data'],
+    Rooms: ['Rooms'],
+  };
+  const selectedSourceErrors = selectedTab === 'All'
+    ? unavailableSources
+    : unavailableSources.filter((source) => categoryErrorSources[selectedTab]?.includes(source));
   const visibleResultCount = visibleSearchResultCount(selectedTab, {
     Students: matchedStudents.length,
     Posts: matchedPosts.length,
@@ -140,55 +203,104 @@ export default function GlobalSearchScreen() {
     'Study resources': matchedResources.length,
     Rooms: matchedRooms.length,
   }, totalResults);
+  const isSearchLoading = searchingSources || (appLoading && totalResults === 0);
 
+  const updateQuery = (value: string) => {
+    setQuery(value);
+    setSearchingSources(Boolean(value.trim()));
+    setSourceErrors([]);
+  };
+  const retrySearch = () => {
+    setLoadError('');
+    setSourceErrors([]);
+    setSearchingSources(Boolean(q));
+    setReload((value) => value + 1);
+  };
+  const rememberRecentSearch = (term: string) => {
+    const normalizedTerm = term.trim();
+    if (!normalizedTerm) return;
+    setRecentSearches((previous) => [
+      normalizedTerm,
+      ...previous.filter((item) => item.toLowerCase() !== normalizedTerm.toLowerCase()),
+    ].slice(0, 5));
+  };
   const handleSelectKeyword = (kw: string) => {
-    setQuery(kw);
-    if (!recentSearches.includes(kw)) {
-      setRecentSearches([kw, ...recentSearches.slice(0, 4)]);
-    }
+    updateQuery(kw);
+    rememberRecentSearch(kw);
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      {/* Top Search Bar */}
       <View style={styles.searchBarRow}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => safeBack()}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={styles.backBtn}
+          onPress={() => safeBack()}
+        >
           <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
 
         <SearchField
           accessibilityLabel="Search STUDOS"
           autoFocus
-          placeholder="Search people, ideas, teams..."
+          placeholder="Search people, ideas, services..."
           value={query}
-          onChangeText={setQuery}
+          onChangeText={updateQuery}
+          onSubmitEditing={() => rememberRecentSearch(query)}
           style={styles.searchField}
         />
       </View>
 
-      {/* Tabs */}
       <View style={styles.tabsRow}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsScroll}>
-          <View style={styles.segmented}>
-            {SEARCH_TABS.map((tab) => (
-              <TouchableOpacity key={tab} accessibilityRole="tab" accessibilityState={{ selected: selectedTab === tab }} style={[styles.segment, selectedTab === tab && styles.segmentActive]} onPress={() => setSelectedTab(tab)}>
-                <Text style={[styles.segmentText, selectedTab === tab && styles.segmentTextActive]}>{tab}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsScroll}
+        >
+          {SEARCH_TABS.map((tab) => (
+            <TouchableOpacity
+              key={tab}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: selectedTab === tab }}
+              aria-selected={selectedTab === tab}
+              style={[styles.segment, selectedTab === tab && styles.segmentActive]}
+              onPress={() => setSelectedTab(tab)}
+            >
+              <Text style={[styles.segmentText, selectedTab === tab && styles.segmentTextActive]}>{tab}</Text>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {q && totalResults > 0 && unavailableSources.length > 0 ? <View style={styles.partialNotice}><Text style={styles.partialText}>Some sources are unavailable: {unavailableSources.join(', ')}. Other results are shown.</Text><TouchableOpacity accessibilityRole="button" onPress={() => setReload((value) => value + 1)}><Text style={styles.loadErrorAction}>Retry</Text></TouchableOpacity></View> : null}
+        {q && !isSearchLoading && visibleResultCount > 0 && selectedSourceErrors.length > 0 ? (
+          <View style={styles.partialNotice}>
+            <Ionicons name="cloud-offline-outline" size={17} color={Colors.textMuted} />
+            <Text style={styles.partialText}>
+              Some sources could not be searched. Other results are shown from available sources.
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Retry search"
+              style={styles.retryAction}
+              onPress={retrySearch}
+            >
+              <Text style={styles.loadErrorAction}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         {!q ? (
           <View style={styles.emptyStateContainer}>
-            {/* Recent Searches */}
             {recentSearches.length > 0 ? (
               <View style={styles.sectionBlock}>
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeaderTitle}>RECENT SEARCHES</Text>
-                  <TouchableOpacity onPress={() => setRecentSearches([])}>
+                  <Text style={styles.sectionHeaderTitle}>Recent searches</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.clearRecentButton}
+                    onPress={() => setRecentSearches([])}
+                  >
                     <Text style={styles.clearBtnText}>Clear</Text>
                   </TouchableOpacity>
                 </View>
@@ -196,6 +308,8 @@ export default function GlobalSearchScreen() {
                   {recentSearches.map((kw) => (
                     <TouchableOpacity
                       key={kw}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Search ${kw}`}
                       style={styles.recentItem}
                       onPress={() => handleSelectKeyword(kw)}
                     >
@@ -207,143 +321,267 @@ export default function GlobalSearchScreen() {
               </View>
             ) : null}
 
-            {!recentSearches.length ? (
-              <View style={styles.searchHint}>
-                <View style={styles.searchHintIcon}><Ionicons name="search-outline" size={22} color={Colors.primary} /></View>
-                <Text style={styles.searchHintTitle}>Search the student network</Text>
-                <Text style={styles.searchHintText}>Find students, ideas, teams, opportunities, and study rooms.</Text>
+            <View style={styles.searchHint}>
+              <Ionicons name="search-outline" size={21} color={Colors.primary} />
+              <View style={styles.searchHintCopy}>
+                <Text style={styles.searchHintTitle}>Search your campus</Text>
+                <Text style={styles.searchHintText}>
+                  Find classmates, projects, study resources, services, and more.
+                </Text>
               </View>
-            ) : null}
+            </View>
           </View>
-        ) : searchingSources || (appLoading && totalResults === 0) ? (
-          <View style={styles.searching}><Text style={styles.searchingText}>Searching STUDOS…</Text></View>
+        ) : isSearchLoading ? (
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel="Searching STUDOS"
+            style={styles.skeletonGroup}
+          >
+            {['first', 'second', 'third', 'fourth'].map((key) => (
+              <View key={key} style={styles.skeletonRow}>
+                <View style={styles.skeletonAvatar} />
+                <View style={styles.skeletonCopy}>
+                  <View style={styles.skeletonTitle} />
+                  <View style={styles.skeletonSubtitle} />
+                </View>
+              </View>
+            ))}
+          </View>
         ) : visibleResultCount === 0 ? (
-          <EmptyState
-            icon="search-outline"
-            title={`No ${selectedTab === 'All' ? 'results' : selectedTab.toLowerCase()} found`}
-            description={unavailableSources.length ? `No results from the sources that loaded. ${unavailableSources.join(', ')} could not be searched. Retry or try another term.` : `Nothing matches "${query}" here. Try another term or select a different category.`}
-          />
+          selectedSourceErrors.length > 0 ? (
+            <View style={styles.searchState}>
+              <Ionicons name="cloud-offline-outline" size={24} color={Colors.textMuted} />
+              <Text style={styles.searchStateTitle}>
+                {selectedTab === 'All' ? 'Some sources could not be searched' : 'Search is temporarily unavailable'}
+              </Text>
+              <Text style={styles.searchStateDescription}>
+                {selectedTab === 'All'
+                  ? `No matches were found in available sources. We could not search ${selectedSourceErrors.join(', ')}.`
+                  : `We could not search ${selectedSourceErrors.join(', ')}. Check your connection and try again.`}
+              </Text>
+              <View style={styles.emptyActions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.retryButton}
+                  onPress={retrySearch}
+                >
+                  <Ionicons name="refresh-outline" size={17} color={Colors.textPrimary} />
+                  <Text style={styles.retryButtonText}>Try again</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.emptyAction}
+                  onPress={() => selectedTab === 'All' ? updateQuery('') : setSelectedTab('All')}
+                >
+                  <Text style={styles.emptyActionText}>
+                    {selectedTab === 'All' ? 'Clear search' : 'Search all categories'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.searchState}>
+              <Ionicons name="search-outline" size={24} color={Colors.textMuted} />
+              <Text style={styles.searchStateTitle}>
+                No {selectedTab === 'All' ? 'results' : selectedTab.toLowerCase()} found
+              </Text>
+              <Text style={styles.searchStateDescription}>
+                Nothing matches &quot;{query}&quot;. Try another term or browse a different category.
+              </Text>
+              <View style={styles.emptyActions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.emptyAction}
+                  onPress={() => updateQuery('')}
+                >
+                  <Text style={styles.emptyActionText}>Clear search</Text>
+                </TouchableOpacity>
+                {selectedTab !== 'All' ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.emptyAction}
+                    onPress={() => setSelectedTab('All')}
+                  >
+                    <Text style={styles.emptyActionText}>Search all categories</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          )
         ) : (
           <View style={styles.resultsContainer}>
-            {/* Students results */}
+            {selectedTab !== 'All' ? (
+              <Text style={styles.resultCount}>
+                {visibleResultCount} {visibleResultCount === 1 ? 'result' : 'results'}
+              </Text>
+            ) : null}
             {(selectedTab === 'All' || selectedTab === 'Students') && matchedStudents.length > 0 ? (
               <View style={styles.resultGroup}>
-                <Text style={styles.groupHeader}>STUDENTS ({matchedStudents.length})</Text>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Students · {matchedStudents.length}</Text> : null}
                 {matchedStudents.map((s) => (
-                  <Card
+                  <SearchResultRow
                     key={s.id}
-                    variant="default"
-                    style={styles.resultCard}
+                    title={`${s.name}${s.isDemo ? ' · Demo profile' : ''}`}
+                    subtitle={[s.college, s.branch || 'Student'].filter(Boolean).join(' · ')}
+                    avatar={{ uri: s.avatar, name: s.name, isVerified: s.isVerified }}
                     onPress={() => router.push(`/student/${s.identity.type}/${s.id}` as any)}
-                  >
-                    <Avatar uri={s.avatar} name={s.name} size={40} isVerified={s.isVerified} />
-                    <View style={styles.resultInfo}>
-                      <Text style={styles.resultName} numberOfLines={1}>{s.name}{s.isDemo ? ' · Demo profile' : ''}</Text>
-                      <Text style={styles.resultSub} numberOfLines={2}>{[s.college, s.branch || 'Student'].filter(Boolean).join(' · ')}</Text>
-                    </View>
-                    <Badge label={s.branch || 'Student'} variant="primary" size="sm" />
-                  </Card>
+                  />
                 ))}
               </View>
             ) : null}
 
             {(selectedTab === 'All' || selectedTab === 'Posts') && matchedPosts.length > 0 ? (
               <View style={styles.resultGroup}>
-                <Text style={styles.groupHeader}>POSTS ({matchedPosts.length})</Text>
-                {matchedPosts.map((post) => <Card key={post.id} variant="default" style={styles.resultCard} onPress={() => router.push(`/post/${post.id}` as never)}><Avatar uri={post.author.avatar} name={post.author.name} size={38} /><View style={styles.resultInfo}><Text style={styles.resultName} numberOfLines={2}>{post.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{post.author.name} · {post.content}</Text></View></Card>)}
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Posts · {matchedPosts.length}</Text> : null}
+                {matchedPosts.map((post) => (
+                  <SearchResultRow
+                    key={post.id}
+                    title={post.title}
+                    subtitle={`${post.author.name} · ${post.content}`}
+                    avatar={{ uri: post.author.avatar, name: post.author.name }}
+                    onPress={() => router.push(`/post/${post.id}` as never)}
+                  />
+                ))}
               </View>
             ) : null}
 
-            {/* Ideas results */}
             {(selectedTab === 'All' || selectedTab === 'Ideas') && matchedIdeas.length > 0 ? (
               <View style={styles.resultGroup}>
-                <Text style={styles.groupHeader}>IDEAS ({matchedIdeas.length})</Text>
-                {matchedIdeas.map((i) => (
-                  <Card
-                    key={i.id}
-                    variant="default"
-                    style={styles.resultCard}
-                    onPress={() => router.push(`/ideahub/${i.id}` as any)}
-                  >
-                    <View style={styles.resultInfo}>
-                      <Text style={styles.resultName} numberOfLines={2}>{i.title}</Text>
-                      <Text style={styles.resultSub} numberOfLines={1}>{i.tagline}</Text>
-                    </View>
-                    <Badge label={i.category} variant="outline" size="sm" />
-                  </Card>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Ideas · {matchedIdeas.length}</Text> : null}
+                {matchedIdeas.map((idea) => (
+                  <SearchResultRow
+                    key={idea.id}
+                    title={idea.title}
+                    subtitle={idea.tagline}
+                    icon="bulb-outline"
+                    metadata={idea.category}
+                    onPress={() => router.push(`/ideahub/${idea.id}` as any)}
+                  />
                 ))}
               </View>
             ) : null}
 
-            {(selectedTab === 'All' || selectedTab === 'Problems') && matchedProblems.length > 0 ? <View style={styles.resultGroup}><Text style={styles.groupHeader}>PROBLEMS ({matchedProblems.length})</Text>{matchedProblems.map((problem) => <Card key={problem.id} variant="default" style={styles.resultCard} onPress={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: problem.id } } as never)}><Avatar uri={problem.author.avatar} name={problem.author.name} size={38}/><View style={styles.resultInfo}><Text style={styles.resultName} numberOfLines={2}>{problem.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{problem.category} · {problem.description}</Text></View></Card>)}</View> : null}
+            {(selectedTab === 'All' || selectedTab === 'Problems') && matchedProblems.length > 0 ? (
+              <View style={styles.resultGroup}>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Problems · {matchedProblems.length}</Text> : null}
+                {matchedProblems.map((problem) => (
+                  <SearchResultRow
+                    key={problem.id}
+                    title={problem.title}
+                    subtitle={`${problem.category} · ${problem.description}`}
+                    avatar={{ uri: problem.author.avatar, name: problem.author.name }}
+                    onPress={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: problem.id } } as never)}
+                  />
+                ))}
+              </View>
+            ) : null}
 
-            {(selectedTab === 'All' || selectedTab === 'Help requests') && matchedHelp.length > 0 ? <View style={styles.resultGroup}><Text style={styles.groupHeader}>HELP REQUESTS ({matchedHelp.length})</Text>{matchedHelp.map((help) => <Card key={help.id} variant="default" style={styles.resultCard} onPress={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'help', id: help.id } } as never)}><Avatar uri={help.author.avatar} name={help.author.name} size={38}/><View style={styles.resultInfo}><Text style={styles.resultName} numberOfLines={2}>{help.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{help.helpType} · {help.skillsNeeded.join(', ')}</Text></View></Card>)}</View> : null}
+            {(selectedTab === 'All' || selectedTab === 'Help requests') && matchedHelp.length > 0 ? (
+              <View style={styles.resultGroup}>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Help requests · {matchedHelp.length}</Text> : null}
+                {matchedHelp.map((help) => (
+                  <SearchResultRow
+                    key={help.id}
+                    title={help.title}
+                    subtitle={`${help.helpType} · ${help.skillsNeeded.join(', ')}`}
+                    avatar={{ uri: help.author.avatar, name: help.author.name }}
+                    onPress={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'help', id: help.id } } as never)}
+                  />
+                ))}
+              </View>
+            ) : null}
 
-            {(selectedTab === 'All' || selectedTab === 'Openings') && matchedOpenings.length > 0 ? <View style={styles.resultGroup}><Text style={styles.groupHeader}>TEAM OPENINGS ({matchedOpenings.length})</Text>{matchedOpenings.map((opening) => <Card key={opening.id} variant="default" style={styles.resultCard} onPress={() => router.push({ pathname: '/(tabs)/swipe', params: { section: 'teammates', search: opening.roleTitle } } as never)}><Avatar uri={opening.author.avatar} name={opening.author.name} size={38}/><View style={styles.resultInfo}><Text style={styles.resultName} numberOfLines={2}>{opening.roleTitle}</Text><Text style={styles.resultSub} numberOfLines={2}>{opening.eventName} · {opening.skillsNeeded.join(', ')}</Text></View></Card>)}</View> : null}
+            {(selectedTab === 'All' || selectedTab === 'Openings') && matchedOpenings.length > 0 ? (
+              <View style={styles.resultGroup}>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Team openings · {matchedOpenings.length}</Text> : null}
+                {matchedOpenings.map((opening) => (
+                  <SearchResultRow
+                    key={opening.id}
+                    title={opening.roleTitle}
+                    subtitle={`${opening.eventName} · ${opening.skillsNeeded.join(', ')}`}
+                    avatar={{ uri: opening.author.avatar, name: opening.author.name }}
+                    onPress={() => router.push({ pathname: '/(tabs)/swipe', params: { section: 'teammates', search: opening.roleTitle } } as never)}
+                  />
+                ))}
+              </View>
+            ) : null}
 
-            {(selectedTab === 'All' || selectedTab === 'Services') && matchedServices.length > 0 ? <View style={styles.resultGroup}><Text style={styles.groupHeader}>STUDENT SERVICES ({matchedServices.length})</Text>{matchedServices.map((service) => <Card key={service.id} variant="default" style={styles.resultCard} onPress={() => router.push({ pathname: '/service/[id]', params: { id: service.id } } as never)}><Avatar uri={service.provider.avatar} name={service.provider.name} size={38}/><View style={styles.resultInfo}><Text style={styles.resultName} numberOfLines={2}>{service.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{service.category} · {service.provider.name}</Text></View>{service.startingPrice != null ? <Badge label={`From ${service.startingPrice}`} variant="outline" size="sm"/> : null}</Card>)}</View> : null}
+            {(selectedTab === 'All' || selectedTab === 'Services') && matchedServices.length > 0 ? (
+              <View style={styles.resultGroup}>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Student services · {matchedServices.length}</Text> : null}
+                {matchedServices.map((service) => (
+                  <SearchResultRow
+                    key={service.id}
+                    title={service.title}
+                    subtitle={[service.category, service.provider.name].filter(Boolean).join(' · ')}
+                    avatar={{ uri: service.provider.avatar, name: service.provider.name }}
+                    metadata={service.startingPrice != null ? `From ${service.startingPrice}` : undefined}
+                    onPress={() => router.push({ pathname: '/service/[id]', params: { id: service.id } } as never)}
+                  />
+                ))}
+              </View>
+            ) : null}
 
-            {(selectedTab === 'All' || selectedTab === 'Study resources') && matchedResources.length > 0 ? <View style={styles.resultGroup}><Text style={styles.groupHeader}>STUDY RESOURCES ({matchedResources.length})</Text>{matchedResources.map((resource) => <Card key={resource.id} variant="default" style={styles.resultCard} onPress={() => router.push(resourceReaderRoute(resource))}><View style={styles.resultInfo}><Text style={styles.resultName} numberOfLines={2}>{resource.title}</Text><Text style={styles.resultSub} numberOfLines={2}>{[resource.subject, resource.studyYear ? `Year ${resource.studyYear}` : null, resource.semester ? `Semester ${resource.semester}` : null].filter(Boolean).join(' · ')}</Text></View><Badge label="PDF" variant="outline" size="sm"/></Card>)}</View> : null}
+            {(selectedTab === 'All' || selectedTab === 'Study resources') && matchedResources.length > 0 ? (
+              <View style={styles.resultGroup}>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Study resources · {matchedResources.length}</Text> : null}
+                {matchedResources.map((resource) => (
+                  <SearchResultRow
+                    key={resource.id}
+                    title={resource.title}
+                    subtitle={[resource.subject, resource.studyYear ? `Year ${resource.studyYear}` : null, resource.semester ? `Semester ${resource.semester}` : null].filter(Boolean).join(' · ')}
+                    icon="document-text-outline"
+                    metadata={resource.type}
+                    onPress={() => router.push(resourceReaderRoute(resource))}
+                  />
+                ))}
+              </View>
+            ) : null}
 
-            {/* Teams results */}
             {(selectedTab === 'All' || selectedTab === 'Teams') && matchedTeams.length > 0 ? (
               <View style={styles.resultGroup}>
-                <Text style={styles.groupHeader}>TEAMS ({matchedTeams.length})</Text>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Teams · {matchedTeams.length}</Text> : null}
                 {matchedTeams.map((t) => (
-                  <Card
+                  <SearchResultRow
                     key={t.id}
-                    variant="default"
-                    style={styles.resultCard}
+                    title={t.name}
+                    subtitle={t.tagline}
+                    icon="people-outline"
+                    metadata={t.stage}
                     onPress={() => router.push(`/teams/${t.id}` as any)}
-                  >
-                    <View style={styles.resultInfo}>
-                      <Text style={styles.resultName} numberOfLines={2}>{t.name}</Text>
-                      <Text style={styles.resultSub} numberOfLines={1}>{t.tagline}</Text>
-                    </View>
-                    <Badge label={t.stage} variant="purple" size="sm" />
-                  </Card>
+                  />
                 ))}
               </View>
             ) : null}
 
-            {/* Opportunities results */}
             {(selectedTab === 'All' || selectedTab === 'Opportunities') && matchedOpps.length > 0 ? (
               <View style={styles.resultGroup}>
-                <Text style={styles.groupHeader}>OPPORTUNITIES ({matchedOpps.length})</Text>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Opportunities · {matchedOpps.length}</Text> : null}
                 {matchedOpps.map((o) => (
-                  <Card
+                  <SearchResultRow
                     key={o.id}
-                    variant="default"
-                    style={styles.resultCard}
+                    title={o.title}
+                    subtitle={`${o.organizer} · ${o.deadline}`}
+                    icon="calendar-outline"
+                    metadata={o.type}
                     onPress={() => router.push(`/opportunities/${o.id}` as any)}
-                  >
-                    <View style={styles.resultInfo}>
-                      <Text style={styles.resultName} numberOfLines={2}>{o.title}</Text>
-                      <Text style={styles.resultSub} numberOfLines={2}>{o.organizer} · {o.deadline}</Text>
-                    </View>
-                    <Badge label={o.type} variant="green" size="sm" />
-                  </Card>
+                  />
                 ))}
               </View>
             ) : null}
 
-            {/* Chat Rooms */}
             {(selectedTab === 'All' || selectedTab === 'Rooms') && matchedRooms.length > 0 ? (
               <View style={styles.resultGroup}>
-                <Text style={styles.groupHeader}>CHAT ROOMS ({matchedRooms.length})</Text>
+                {selectedTab === 'All' ? <Text style={styles.groupHeader}>Chat rooms · {matchedRooms.length}</Text> : null}
                 {matchedRooms.map((r) => (
-                  <Card
+                  <SearchResultRow
                     key={r.id}
-                    variant="default"
-                    style={styles.resultCard}
+                    title={r.title}
+                    subtitle={r.topic}
+                    icon="chatbubbles-outline"
+                    metadata={r.membersCount !== undefined ? `${r.membersCount} students` : undefined}
                     onPress={() => router.push('/chat-rooms' as any)}
-                  >
-                    <View style={styles.resultInfo}>
-                      <Text style={styles.resultName}>{r.title}</Text>
-                      <Text style={styles.resultSub} numberOfLines={1}>{r.topic}</Text>
-                    </View>
-                    {r.membersCount !== undefined ? <Badge label={`${r.membersCount} students`} variant="cyan" size="sm" /> : null}
-                  </Card>
+                  />
                 ))}
               </View>
             ) : null}
@@ -360,9 +598,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   searchBarRow: {
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
     paddingTop: 6,
     paddingBottom: 8,
   },
@@ -381,40 +622,100 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   tabsRow: {
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
     marginBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
   },
   tabsScroll: {
     paddingHorizontal: 16,
-    paddingBottom: 4,
+    gap: 22,
   },
-  segmented: { flexDirection: 'row', padding: 4, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, gap: 2 },
-  segment: { minWidth: 70, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: BorderRadius.sm },
-  segmentActive: { backgroundColor: Colors.surfaceHighlight },
-  segmentText: { color: Colors.textMuted, fontSize: Typography.caption, fontWeight: Typography.medium },
-  segmentTextActive: { color: Colors.textPrimary, fontWeight: Typography.semiBold },
+  segment: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  segmentActive: {
+    borderBottomColor: Colors.primary,
+  },
+  segmentText: {
+    color: Colors.textMuted,
+    fontSize: Typography.caption,
+    fontWeight: Typography.medium,
+  },
+  segmentTextActive: {
+    color: Colors.textPrimary,
+    fontWeight: Typography.semiBold,
+  },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 48,
     width: '100%',
-    maxWidth: 900,
+    maxWidth: 960,
     alignSelf: 'center',
   },
-  loadError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, marginBottom: 12, borderRadius: BorderRadius.md, backgroundColor: Colors.errorSubtle },
-  loadErrorText: { flex: 1, color: Colors.error, fontSize: Typography.caption, lineHeight: 17 },
-  loadErrorAction: { color: Colors.error, fontSize: Typography.caption, fontWeight: Typography.bold, padding: 8 },
-  partialNotice: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 9, marginBottom: 12, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceElevated },
-  partialText: { flex: 1, color: Colors.textMuted, fontSize: 11, lineHeight: 16 },
-  searching: { alignItems: 'center', padding: 26 },
-  searchingText: { color: Colors.textMuted, fontSize: Typography.footnote },
+  partialNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 16,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  partialText: {
+    flex: 1,
+    minWidth: 0,
+    color: Colors.textSecondary,
+    fontSize: Typography.footnote,
+    lineHeight: 18,
+  },
+  retryAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  loadErrorAction: {
+    color: Colors.primary,
+    fontSize: Typography.caption,
+    fontWeight: Typography.semiBold,
+  },
   emptyStateContainer: {
     flex: 1,
-    gap: 24,
-    paddingTop: 16,
+    gap: 28,
+    paddingTop: 12,
   },
-  searchHint: { alignItems: 'center', paddingHorizontal: 24, paddingVertical: 36, borderRadius: 18, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
-  searchHintIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: Colors.primarySubtle, marginBottom: 14 },
-  searchHintTitle: { color: Colors.textPrimary, fontSize: Typography.headline, fontWeight: Typography.bold },
-  searchHintText: { maxWidth: 260, color: Colors.textMuted, fontSize: Typography.footnote, lineHeight: 20, textAlign: 'center', marginTop: 6 },
+  searchHint: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: 4,
+    marginTop: 8,
+  },
+  searchHintCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  searchHintTitle: {
+    color: Colors.textPrimary,
+    fontSize: Typography.headline,
+    fontWeight: Typography.semiBold,
+  },
+  searchHintText: {
+    color: Colors.textSecondary,
+    fontSize: Typography.footnote,
+    lineHeight: 20,
+    marginTop: 4,
+  },
   sectionBlock: {
     marginBottom: 10,
   },
@@ -424,11 +725,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
+  clearRecentButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
   sectionHeaderTitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textMuted,
-    letterSpacing: 0.8,
+    fontSize: Typography.body,
+    fontWeight: Typography.semiBold,
+    color: Colors.textPrimary,
   },
   clearBtnText: {
     fontSize: Typography.caption,
@@ -442,54 +747,157 @@ const styles = StyleSheet.create({
   recentItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceElevated,
     minHeight: 44,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: BorderRadius.full,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: Colors.border,
-    gap: 6,
+    gap: 8,
   },
   recentItemText: {
     fontSize: Typography.footnote,
     color: Colors.textSecondary,
   },
   resultsContainer: {
-    gap: 20,
+    gap: 24,
+  },
+  resultCount: {
+    color: Colors.textMuted,
+    fontSize: Typography.footnote,
+    marginBottom: -12,
   },
   resultGroup: {
-    gap: 8,
+    gap: 0,
   },
   groupHeader: {
-    fontSize: 10,
-    fontWeight: '800',
+    fontSize: Typography.caption,
+    fontWeight: Typography.semiBold,
     color: Colors.textMuted,
-    letterSpacing: 0.8,
-    marginBottom: 4,
+    marginBottom: 2,
   },
-  resultCard: {
+  resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
     minHeight: 72,
-    gap: 8,
+    paddingVertical: 12,
+    gap: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  resultIcon: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   resultInfo: {
     flex: 1,
     minWidth: 0,
-    marginHorizontal: 6,
   },
   resultName: {
     fontSize: Typography.body,
-    fontWeight: Typography.bold,
+    fontWeight: Typography.semiBold,
     color: Colors.textPrimary,
     lineHeight: 20,
   },
   resultSub: {
     fontSize: Typography.footnote,
+    color: Colors.textSecondary,
+    marginTop: 3,
+    lineHeight: 18,
+  },
+  resultMeta: {
+    maxWidth: 88,
+    flexShrink: 1,
     color: Colors.textMuted,
-    marginTop: 2,
-    lineHeight: 17,
+    fontSize: Typography.caption,
+    textAlign: 'right',
+  },
+  skeletonGroup: {
+    width: '100%',
+  },
+  skeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 72,
+    paddingVertical: 14,
+    gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  skeletonAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.surfaceElevated,
+  },
+  skeletonCopy: {
+    flex: 1,
+    gap: 8,
+  },
+  skeletonTitle: {
+    width: '55%',
+    height: 13,
+    borderRadius: 4,
+    backgroundColor: Colors.surfaceElevated,
+  },
+  skeletonSubtitle: {
+    width: '76%',
+    height: 10,
+    borderRadius: 4,
+    backgroundColor: Colors.surfaceElevated,
+  },
+  searchState: {
+    alignItems: 'flex-start',
+    gap: 10,
+    maxWidth: 520,
+    paddingTop: 28,
+  },
+  searchStateTitle: {
+    color: Colors.textPrimary,
+    fontSize: Typography.headline,
+    fontWeight: Typography.semiBold,
+  },
+  searchStateDescription: {
+    color: Colors.textSecondary,
+    fontSize: Typography.footnote,
+    lineHeight: 20,
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    marginTop: 4,
+  },
+  retryButtonText: {
+    color: Colors.textPrimary,
+    fontSize: Typography.footnote,
+    fontWeight: Typography.semiBold,
+  },
+  emptyActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  emptyAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  emptyActionText: {
+    color: Colors.primary,
+    fontSize: Typography.footnote,
+    fontWeight: Typography.semiBold,
   },
 });

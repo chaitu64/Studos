@@ -370,6 +370,7 @@ export default function HomeScreen() {
     entry={item}
     busyAction={busyAction}
     onOpen={() => openEntry(item)}
+    onCardPress={() => openEntry(item)}
     onAuthor={() => openAuthor(item)}
     onSpark={item.kind === 'idea' ? () => void onIdeaAction(item.data, 'spark') : undefined}
     onSaveIdea={item.kind === 'idea' ? () => void onIdeaAction(item.data, 'save') : undefined}

@@ -12,9 +12,11 @@ test('feed labels use concise categories and display only persisted community re
   assert.doesNotMatch(feed, /const sample|styles\.sampleLabel|DEMO/);
 });
 
-test('feed previews keep tags compact and descriptions bounded while preserving detail actions', () => {
+test('feed previews keep tags compact and descriptions bounded while opening full details', () => {
   assert.match(feed, /tags\.slice\(0, 3\)/);
-  assert.match(feed, /numberOfLines=\{expanded \? undefined : 4\}/);
+  assert.match(feed, /<Text style=\{styles\.description\} numberOfLines=\{4\}>/);
+  assert.match(feed, /longText \? <Text accessibilityRole="link" onPress=\{\(event\) => \{ stop\(event\); onOpen\(\); \}\}/);
+  assert.doesNotMatch(feed, /const \[expanded, setExpanded\]/);
   assert.match(feed, /onSpark/);
   assert.match(feed, /onCollaborate/);
   assert.match(feed, /onAuthor/);

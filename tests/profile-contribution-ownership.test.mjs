@@ -52,7 +52,22 @@ test('problem interaction cards call persisted actions and migration policies sc
 });
 
 test('service detail route has a user-facing title and owner-only management actions', () => {
-  assert.match(detail, /<Stack\.Screen options=\{\{ title: 'Service details' \}\}/);
-  assert.match(detail, /disabled=\{!owner\}/);
-  assert.match(detail, /owner \? <Pressable[\s\S]*?Edit Service/);
+  assert.match(detail, /<Stack\.Screen options=\{\{ headerShown: false, title: 'Service Details' \}\}/);
+  assert.match(detail, /const primaryButton = item \? \(\s*owner \? \(/);
+  assert.match(detail, /accessibilityLabel="Manage service"/);
+  assert.match(detail, /accessibilityLabel="Edit service"/);
+  assert.match(detail, /studentServicesService\.remove\(String\(id\)\)/);
+});
+
+test('service detail uses an open content layout and a responsive academic facts grid', () => {
+  assert.match(detail, /<View style=\{styles\.serviceOverview\}>/);
+  assert.match(detail, /<Text style=\{styles\.categoryText\}>\{item\.category\}<\/Text>/);
+  assert.match(detail, /<View style=\{styles\.priceRow\}>[\s\S]*?\{price\}[\s\S]*?Starting price/);
+  assert.match(detail, /<View style=\{styles\.providerSection\}>/);
+  assert.match(detail, /providerFacts: \{ flexDirection: 'row', flexWrap: 'wrap'/);
+  assert.match(detail, /providerFactsNarrow: \{ flexDirection: 'column' \}/);
+  assert.match(detail, /serviceTitle: \{[^}]*fontSize: 28/);
+  assert.match(detail, /serviceTitleWide: \{ fontSize: 32/);
+  assert.match(detail, /maxWidth: 850/);
+  assert.doesNotMatch(detail, /offerPanel|purchasePanel|providerPanel|categoryBadge|sidebar/);
 });

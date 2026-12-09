@@ -7,6 +7,7 @@ const tabs = read('../src/app/(tabs)/_layout.tsx');
 const header = read('../src/components/navigation/Header.tsx');
 const home = read('../src/app/(tabs)/index.tsx');
 const feed = read('../src/components/home/HomeFeedItem.tsx');
+const poll = read('../src/components/home/CommunityPollCard.tsx');
 const explore = read('../src/app/(tabs)/explore.tsx');
 const connect = read('../src/components/connect/ConnectExperience.tsx');
 const card = read('../src/components/cards/DiscoverySwipeCard.tsx');
@@ -21,13 +22,15 @@ test('global navigation keeps five tabs and shows the current profile avatar onl
 });
 
 test('Home surface opens its type-specific detail route while nested controls stop propagation', () => {
-  // The card container must remain a View: nesting Pressable controls inside an
-  // outer button produces invalid nested buttons on React Native Web.
-  assert.match(feed, /return <View style=\{styles\.row\}>/);
-  assert.match(feed, /<Pressable accessibilityRole="button" accessibilityLabel=\{`Open \$\{title\}`} onPress=\{onOpen\}>/);
+  assert.match(feed, /if \(onCardPress\) return <Pressable accessible=\{false\} tabIndex=\{-1\} onPress=\{onCardPress\} style=\{styles\.row\}>/);
+  assert.match(feed, /return <View style=\{styles\.row\}>\{cardContent\}<\/View>/);
+  assert.match(feed, /<Pressable accessibilityRole="button" accessibilityLabel=\{`Open \$\{title\}`} onPress=\{\(event\) => \{ stop\(event\); onOpen\(\); \}\}>/);
   assert.match(feed, /event\.stopPropagation\(\)/);
   assert.match(feed, /onInteraction=\{stop\}/);
+  assert.match(poll, /onPress=\{\(event\) => \{ onInteraction\?\.\(event\); setError\(''\);/);
+  assert.match(home, /onCardPress=\{\(\) => openEntry\(item\)\}/);
   assert.match(home, /entry\.kind === 'idea'[\s\S]*?\/ideahub\/\[id\]/);
+  assert.match(home, /else if \(entry\.kind === 'service'\) router\.push\(\{ pathname: '\/service\/\[id\]'/);
   assert.match(home, /else router\.push\(\{ pathname: '\/community\/\[kind\]\/\[id\]'/);
   assert.match(home, /type === 'study_material' && entry\.data\.document\?\.id[\s\S]*?resourceReaderRoute\(entry\.data\.document\)/);
   assert.match(home, /pathname: '\/post\/\[id\]'/);

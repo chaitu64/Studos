@@ -22,6 +22,7 @@ type Props = {
   entry: HomeFeedEntry;
   busyAction?: string | null;
   onOpen: () => void;
+  onCardPress?: () => void;
   onAuthor: () => void;
   onSpark?: () => void;
   onSaveIdea?: () => void;
@@ -82,9 +83,8 @@ function categoryIcon(entry: HomeFeedEntry): React.ComponentProps<typeof Ionicon
   return 'document-text-outline';
 }
 
-export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction, onOpen, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
+export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
   const { width } = useWindowDimensions();
-  const [expanded, setExpanded] = useState(false);
   const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
   const idea = entry.kind === 'idea' ? entry.data : null;
   const post = entry.kind === 'post' ? entry.data : null;
@@ -109,12 +109,9 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
   const tone = categoryTone(entry);
   const isPrivate = idea?.visibility === 'private' || post?.visibility === 'private' || service?.visibility === 'private' || communityRecord?.visibility === 'private';
   const isSaved = savedOverride ?? (idea ? idea.isSavedByViewer : post ? Boolean(post.isSaved) : service ? Boolean(service.isSavedByViewer) : entry.kind === 'problem' ? Boolean(entry.data.engagement?.isSaved) : entry.kind === 'help' ? Boolean(entry.data.isSavedByViewer) : false);
-  const openInline = () => setExpanded((value) => !value);
 
   const stop = (event: GestureResponderEvent) => event.stopPropagation();
-  // The card contains its own buttons and links. Keep the container non-interactive
-  // so React Native Web does not render invalid nested <button> elements.
-  return <View style={styles.row}>
+  const cardContent = <>
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${author.name}'s profile`} onPress={(event) => { stop(event); onAuthor(); }} style={styles.authorButton}>
         <Avatar uri={author.avatar} name={author.name} size={36}/>
@@ -127,11 +124,10 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
     </View>
 
     <View style={styles.content}>
-      {title ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={onOpen}><Text style={styles.title} numberOfLines={2}>{title}</Text></Pressable> : null}
+      {title ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); onOpen(); }}><Text style={styles.title} numberOfLines={2}>{title}</Text></Pressable> : null}
     </View>
-    {description ? <Text accessibilityRole={longText ? 'button' : undefined} accessibilityLabel={longText ? `${expanded ? 'Collapse' : 'Read more'}: ${title}` : undefined} onPress={longText ? (event) => { stop(event); openInline(); } : undefined} style={styles.description} numberOfLines={expanded ? undefined : 4}>
-      {description}{longText && !expanded ? <Text accessibilityRole="link" onPress={(event) => { stop(event); openInline(); }} style={styles.readMore}>  Read more</Text> : null}
-      {longText && expanded ? <Text accessibilityRole="link" onPress={(event) => { stop(event); onOpen(); }} style={styles.readMore}>  Open details</Text> : null}
+    {description ? <Text style={styles.description} numberOfLines={4}>
+      {description}{longText ? <Text accessibilityRole="link" onPress={(event) => { stop(event); onOpen(); }} style={styles.readMore}>  Read more</Text> : null}
     </Text> : null}
     {service?.startingPrice != null ? <Text style={styles.attachmentMeta}>Starting at ₹{service.startingPrice.toLocaleString('en-IN')}</Text> : null}
 
@@ -205,7 +201,9 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
       </>}
       right={onOfferHelp ? <Action label="Offer Help" icon="hand-right-outline" primary showLabel busy={busyAction === `offer:${entry.id}`} onPress={onOfferHelp}/> : null}
     /> : null}
-  </View>;
+  </>;
+  if (onCardPress) return <Pressable accessible={false} tabIndex={-1} onPress={onCardPress} style={styles.row}>{cardContent}</Pressable>;
+  return <View style={styles.row}>{cardContent}</View>;
 });
 
 function FeedActionRow({ children, layout = 'distributed', left, right }: { children?: React.ReactNode; layout?: 'distributed' | 'split'; left?: React.ReactNode; right?: React.ReactNode }) {
