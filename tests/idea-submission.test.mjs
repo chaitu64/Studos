@@ -26,13 +26,18 @@ test('team-size stepper respects the existing two-to-six bounds', () => {
   assert.equal(adjustTeamSize(3, 1), 4);
 });
 
-test('new idea metadata is carried through the existing payload and UI submission path', () => {
+test('idea queries use supported direct columns and retain matching inputs', () => {
   const ideaService = read('../src/services/ideasService.ts');
-  const appContext = read('../src/context/AppContext.tsx');
-  const screen = read('../src/app/ideahub/submit.tsx');
+  assert.match(ideaService, /const IDEA_FIELDS = 'id,author_id,title,description,problem_statement,proposed_solution,target_audience,roles_needed,links,category,idea_type,stage,tags,skills_needed,collaboration_open,visibility,created_at,github_url,youtube_url'/);
+  assert.match(ideaService, /skillsNeeded: normalizeStrings\(row\.skills_needed\)/);
+  assert.match(ideaService, /rolesNeeded: normalizeStrings\(row\.roles_needed\)/);
+  assert.doesNotMatch(ideaService, /payload/);
+});
 
-  assert.match(ideaService, /payload:\s*\{[\s\S]*tagline:\s*input\.tagline[\s\S]*teamSizeNeeded:\s*input\.teamSizeNeeded/);
-  assert.match(ideaService, /teamSizeNeeded:\s*idea\.teamSizeNeeded\s*\?\?/);
-  assert.match(appContext, /tagline:\s*newIdea\.tagline,\s*teamSizeNeeded:\s*newIdea\.teamSizeNeeded/);
-  assert.match(screen, /teamSizeNeeded,\s*currentTeamSize:\s*1/);
+test('domain and stage options render in an overlay instead of expanding the form', () => {
+  const screen = read('../src/app/ideahub/submit.tsx');
+  const layout = read('../src/app/_layout.tsx');
+  assert.match(screen, /<Modal[\s\S]*visible=\{openDropdown !== null\}[\s\S]*dropdownModalList/);
+  assert.doesNotMatch(screen, /\{openDropdown === name \? \(/);
+  assert.match(layout, /name="ideahub\/submit"[\s\S]*headerShown:\s*false/);
 });

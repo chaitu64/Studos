@@ -40,7 +40,7 @@ export default function RootLayout() {
           <Stack.Screen name="ideahub/[id]" options={{ headerShown: false }} />
           <Stack.Screen
             name="ideahub/submit"
-            options={{ title: 'Submit an Idea', presentation: 'modal' }}
+            options={{ headerShown: false, presentation: 'modal' }}
           />
           <Stack.Screen name="teams/index" options={{ title: 'Team Finder' }} />
           <Stack.Screen name="teams/[id]" options={{ title: 'Team Details' }} />

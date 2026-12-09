@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -181,13 +182,23 @@ export default function SubmitIdeaScreen() {
     else router.replace('/ideahub' as never);
   };
 
+  const dropdownOptions: readonly string[] = openDropdown === 'category' ? CATEGORIES : STAGES;
+  const selectDropdownOption = (option: string) => {
+    if (openDropdown === 'category') {
+      setCategory(option as IdeaCategory);
+      setErrors((current) => ({ ...current, category: '' }));
+    } else if (openDropdown === 'stage') {
+      setStage(option as ProjectStage);
+      setErrors((current) => ({ ...current, stage: '' }));
+    }
+    setOpenDropdown(null);
+  };
+
   const renderDropdown = (
     name: Exclude<DropdownName, null>,
     label: string,
     value: string,
     placeholder: string,
-    options: readonly string[],
-    onSelect: (option: string) => void,
   ) => (
     <View style={[styles.dropdownField, isWide && styles.dropdownFieldWide]}>
       <Text style={styles.fieldLabel}>{label} <Text style={styles.required}>*</Text></Text>
@@ -195,32 +206,12 @@ export default function SubmitIdeaScreen() {
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded: openDropdown === name }}
-        onPress={() => setOpenDropdown((current) => current === name ? null : name)}
+        onPress={() => setOpenDropdown(name)}
         style={[styles.dropdownButton, errors[name] ? styles.inputError : null]}
       >
         <Text style={[styles.dropdownValue, !value && styles.placeholder]}>{value || placeholder}</Text>
-        <Ionicons name={openDropdown === name ? 'chevron-up' : 'chevron-down'} size={17} color={Colors.textMuted} />
+        <Ionicons name="chevron-down" size={17} color={Colors.textMuted} />
       </Pressable>
-      {openDropdown === name ? (
-        <View style={styles.dropdownOptions}>
-          {options.map((option) => (
-            <Pressable
-              key={option}
-              accessibilityRole="button"
-              accessibilityState={{ selected: option === value }}
-              onPress={() => {
-                onSelect(option);
-                setOpenDropdown(null);
-                setErrors((current) => ({ ...current, [name]: '' }));
-              }}
-              style={[styles.dropdownOption, option === value && styles.dropdownOptionSelected]}
-            >
-              <Text style={[styles.dropdownOptionText, option === value && styles.dropdownOptionSelectedText]}>{option}</Text>
-              {option === value ? <Ionicons name="checkmark" size={17} color={Colors.primary} /> : null}
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
       {errors[name] ? <Text accessibilityRole="alert" style={styles.errorText}>{errors[name]}</Text> : null}
     </View>
   );
@@ -295,8 +286,8 @@ export default function SubmitIdeaScreen() {
                   />
 
                   <View style={[styles.dropdownRow, isWide && styles.dropdownRowWide]}>
-                    {renderDropdown('category', 'Domain', category, 'Choose domain', CATEGORIES, (option) => setCategory(option as IdeaCategory))}
-                    {renderDropdown('stage', 'Stage', stage, 'Select stage', STAGES, (option) => setStage(option as ProjectStage))}
+                    {renderDropdown('category', 'Domain', category, 'Choose domain')}
+                    {renderDropdown('stage', 'Stage', stage, 'Select stage')}
                   </View>
 
                   <Input
@@ -485,6 +476,58 @@ export default function SubmitIdeaScreen() {
               style={styles.submitButton}
             />
           </View>
+
+          <Modal
+            visible={openDropdown !== null}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setOpenDropdown(null)}
+            statusBarTranslucent
+          >
+            <View style={styles.dropdownOverlay} accessibilityViewIsModal>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close options"
+                onPress={() => setOpenDropdown(null)}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.dropdownPanel}>
+                <View style={styles.dropdownModalHeader}>
+                  <View style={styles.dropdownModalTitleGroup}>
+                    <Text style={styles.dropdownModalTitle}>
+                      {openDropdown === 'category' ? 'Choose a domain' : 'Choose a stage'}
+                    </Text>
+                    <Text style={styles.dropdownModalSubtitle}>Select one option</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close options"
+                    onPress={() => setOpenDropdown(null)}
+                    style={styles.headerAction}
+                  >
+                    <Ionicons name="close" size={21} color={Colors.textSecondary} />
+                  </Pressable>
+                </View>
+                <ScrollView style={styles.dropdownModalList} keyboardShouldPersistTaps="handled">
+                  {dropdownOptions.map((option) => {
+                    const selected = openDropdown === 'category' ? category === option : stage === option;
+                    return (
+                      <Pressable
+                        key={option}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => selectDropdownOption(option)}
+                        style={[styles.dropdownOption, selected && styles.dropdownOptionSelected]}
+                      >
+                        <Text style={[styles.dropdownOptionText, selected && styles.dropdownOptionSelectedText]}>{option}</Text>
+                        {selected ? <Ionicons name="checkmark" size={18} color={Colors.primary} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </View>
+          </Modal>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -613,13 +656,47 @@ const styles = StyleSheet.create({
   placeholder: {
     color: Colors.textSubtle,
   },
-  dropdownOptions: {
-    marginTop: Spacing.xs,
-    borderRadius: BorderRadius.md,
+  dropdownOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    backgroundColor: Colors.overlay,
+  },
+  dropdownPanel: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '75%',
+    borderRadius: BorderRadius.lg,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
     overflow: 'hidden',
+  },
+  dropdownModalHeader: {
+    minHeight: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: Spacing.lg,
+    paddingRight: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  dropdownModalTitleGroup: {
+    flex: 1,
+  },
+  dropdownModalTitle: {
+    color: Colors.textPrimary,
+    fontSize: Typography.headline,
+    fontWeight: Typography.semiBold,
+  },
+  dropdownModalSubtitle: {
+    marginTop: 2,
+    color: Colors.textMuted,
+    fontSize: Typography.caption,
+  },
+  dropdownModalList: {
+    flexShrink: 1,
   },
   dropdownOption: {
     minHeight: 44,

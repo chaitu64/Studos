@@ -322,7 +322,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!session || !supabaseConfigured) throw new Error('Sign in to submit an idea.');
     const created = await createStudentIdea({
       title: newIdea.title, description: newIdea.problemStatement || newIdea.tagline,
-      tagline: newIdea.tagline, teamSizeNeeded: newIdea.teamSizeNeeded,
       category: newIdea.category, ideaType: newIdea.ideaType, stage: newIdea.stage,
       tags: newIdea.tags, skillsNeeded: newIdea.requiredSkills, collaborationOpen: newIdea.collaborationOpen,
       problemStatement: newIdea.problemStatement, proposedSolution: newIdea.proposedSolution,
