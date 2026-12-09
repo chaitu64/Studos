@@ -539,7 +539,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
               ) : null}
             </View>
 
-            <VisibilitySelector compact value={visibility} onChange={setVisibility} style={styles.visibilityRow} />
+            <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} style={styles.visibilityRow} />
 
             <TouchableOpacity
               accessibilityRole="button"

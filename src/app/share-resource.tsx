@@ -229,7 +229,7 @@ export default function ShareResourceScreen() {
         {profileError ? <Text accessibilityRole="alert" style={styles.error}>{profileError}</Text> : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <Text style={styles.rightsNotice}>By sharing, you confirm you have permission to distribute this material.</Text>
-        <VisibilitySelector value={visibility} onChange={setVisibility} />
+        <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} />
         <Pressable accessibilityRole="button" disabled={busy || duplicateState === 'duplicate'} onPress={() => void submit()} style={[styles.submit, (busy || duplicateState === 'duplicate') && styles.disabled]}>{busy ? <ActivityIndicator color={COLORS.white}/> : <Text style={styles.submitText}>{id ? 'Save PDF' : 'Share PDF'}</Text>}</Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

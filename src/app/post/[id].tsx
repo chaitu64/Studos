@@ -283,7 +283,7 @@ export default function PostDetailScreen() {
           </> : null}
           <TextInput accessibilityLabel="Tags" value={editTags} onChangeText={setEditTags} placeholder="Tags, separated by commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
           <TextInput accessibilityLabel="Links" value={editLinks} onChangeText={setEditLinks} placeholder="Links, separated by commas" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
-          <VisibilitySelector value={editVisibility} onChange={setEditVisibility} />
+          <VisibilitySelector compactSegmented value={editVisibility} onChange={setEditVisibility} />
           <Button title="Save changes" onPress={() => void saveEdit()} disabled={busy || !title.trim() || !body.trim()} loading={busy} />
           <Button title="Cancel" variant="ghost" onPress={() => setEditing(false)} disabled={busy} />
         </ScrollView>

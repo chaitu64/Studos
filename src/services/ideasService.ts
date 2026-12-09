@@ -19,6 +19,8 @@ export type StudentIdea = {
   visibility: 'public' | 'private';
   author: IdeaAuthor;
   title: string;
+  tagline?: string;
+  teamSizeNeeded?: number;
   description: string;
   problemStatement: string;
   proposedSolution: string;
@@ -82,7 +84,7 @@ export type IdeaPaginationOptions = {
 };
 
 export type NewStudentIdea = {
-  title: string; description: string; category?: string; ideaType?: string; stage?: string;
+  title: string; description: string; tagline?: string; teamSizeNeeded?: number; category?: string; ideaType?: string; stage?: string;
   tags?: string[]; skillsNeeded?: string[]; collaborationOpen?: boolean; githubUrl?: string;
   youtubeUrl?: string; problemStatement?: string; proposedSolution?: string;
   targetAudience?: string; rolesNeeded?: string[]; links?: string[]; visibility?: 'public' | 'private';
@@ -91,7 +93,7 @@ export type NewStudentIdea = {
 export const toAppIdea = (idea: StudentIdea): Idea => ({
   id: idea.id,
   title: idea.title,
-  tagline: idea.ideaType ? `${idea.ideaType} · ${idea.category || 'Idea'}` : idea.category || '',
+  tagline: idea.tagline?.trim() || (idea.ideaType ? `${idea.ideaType} · ${idea.category || 'Idea'}` : idea.category || ''),
   problemStatement: idea.problemStatement || idea.description,
   proposedSolution: idea.proposedSolution,
   targetAudience: idea.targetAudience,
@@ -102,7 +104,7 @@ export const toAppIdea = (idea: StudentIdea): Idea => ({
   requiredSkills: idea.skillsNeeded,
   rolesNeeded: idea.rolesNeeded as Idea['rolesNeeded'],
   roadmap: [],
-  teamSizeNeeded: Math.max(1, idea.collaboratorCount || 1),
+  teamSizeNeeded: idea.teamSizeNeeded ?? Math.max(1, idea.collaboratorCount || 1),
   currentTeamSize: Math.max(1, idea.collaboratorCount || 1),
   tags: idea.tags,
   upvotes: idea.sparkCount || 0,
@@ -135,7 +137,7 @@ function validWebUrl(value: string | null): boolean {
 }
 
 // The direct table query keeps the author UUID in the Auth ID namespace.
-const IDEA_FIELDS = 'id,author_id,title,description,problem_statement,proposed_solution,target_audience,roles_needed,links,category,idea_type,stage,tags,skills_needed,collaboration_open,visibility,created_at,github_url,youtube_url';
+const IDEA_FIELDS = 'id,author_id,title,description,problem_statement,proposed_solution,target_audience,roles_needed,links,category,idea_type,stage,tags,skills_needed,collaboration_open,visibility,created_at,github_url,youtube_url,payload';
 const BASE_FIELDS = IDEA_FIELDS;
 const authorIdOf = (row: any): string => typeof row?.author_id === 'string' ? row.author_id : '';
 
@@ -256,6 +258,8 @@ async function loadInteractionMaps(ideaIds: string[], userId: string | null) {
 
 function makeIdea(row: any, authors: Map<string, any>, stats: Awaited<ReturnType<typeof loadInteractionMaps>>): StudentIdea {
   const authorId = authorIdOf(row);
+  const payload = row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload) ? row.payload : {};
+  const storedTeamSize = Number(payload.teamSizeNeeded);
   const countFor = (viewVal: unknown, liveCount: number | null) => {
     const viewCount = viewVal != null && Number.isFinite(Number(viewVal)) ? Number(viewVal) : null;
     if (viewCount !== null) return viewCount;
@@ -267,6 +271,8 @@ function makeIdea(row: any, authors: Map<string, any>, stats: Awaited<ReturnType
     visibility: row.visibility === 'private' ? 'private' : 'public',
     author: mapAuthor(authorId, authors.get(authorId)),
     title: String(row.title || ''),
+    tagline: typeof payload.tagline === 'string' ? payload.tagline : undefined,
+    teamSizeNeeded: Number.isInteger(storedTeamSize) && storedTeamSize >= 2 && storedTeamSize <= 6 ? storedTeamSize : undefined,
     description: String(row.description || ''),
     problemStatement: String(row.problem_statement || ''),
     proposedSolution: String(row.proposed_solution || ''),
@@ -349,6 +355,9 @@ export async function createStudentIdea(input: NewStudentIdea): Promise<StudentI
   const title = input.title.trim(); const description = input.description.trim();
   if (title.length < 5 || title.length > 180) throw new Error('Idea titles must be 5 to 180 characters.');
   if (description.length < 20 || description.length > 6000) throw new Error('Add an idea description of at least 20 characters.');
+  if (input.teamSizeNeeded !== undefined && (!Number.isInteger(input.teamSizeNeeded) || input.teamSizeNeeded < 2 || input.teamSizeNeeded > 6)) {
+    throw new Error('Team size must be between 2 and 6.');
+  }
   const links = (input.links || []).map((value) => value.trim()).filter(Boolean);
   for (const value of links) { try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) throw new Error(); } catch { throw new Error('Idea links must be valid HTTP or HTTPS URLs.'); } }
   const { data, error } = await db.from('ideas').insert({
@@ -359,6 +368,10 @@ export async function createStudentIdea(input: NewStudentIdea): Promise<StudentI
     tags: input.tags || [], skills_needed: input.skillsNeeded || [], roles_needed: input.rolesNeeded || [],
     collaboration_open: input.collaborationOpen ?? true, github_url: input.githubUrl || null,
     youtube_url: input.youtubeUrl || null, links, visibility: input.visibility || 'public',
+    payload: {
+      ...(input.tagline?.trim() ? { tagline: input.tagline.trim() } : {}),
+      ...(input.teamSizeNeeded !== undefined ? { teamSizeNeeded: input.teamSizeNeeded } : {}),
+    },
   }).select(IDEA_FIELDS).single();
   if (error) throw error;
   const authors = await readAuthors([user.id]);

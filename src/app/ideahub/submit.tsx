@@ -1,25 +1,30 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
-import { Chip } from '../../components/ui/Chip';
 import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { useApp } from '../../context/AppContext';
 import { ProjectStage, StudentRole } from '../../types';
+import { addUniqueStrings, adjustTeamSize, parseIdeaLinks, splitCommittedValues } from '../../utils/ideaSubmission';
 
-const CATEGORIES: ('AI / GenAI' | 'HealthTech' | 'Climate / CleanTech' | 'EdTech' | 'Web3 / FinTech' | 'Robotics & IoT' | 'Developer Tools')[] = [
+const CATEGORIES = [
   'AI / GenAI',
   'HealthTech',
   'Climate / CleanTech',
@@ -27,7 +32,10 @@ const CATEGORIES: ('AI / GenAI' | 'HealthTech' | 'Climate / CleanTech' | 'EdTech
   'Web3 / FinTech',
   'Robotics & IoT',
   'Developer Tools',
-];
+] as const;
+
+type IdeaCategory = typeof CATEGORIES[number];
+type DropdownName = 'category' | 'stage' | null;
 
 const STAGES: ProjectStage[] = ['Concept', 'Research', 'Prototype', 'MVP', 'Launched'];
 
@@ -43,63 +51,97 @@ const AVAILABLE_ROLES: StudentRole[] = [
 
 export default function SubmitIdeaScreen() {
   const { submitIdea } = useApp();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 768;
 
   const [title, setTitle] = useState('');
   const [tagline, setTagline] = useState('');
   const [problemStatement, setProblemStatement] = useState('');
   const [proposedSolution, setProposedSolution] = useState('');
   const [targetAudience, setTargetAudience] = useState('');
-  const [category, setCategory] = useState<typeof CATEGORIES[0]>('AI / GenAI');
-  const [stage, setStage] = useState<ProjectStage>('Concept');
-  const [skillsInput, setSkillsInput] = useState('');
-  const [linksInput, setLinksInput] = useState('');
+  const [category, setCategory] = useState<IdeaCategory | ''>('');
+  const [stage, setStage] = useState<ProjectStage | ''>('');
+  const [skills, setSkills] = useState<string[]>([]);
+  const [skillDraft, setSkillDraft] = useState('');
+  const [links, setLinks] = useState<string[]>([]);
+  const [linkDraft, setLinkDraft] = useState('');
+  const [linkError, setLinkError] = useState('');
   const [selectedRoles, setSelectedRoles] = useState<StudentRole[]>(['Developer']);
   const [teamSizeNeeded, setTeamSizeNeeded] = useState(3);
   const [showPreview, setShowPreview] = useState(false);
+  const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<DropdownName>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [visibility, setVisibility] = useState<ContentVisibility>('public');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState('');
 
-  const toggleRole = (r: StudentRole) => {
-    if (selectedRoles.includes(r)) {
-      if (selectedRoles.length > 1) {
-        setSelectedRoles(selectedRoles.filter((item) => item !== r));
+  const toggleRole = (role: StudentRole) => {
+    setSelectedRoles((current) => {
+      if (current.includes(role)) {
+        return current.length > 1 ? current.filter((item) => item !== role) : current;
       }
-    } else {
-      setSelectedRoles([...selectedRoles, r]);
-    }
+      return [...current, role];
+    });
   };
 
-  const validate = () => {
-    const err: Record<string, string> = {};
-    if (!title.trim()) err.title = 'Title is required';
-    if (!tagline.trim()) err.tagline = 'Tagline is required';
-    if (!problemStatement.trim()) err.problem = 'Problem statement is required';
-    if (!proposedSolution.trim()) err.solution = 'Proposed solution is required';
-    if (!targetAudience.trim()) err.targetAudience = 'Target audience is required';
-    if (!skillsInput.trim()) err.skills = 'Please enter at least one technical skill';
-    setErrors(err);
-    return Object.keys(err).length === 0;
+  const addSkill = () => {
+    if (!skillDraft.trim()) return;
+    setSkills((current) => addUniqueStrings(current, [skillDraft]));
+    setSkillDraft('');
+    setErrors((current) => ({ ...current, skills: '' }));
+  };
+
+  const updateSkillDraft = (value: string) => {
+    const { committed, draft } = splitCommittedValues(value);
+    if (committed.length) {
+      setSkills((current) => addUniqueStrings(current, committed));
+      setErrors((current) => ({ ...current, skills: '' }));
+    }
+    setSkillDraft(draft);
+  };
+
+  const addLink = () => {
+    const parsed = parseIdeaLinks(linkDraft);
+    if (!linkDraft.trim() || parsed.invalidLinks.length || !parsed.links.length) {
+      setLinkError('Enter a complete HTTP or HTTPS link.');
+      return;
+    }
+    setLinks((current) => addUniqueStrings(current, parsed.links));
+    setLinkDraft('');
+    setLinkError('');
+    setErrors((current) => ({ ...current, links: '' }));
+  };
+
+  const validate = (parsedSkills: string[], invalidLinks: string[]) => {
+    const nextErrors: Record<string, string> = {};
+    if (!title.trim()) nextErrors.title = 'Idea title is required.';
+    if (!tagline.trim()) nextErrors.tagline = 'Tagline is required.';
+    if (!category) nextErrors.category = 'Choose a domain.';
+    if (!stage) nextErrors.stage = 'Choose a stage.';
+    if (!problemStatement.trim()) nextErrors.problem = 'The problem is required.';
+    if (!proposedSolution.trim()) nextErrors.solution = 'Your solution is required.';
+    if (!targetAudience.trim()) nextErrors.targetAudience = 'Target audience is required.';
+    if (!parsedSkills.length) nextErrors.skills = 'Add at least one skill.';
+    if (invalidLinks.length) nextErrors.links = 'Use complete HTTP or HTTPS links.';
+    setErrors(nextErrors);
+    setLinkError(nextErrors.links || '');
+    return Object.keys(nextErrors).length === 0;
   };
 
   const handleSubmit = async () => {
-    if (!validate()) {
-      Alert.alert('Required Fields', 'Please fill in all required fields before publishing.');
+    if (isSubmitting) return;
+
+    const parsedSkills = addUniqueStrings(skills, [skillDraft]);
+    const parsed = parseIdeaLinks([...links, linkDraft].filter(Boolean).join('\n'));
+    if (!validate(parsedSkills, parsed.invalidLinks) || !category || !stage) {
+      Alert.alert('Required fields', 'Complete the highlighted fields before submitting.');
       return;
     }
 
+    setSubmitError('');
     setIsSubmitting(true);
     try {
-      const parsedSkills = skillsInput
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const links = linksInput.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
-      if (links.some((value) => { try { return !['https:', 'http:'].includes(new URL(value).protocol); } catch { return true; } })) {
-        Alert.alert('Invalid link', 'Use complete HTTP or HTTPS URLs.');
-        return;
-      }
-
       const created = await submitIdea({
         title: title.trim(),
         tagline: tagline.trim(),
@@ -119,217 +161,332 @@ export default function SubmitIdeaScreen() {
           { phase: 'Phase 3', title: 'Collegiate Beta Testing', completed: false },
         ],
         tags: [category, stage],
-        resources: links.map((url) => ({ label: 'Related link', url })),
+        resources: parsed.links.map((url) => ({ label: 'Related link', url })),
       });
 
       Alert.alert(
-        'Idea Published!',
-        'Your idea is now live on IdeaHub. Collaborators will be matched based on your required skills.',
-        [
-          {
-            text: 'View Idea',
-            onPress: () => router.replace(`/ideahub/${created.id}` as any),
-          },
-        ]
+        'Idea published',
+        'Your idea is live on IdeaHub. Students can discover it based on the skills you need.',
+        [{ text: 'View idea', onPress: () => router.replace(`/ideahub/${created.id}` as never) }],
       );
-    } catch {
-      Alert.alert('Error', 'Failed to publish idea. Please try again.');
+    } catch (cause) {
+      setSubmitError(cause instanceof Error ? cause.message : 'The idea could not be published. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const closeForm = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/ideahub' as never);
+  };
+
+  const renderDropdown = (
+    name: Exclude<DropdownName, null>,
+    label: string,
+    value: string,
+    placeholder: string,
+    options: readonly string[],
+    onSelect: (option: string) => void,
+  ) => (
+    <View style={[styles.dropdownField, isWide && styles.dropdownFieldWide]}>
+      <Text style={styles.fieldLabel}>{label} <Text style={styles.required}>*</Text></Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: openDropdown === name }}
+        onPress={() => setOpenDropdown((current) => current === name ? null : name)}
+        style={[styles.dropdownButton, errors[name] ? styles.inputError : null]}
+      >
+        <Text style={[styles.dropdownValue, !value && styles.placeholder]}>{value || placeholder}</Text>
+        <Ionicons name={openDropdown === name ? 'chevron-up' : 'chevron-down'} size={17} color={Colors.textMuted} />
+      </Pressable>
+      {openDropdown === name ? (
+        <View style={styles.dropdownOptions}>
+          {options.map((option) => (
+            <Pressable
+              key={option}
+              accessibilityRole="button"
+              accessibilityState={{ selected: option === value }}
+              onPress={() => {
+                onSelect(option);
+                setOpenDropdown(null);
+                setErrors((current) => ({ ...current, [name]: '' }));
+              }}
+              style={[styles.dropdownOption, option === value && styles.dropdownOptionSelected]}
+            >
+              <Text style={[styles.dropdownOptionText, option === value && styles.dropdownOptionSelectedText]}>{option}</Text>
+              {option === value ? <Ionicons name="checkmark" size={17} color={Colors.primary} /> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {errors[name] ? <Text accessibilityRole="alert" style={styles.errorText}>{errors[name]}</Text> : null}
+    </View>
+  );
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={styles.titleText}>Submit an Innovation Idea</Text>
-          <Text style={styles.subtitleText}>
-            Describe what you want to solve, what skills you need, and find student partners.
-          </Text>
-        </View>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.composer, isWide ? styles.composerDesktop : styles.composerMobile]}>
+          <View style={styles.header}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Preview idea" onPress={() => setShowPreview((current) => !current)} style={styles.headerAction}>
+              <Ionicons name={showPreview ? 'create-outline' : 'eye-outline'} size={20} color={Colors.textSecondary} />
+            </Pressable>
+            <Text style={styles.headerTitle}>Submit an idea</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close idea form" onPress={closeForm} style={styles.headerAction}>
+              <Ionicons name="close" size={23} color={Colors.textSecondary} />
+            </Pressable>
+          </View>
 
-        {/* Live Preview Toggle */}
-        <View style={styles.previewToggleRow}>
-          <Button
-            title={showPreview ? 'Back to Editor' : '👁 Preview Submission'}
-            variant="outline"
-            size="sm"
-            onPress={() => setShowPreview(!showPreview)}
-          />
-        </View>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {showPreview ? (
+              <Card variant="elevated" style={styles.previewCard}>
+                <View style={styles.previewBadgeRow}>
+                  <Badge label={category || 'Domain'} variant="primary" size="sm" />
+                  <Badge label={stage || 'Stage'} variant="purple" size="sm" />
+                </View>
+                <Text style={styles.previewTitle}>{title || 'Your idea title'}</Text>
+                <Text style={styles.previewTagline}>{tagline || 'Your one-line idea summary'}</Text>
+                <View style={styles.previewSection}>
+                  <Text style={styles.previewLabel}>THE PROBLEM</Text>
+                  <Text style={styles.previewBody}>{problemStatement || 'What problem are you solving?'}</Text>
+                </View>
+                <View style={styles.previewSection}>
+                  <Text style={styles.previewLabel}>YOUR SOLUTION</Text>
+                  <Text style={styles.previewBody}>{proposedSolution || 'How will your idea solve it?'}</Text>
+                </View>
+                <View style={styles.previewSection}>
+                  <Text style={styles.previewLabel}>SKILLS NEEDED</Text>
+                  <View style={styles.previewChipsRow}>
+                    {skills.map((skill) => <Badge key={skill} label={skill} variant="cyan" size="sm" />)}
+                    {!skills.length ? <Text style={styles.previewBody}>Add skills to find collaborators.</Text> : null}
+                  </View>
+                </View>
+                <Text style={styles.previewBody}>Team of {teamSizeNeeded}, including you · {visibility}</Text>
+              </Card>
+            ) : (
+              <View style={styles.form}>
+                <View style={styles.section}>
+                  <Text style={styles.sectionEyebrow}>01 <Text style={styles.sectionDot}>/</Text> YOUR IDEA</Text>
 
-        {showPreview ? (
-          <Card variant="elevated" style={styles.previewCard}>
-            <View style={styles.previewBadgeRow}>
-              <Badge label={category} variant="primary" size="sm" />
-              <Badge label={stage} variant="purple" size="sm" />
-            </View>
-            <Text style={styles.previewTitle}>{title || 'Untitled Project Idea'}</Text>
-            <Text style={styles.previewTagline}>{tagline || 'Short descriptive tagline will appear here.'}</Text>
-            <View style={styles.previewSection}>
-              <Text style={styles.previewLabel}>PROBLEM</Text>
-              <Text style={styles.previewBody}>{problemStatement || 'Problem description...'}</Text>
-            </View>
-            <View style={styles.previewSection}>
-              <Text style={styles.previewLabel}>SOLUTION</Text>
-              <Text style={styles.previewBody}>{proposedSolution || 'Proposed tech solution...'}</Text>
-            </View>
-            <View style={styles.previewSection}>
-              <Text style={styles.previewLabel}>ROLES NEEDED</Text>
-              <View style={styles.previewChipsRow}>
-                {selectedRoles.map((r) => (
-                  <Badge key={r} label={r} variant="cyan" size="sm" />
-                ))}
-              </View>
-            </View>
-          </Card>
-        ) : (
-          <View style={styles.form}>
-            {/* Title */}
-            <Input
-              label="Idea Title *"
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g. MedVision AR, SustainaByte"
-              error={errors.title}
-            />
-
-            {/* Tagline */}
-            <Input
-              label="Short Tagline *"
-              value={tagline}
-              onChangeText={setTagline}
-              placeholder="e.g. Offline clinical decision support on edge hardware."
-              error={errors.tagline}
-            />
-
-            {/* Category */}
-            <View style={styles.fieldSection}>
-              <Text style={styles.fieldLabel}>DOMAIN / CATEGORY</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
-                {CATEGORIES.map((cat) => (
-                  <Chip
-                    key={cat}
-                    label={cat}
-                    selected={category === cat}
-                    onPress={() => setCategory(cat)}
+                  <Input
+                    label="Idea title *"
+                    value={title}
+                    onChangeText={(value) => { setTitle(value); setErrors((current) => ({ ...current, title: '' })); }}
+                    placeholder="Give your idea a name..."
+                    error={errors.title}
+                    maxLength={180}
+                    returnKeyType="next"
                   />
-                ))}
-              </ScrollView>
-            </View>
-
-            {/* Project Stage */}
-            <View style={styles.fieldSection}>
-              <Text style={styles.fieldLabel}>CURRENT STAGE</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
-                {STAGES.map((s) => (
-                  <Chip
-                    key={s}
-                    label={s}
-                    selected={stage === s}
-                    onPress={() => setStage(s)}
+                  <Input
+                    label="Tagline *"
+                    value={tagline}
+                    onChangeText={(value) => { setTagline(value); setErrors((current) => ({ ...current, tagline: '' })); }}
+                    placeholder="Explain your idea in one line..."
+                    error={errors.tagline}
+                    maxLength={180}
+                    returnKeyType="next"
                   />
-                ))}
-              </ScrollView>
-            </View>
 
-            {/* Problem Statement */}
-            <Input
-              label="Problem Statement *"
-              multiline
-              numberOfLines={4}
-              value={problemStatement}
-              onChangeText={setProblemStatement}
-              placeholder="Who experiences this problem? What is broken or costly about the status quo?"
-              error={errors.problem}
-            />
+                  <View style={[styles.dropdownRow, isWide && styles.dropdownRowWide]}>
+                    {renderDropdown('category', 'Domain', category, 'Choose domain', CATEGORIES, (option) => setCategory(option as IdeaCategory))}
+                    {renderDropdown('stage', 'Stage', stage, 'Select stage', STAGES, (option) => setStage(option as ProjectStage))}
+                  </View>
 
-            {/* Proposed Solution */}
-            <Input
-              label="Proposed Solution *"
-              multiline
-              numberOfLines={4}
-              value={proposedSolution}
-              onChangeText={setProposedSolution}
-              placeholder="How does your technical solution address this problem?"
-              error={errors.solution}
-            />
-
-            {/* Target Audience */}
-            <Input
-              label="Target Audience *"
-              value={targetAudience}
-              onChangeText={setTargetAudience}
-              placeholder="e.g. Rural field clinicians, university researchers"
-              error={errors.targetAudience}
-            />
-
-            {/* Required Skills */}
-            <Input
-              label="Required Skills (comma-separated) *"
-              value={skillsInput}
-              onChangeText={setSkillsInput}
-              placeholder="PyTorch, React Native, ROS2, Docker"
-              error={errors.skills}
-              helperText="Students with matching skills will receive recommendations."
-            />
-            <Input label="Related links (optional)" value={linksInput} onChangeText={setLinksInput} placeholder="https://… (one per line)" autoCapitalize="none" keyboardType="url" multiline />
-
-            {/* Roles Needed */}
-            <View style={styles.fieldSection}>
-              <Text style={styles.fieldLabel}>COLLABORATOR ROLES SOUGHT</Text>
-              <View style={styles.rolesGrid}>
-                {AVAILABLE_ROLES.map((role) => (
-                  <Chip
-                    key={role}
-                    label={role}
-                    selected={selectedRoles.includes(role)}
-                    onPress={() => toggleRole(role)}
-                    style={{ marginBottom: 8 }}
+                  <Input
+                    label="The problem *"
+                    multiline
+                    numberOfLines={3}
+                    inputStyle={styles.textArea}
+                    value={problemStatement}
+                    onChangeText={(value) => { setProblemStatement(value); setErrors((current) => ({ ...current, problem: '' })); }}
+                    placeholder="What problem are you solving?"
+                    error={errors.problem}
                   />
-                ))}
-              </View>
-            </View>
+                  <Input
+                    label="Your solution *"
+                    multiline
+                    numberOfLines={3}
+                    inputStyle={styles.textArea}
+                    value={proposedSolution}
+                    onChangeText={(value) => { setProposedSolution(value); setErrors((current) => ({ ...current, solution: '' })); }}
+                    placeholder="How will your idea solve it?"
+                    error={errors.solution}
+                  />
+                  <Input
+                    label="Who is it for? *"
+                    value={targetAudience}
+                    onChangeText={(value) => { setTargetAudience(value); setErrors((current) => ({ ...current, targetAudience: '' })); }}
+                    placeholder="Describe your target audience..."
+                    error={errors.targetAudience}
+                    returnKeyType="next"
+                  />
+                </View>
 
-            {/* Target Team Size */}
-            <View style={styles.fieldSection}>
-              <Text style={styles.fieldLabel}>TARGET SQUAD SIZE: {teamSizeNeeded} BUILDERS</Text>
-              <View style={styles.teamSizeRow}>
-                {[2, 3, 4, 5, 6].map((num) => (
-                  <TouchableOpacity
-                    key={num}
-                    style={[
-                      styles.sizeBtn,
-                      teamSizeNeeded === num ? styles.sizeBtnSelected : undefined,
-                    ]}
-                    onPress={() => setTeamSizeNeeded(num)}
+                <View style={styles.teamSection}>
+                  <Text style={styles.sectionEyebrow}>02 <Text style={styles.sectionDot}>/</Text> BUILD YOUR TEAM</Text>
+
+                  <View style={styles.fieldSection}>
+                    <Text style={styles.fieldLabel}>Skills needed <Text style={styles.required}>*</Text></Text>
+                    <View style={[styles.chipInput, errors.skills ? styles.inputError : null]}>
+                      <View style={styles.chipWrap}>
+                        {skills.map((skill) => (
+                          <Pressable
+                            key={skill}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove skill ${skill}`}
+                            onPress={() => setSkills((current) => current.filter((item) => item !== skill))}
+                            style={styles.skillChip}
+                          >
+                            <Text style={styles.skillChipText}>{skill}</Text>
+                            <Ionicons name="close" size={14} color={Colors.accentCyan} />
+                          </Pressable>
+                        ))}
+                        <TextInput
+                          accessibilityLabel="Add a skill"
+                          value={skillDraft}
+                          onChangeText={updateSkillDraft}
+                          onSubmitEditing={addSkill}
+                          placeholder="Add a skill..."
+                          placeholderTextColor={Colors.textSubtle}
+                          autoCapitalize="words"
+                          returnKeyType="done"
+                          style={styles.chipTextInput}
+                        />
+                        <Pressable accessibilityRole="button" accessibilityLabel="Add skill" onPress={addSkill} style={styles.addButton}>
+                          <Ionicons name="add" size={19} color={Colors.primary} />
+                        </Pressable>
+                      </View>
+                    </View>
+                    {errors.skills ? <Text accessibilityRole="alert" style={styles.errorText}>{errors.skills}</Text> : <Text style={styles.helperText}>Students with matching skills can find your idea.</Text>}
+                  </View>
+
+                  <View style={styles.fieldSection}>
+                    <Text style={styles.fieldLabel}>Looking for</Text>
+                    <View style={styles.rolesGrid}>
+                      {AVAILABLE_ROLES.map((role) => {
+                        const selected = selectedRoles.includes(role);
+                        return (
+                          <Pressable
+                            key={role}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: selected }}
+                            onPress={() => toggleRole(role)}
+                            style={[styles.roleChip, selected && styles.roleChipSelected]}
+                          >
+                            {selected ? <Ionicons name="checkmark" size={14} color={Colors.accentGreen} /> : null}
+                            <Text style={[styles.roleChipText, selected && styles.roleChipTextSelected]}>{role}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View style={styles.teamSizeRow}>
+                    <View style={styles.teamSizeCopy}>
+                      <Text style={styles.fieldLabel}>Team size</Text>
+                      <Text style={styles.helperText}>Includes you</Text>
+                    </View>
+                    <View style={styles.stepper}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease team size"
+                        accessibilityState={{ disabled: teamSizeNeeded <= 2 }}
+                        disabled={teamSizeNeeded <= 2}
+                        onPress={() => setTeamSizeNeeded((size) => adjustTeamSize(size, -1))}
+                        style={[styles.stepperButton, teamSizeNeeded <= 2 && styles.stepperButtonDisabled]}
+                      >
+                        <Ionicons name="remove" size={18} color={teamSizeNeeded <= 2 ? Colors.textDisabled : Colors.textPrimary} />
+                      </Pressable>
+                      <Text accessibilityLabel={`Team size ${teamSizeNeeded}`} style={styles.teamSizeValue}>{teamSizeNeeded}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase team size"
+                        accessibilityState={{ disabled: teamSizeNeeded >= 6 }}
+                        disabled={teamSizeNeeded >= 6}
+                        onPress={() => setTeamSizeNeeded((size) => adjustTeamSize(size, 1))}
+                        style={[styles.stepperButton, teamSizeNeeded >= 6 && styles.stepperButtonDisabled]}
+                      >
+                        <Ionicons name="add" size={18} color={teamSizeNeeded >= 6 ? Colors.textDisabled : Colors.textPrimary} />
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.detailsSection}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: moreDetailsExpanded }}
+                    onPress={() => setMoreDetailsExpanded((current) => !current)}
+                    style={styles.moreDetailsToggle}
                   >
-                    <Text
-                      style={[
-                        styles.sizeBtnText,
-                        teamSizeNeeded === num ? styles.sizeBtnTextSelected : undefined,
-                      ]}
-                    >
-                      {num}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+                    <Text style={styles.moreDetailsText}>More details</Text>
+                    <Ionicons name={moreDetailsExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={Colors.textMuted} />
+                  </Pressable>
 
-            <VisibilitySelector value={visibility} onChange={setVisibility} />
+                  {moreDetailsExpanded ? (
+                    <View style={styles.linkSection}>
+                      <Text style={styles.fieldLabel}>Related links <Text style={styles.optional}>(optional)</Text></Text>
+                      <View style={styles.linkEntryRow}>
+                        <TextInput
+                          accessibilityLabel="Related link URL"
+                          value={linkDraft}
+                          onChangeText={(value) => { setLinkDraft(value); setLinkError(''); }}
+                          onSubmitEditing={addLink}
+                          placeholder="https://..."
+                          placeholderTextColor={Colors.textSubtle}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          keyboardType="url"
+                          returnKeyType="done"
+                          style={styles.linkInput}
+                        />
+                        <Pressable accessibilityRole="button" accessibilityLabel="Add related link" onPress={addLink} style={styles.addButton}>
+                          <Ionicons name="add" size={19} color={Colors.primary} />
+                        </Pressable>
+                      </View>
+                      {linkError ? <Text accessibilityRole="alert" style={styles.errorText}>{linkError}</Text> : null}
+                      {links.map((url) => (
+                        <View key={url} style={styles.linkRow}>
+                          <Ionicons name="link-outline" size={16} color={Colors.textMuted} />
+                          <Text numberOfLines={1} style={styles.linkText}>{url}</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Remove link ${url}`} onPress={() => setLinks((current) => current.filter((item) => item !== url))} style={styles.removeLinkButton}>
+                            <Ionicons name="close" size={17} color={Colors.textMuted} />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+
+                <View style={styles.visibilitySection}>
+                  <Text style={styles.fieldLabel}>Visibility</Text>
+                  <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} />
+                </View>
+              </View>
+            )}
+          </ScrollView>
+
+          <View style={styles.footer}>
+            {submitError ? <Text accessibilityRole="alert" style={styles.submitError}>{submitError}</Text> : null}
             <Button
-              title="Publish Idea to IdeaHub"
+              title="Submit idea"
               variant="primary"
               size="lg"
               loading={isSubmitting}
-              onPress={handleSubmit}
-              style={{ marginTop: 24, marginBottom: 40 }}
+              disabled={isSubmitting}
+              onPress={() => void handleSubmit()}
+              style={styles.submitButton}
             />
           </View>
-        )}
-      </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -339,112 +496,399 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
-  scrollContainer: {
-    padding: Spacing.screenPadding,
+  page: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.background,
+  },
+  composer: {
+    width: '100%',
+    backgroundColor: Colors.background,
+    flexDirection: 'column',
+    overflow: 'hidden',
+  },
+  composerMobile: {
+    flex: 1,
+  },
+  composerDesktop: {
+    height: '90%',
+    maxHeight: '90%',
+    maxWidth: 720,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
   },
   header: {
-    marginBottom: 16,
-  },
-  titleText: {
-    fontSize: Typography.title2,
-    fontWeight: Typography.bold,
-    color: Colors.textPrimary,
-  },
-  subtitleText: {
-    fontSize: Typography.body,
-    color: Colors.textMuted,
-    lineHeight: 20,
-    marginTop: 4,
-  },
-  previewToggleRow: {
+    minHeight: 58,
+    paddingHorizontal: Spacing.md,
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: 16,
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  headerAction: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BorderRadius.full,
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    color: Colors.textPrimary,
+    fontSize: Typography.headline,
+    fontWeight: Typography.semiBold,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xl,
+    paddingBottom: Spacing.xxl,
   },
   form: {
-    gap: 4,
+    gap: Spacing.xl,
   },
-  fieldSection: {
-    marginBottom: 16,
+  section: {
+    gap: 0,
+  },
+  sectionEyebrow: {
+    color: Colors.textPrimary,
+    fontSize: Typography.subhead,
+    fontWeight: Typography.bold,
+    letterSpacing: 0.6,
+    marginBottom: Spacing.lg,
+  },
+  sectionDot: {
+    color: Colors.primary,
   },
   fieldLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textMuted,
-    letterSpacing: 0.8,
-    marginBottom: 8,
+    color: Colors.textSecondary,
+    fontSize: Typography.footnote,
+    fontWeight: Typography.semiBold,
+    marginBottom: Spacing.sm,
   },
-  chipsScroll: {
+  required: {
+    color: Colors.primary,
+  },
+  optional: {
+    color: Colors.textMuted,
+    fontWeight: Typography.regular,
+  },
+  dropdownRow: {
+    gap: Spacing.md,
+  },
+  dropdownRowWide: {
     flexDirection: 'row',
+  },
+  dropdownField: {
+    flex: 1,
+    marginBottom: Spacing.lg,
+  },
+  dropdownFieldWide: {
+    minWidth: 0,
+  },
+  dropdownButton: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surfaceElevated,
+    paddingHorizontal: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownValue: {
+    flex: 1,
+    color: Colors.textPrimary,
+    fontSize: Typography.body,
+  },
+  placeholder: {
+    color: Colors.textSubtle,
+  },
+  dropdownOptions: {
+    marginTop: Spacing.xs,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    overflow: 'hidden',
+  },
+  dropdownOption: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  dropdownOptionSelected: {
+    backgroundColor: Colors.primarySubtle,
+  },
+  dropdownOptionText: {
+    color: Colors.textSecondary,
+    fontSize: Typography.subhead,
+  },
+  dropdownOptionSelectedText: {
+    color: Colors.textPrimary,
+  },
+  inputError: {
+    borderColor: Colors.error,
+  },
+  errorText: {
+    color: Colors.error,
+    fontSize: Typography.caption,
+    marginTop: Spacing.xs,
+  },
+  textArea: {
+    minHeight: 76,
+    textAlignVertical: 'top',
+  },
+  teamSection: {
+    paddingTop: Spacing.xl,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  fieldSection: {
+    marginBottom: Spacing.lg,
+  },
+  chipInput: {
+    minHeight: 50,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surfaceElevated,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+  },
+  chipWrap: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  skillChip: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.accentCyanSubtle,
+  },
+  skillChipText: {
+    color: Colors.accentCyan,
+    fontSize: Typography.caption,
+    fontWeight: Typography.medium,
+  },
+  chipTextInput: {
+    flex: 1,
+    minWidth: 100,
+    minHeight: 40,
+    color: Colors.textPrimary,
+    fontSize: Typography.body,
+    paddingHorizontal: Spacing.xs,
+  },
+  addButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primarySubtle,
+  },
+  helperText: {
+    color: Colors.textMuted,
+    fontSize: Typography.caption,
+    marginTop: Spacing.xs,
   },
   rolesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    gap: Spacing.sm,
   },
-  teamSizeRow: {
+  roleChip: {
+    minHeight: 40,
     flexDirection: 'row',
-    gap: 12,
-  },
-  sizeBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surfaceElevated,
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.surface,
+  },
+  roleChipSelected: {
+    borderColor: Colors.accentGreen,
+    backgroundColor: Colors.accentGreenSubtle,
+  },
+  roleChipText: {
+    color: Colors.textMuted,
+    fontSize: Typography.caption,
+  },
+  roleChipTextSelected: {
+    color: Colors.accentGreen,
+    fontWeight: Typography.semiBold,
+  },
+  teamSizeRow: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.xs,
+  },
+  teamSizeCopy: {
+    flex: 1,
+  },
+  stepper: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  stepperButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surfaceElevated,
+  },
+  stepperButtonDisabled: {
+    opacity: 0.45,
+  },
+  teamSizeValue: {
+    minWidth: 28,
+    textAlign: 'center',
+    color: Colors.textPrimary,
+    fontSize: Typography.headline,
+    fontWeight: Typography.bold,
+    fontVariant: ['tabular-nums'],
+  },
+  detailsSection: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  moreDetailsToggle: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  moreDetailsText: {
+    color: Colors.textPrimary,
+    fontSize: Typography.subhead,
+    fontWeight: Typography.semiBold,
+  },
+  linkSection: {
+    paddingBottom: Spacing.md,
+  },
+  linkEntryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  linkInput: {
+    flex: 1,
+    minHeight: 48,
+    paddingHorizontal: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surfaceElevated,
+    color: Colors.textPrimary,
+    fontSize: Typography.body,
+  },
+  linkRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    paddingLeft: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: Colors.surface,
+  },
+  linkText: {
+    flex: 1,
+    minWidth: 0,
+    color: Colors.textSecondary,
+    fontSize: Typography.caption,
+  },
+  removeLinkButton: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sizeBtnSelected: {
-    backgroundColor: Colors.primarySubtle,
-    borderColor: Colors.primary,
+  visibilitySection: {
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
   },
-  sizeBtnText: {
-    fontSize: Typography.headline,
-    fontWeight: Typography.bold,
-    color: Colors.textSecondary,
+  footer: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background,
   },
-  sizeBtnTextSelected: {
-    color: Colors.primary,
+  submitButton: {
+    width: '100%',
+  },
+  submitError: {
+    color: Colors.error,
+    fontSize: Typography.footnote,
+    marginBottom: Spacing.sm,
   },
   previewCard: {
-    padding: 18,
-    marginBottom: 24,
+    padding: Spacing.xl,
   },
   previewBadgeRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 8,
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   previewTitle: {
+    color: Colors.textPrimary,
     fontSize: Typography.title2,
     fontWeight: Typography.bold,
-    color: Colors.textPrimary,
-    marginBottom: 4,
+    marginBottom: Spacing.xs,
   },
   previewTagline: {
-    fontSize: Typography.body,
     color: Colors.textSecondary,
-    marginBottom: 16,
+    fontSize: Typography.body,
+    marginBottom: Spacing.lg,
   },
   previewSection: {
-    marginBottom: 12,
+    marginBottom: Spacing.md,
   },
   previewLabel: {
-    fontSize: 9,
-    fontWeight: '800',
     color: Colors.primary,
-    letterSpacing: 0.8,
-    marginBottom: 4,
+    fontSize: Typography.caption,
+    fontWeight: Typography.bold,
+    marginBottom: Spacing.xs,
   },
   previewBody: {
-    fontSize: Typography.footnote,
     color: Colors.textMuted,
-    lineHeight: 18,
+    fontSize: Typography.footnote,
+    lineHeight: 19,
   },
   previewChipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: Spacing.xs,
   },
 });

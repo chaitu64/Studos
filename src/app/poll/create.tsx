@@ -52,7 +52,7 @@ export default function CreatePollScreen() {
       {options.map((option, index) => <View key={index} style={styles.optionRow}><TextInput value={option} onChangeText={(value) => setOptions((items) => items.map((item, itemIndex) => itemIndex === index ? value : item))} maxLength={240} placeholder={`Choice ${index + 1}`} placeholderTextColor={Colors.textMuted} style={[styles.input,{flex:1}]}/>{options.length > 2 ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove choice ${index + 1}`} onPress={() => setOptions((items) => items.filter((_, itemIndex) => itemIndex !== index))} style={styles.remove}><Ionicons name="close" size={18} color={Colors.textMuted}/></Pressable> : null}</View>)}
       <Text style={styles.label}>External survey link (optional)</Text><TextInput value={externalUrl} onChangeText={setExternalUrl} autoCapitalize="none" keyboardType="url" placeholder="https://forms.example.com/..." placeholderTextColor={Colors.textMuted} style={styles.input}/>
       <Text style={styles.label}>Close date (optional)</Text><TextInput value={closesOn} onChangeText={setClosesOn} placeholder="YYYY-MM-DD" placeholderTextColor={Colors.textMuted} style={styles.input}/>
-      <VisibilitySelector value={visibility} onChange={setVisibility} />
+      <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} />
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={[styles.submit,busy && {opacity:.6}]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Publish Poll</Text>}</Pressable>
     </ScrollView>

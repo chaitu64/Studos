@@ -167,7 +167,7 @@ export default function CreateTeamScreen() {
           onChangeText={setDescription}
         />
 
-        <VisibilitySelector value={visibility} onChange={setVisibility} />
+        <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} />
         <Button
           title="Publish Team Listing"
           variant="primary"

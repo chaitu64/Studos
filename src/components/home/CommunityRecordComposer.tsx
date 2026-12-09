@@ -390,7 +390,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                 <VisibilitySelector
                   value={visibility}
                   onChange={setVisibility}
-                  compactSegmented={!isHelp}
+                  compactSegmented
                   style={isHelp ? styles.helpVisibilitySelector : undefined}
                 />
               </View>
