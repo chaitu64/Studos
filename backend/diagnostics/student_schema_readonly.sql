@@ -84,15 +84,30 @@ join target t using (table_name)
 where table_schema = 'public' and grantee in ('anon', 'authenticated')
 order by table_name, grantee, privilege_type;
 
--- Aggregate data presence. A Supabase SQL editor role may see more rows than
--- anon/authenticated; compare with PostgREST behavior when reviewing RLS.
-select 'services' as table_name, count(*) as row_count from public.services
-union all select 'ideas', count(*) from public.ideas
-union all select 'profiles', count(*) from public.profiles
-union all select 'idea_actors', count(*) from public.idea_actors
-union all select 'idea_sparks', count(*) from public.idea_sparks
-union all select 'idea_comments', count(*) from public.idea_comments
-union all select 'idea_requests', count(*) from public.idea_requests
-union all select 'idea_collaborators', count(*) from public.idea_collaborators
-union all select 'idea_saves', count(*) from public.idea_saves
-union all select 'study_resources', count(*) from public.study_resources;
+-- Aggregate data presence. Missing relations are reported with a NULL count
+-- instead of aborting the whole diagnostic. A SQL editor role may see more
+-- rows than anon/authenticated; compare with PostgREST behavior for RLS.
+with target(table_name) as (
+  values
+    ('services'), ('ideas'), ('profiles'), ('idea_actors'), ('idea_sparks'),
+    ('idea_comments'), ('idea_requests'), ('idea_collaborators'), ('idea_saves'),
+    ('study_resources')
+)
+select t.table_name,
+       to_regclass(format('public.%I', t.table_name)) is not null as relation_exists,
+       case
+         when to_regclass(format('public.%I', t.table_name)) is null then null
+         else (
+           xpath(
+             '/table/row/row_count/text()',
+             query_to_xml(
+               format('select count(*) as row_count from public.%I', t.table_name),
+               false,
+               false,
+               ''
+             )
+           )
+         )[1]::text::bigint
+       end as row_count
+from target t
+order by t.table_name;

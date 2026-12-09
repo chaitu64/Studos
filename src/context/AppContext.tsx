@@ -16,7 +16,7 @@ import { dataService } from '../services/dataService';
 import { supabaseConfigured } from '../services/supabase';
 import { postService } from '../services/postService';
 import { sharedContentService } from '../services/sharedContentService';
-import { authIdentityProfile, getStudentProfile, updateStudentProfile } from '../services/profileService';
+import { authIdentityProfile, updateStudentProfile } from '../services/profileService';
 import { studentServicesService } from '../services/studentServicesService';
 import { notificationService } from '../services/notificationService';
 import { subscribeSavedContentChanges } from '../services/savedContentEvents';
@@ -68,12 +68,29 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { session, refreshProfileRouteState } = useAuth();
+  const { session, profile, profileError, refreshProfileRouteState } = useAuth();
   const pathname = usePathname();
-  const loadVersion = useRef(0);
-  const dataOwnerId = useRef<string | null>(null);
+  const sessionRef = useRef(session);
+  const loadedData = useRef<{ ownerId: string | null; keys: Set<string> }>({ ownerId: null, keys: new Set() });
+  const inFlightDataRequests = useRef(new Map<string, Promise<unknown>>());
+  const ownerVersion = useRef(0);
   const [readyOwnerId, setReadyOwnerId] = useState<string | null>(null);
-  const [user, setUser] = useState<UserProfile>(() => session ? authIdentityProfile(session.user) : { id: '', name: 'Not signed in', avatar: '', college: '', degree: '', gradYear: '', shortBio: '', skills: [], interests: [] });
+  const readyOwnerIdRef = useRef<string | null>(null);
+  const userId = session?.user.id ?? null;
+  const [userState, setUserState] = useState<UserProfile>(() => profile ?? (session ? authIdentityProfile(session.user) : { id: '', name: 'Not signed in', avatar: '', college: '', degree: '', gradYear: '', shortBio: '', skills: [], interests: [] }));
+  const user = profile?.id === userId
+    ? {
+      ...userState,
+      ...profile,
+      points: userState.id === userId ? userState.points ?? profile.points : profile.points,
+      leaderboardRank: userState.id === userId ? userState.leaderboardRank ?? profile.leaderboardRank : profile.leaderboardRank,
+      ideasCount: userState.id === userId ? userState.ideasCount ?? profile.ideasCount : profile.ideasCount,
+    }
+    : userState.id === userId
+      ? userState
+      : session
+        ? authIdentityProfile(session.user)
+        : { id: '', name: 'Not signed in', avatar: '', college: '', degree: '', gradYear: '', shortBio: '', skills: [], interests: [] };
   const [students, setStudents] = useState<UserProfile[]>([]);
   const [studentServices, setStudentServices] = useState<StudentService[]>([]);
   const [ideas, setIdeas] = useState<Idea[]>([]);
@@ -95,42 +112,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (kind === 'service') setStudentServices((rows) => rows.map((service) => service.id === id ? { ...service, isSavedByViewer: saved } : service));
   }), []);
 
-  const loadData = useCallback(async () => {
-    const version = ++loadVersion.current;
-    setIsLoading(true); setDataErrors({});
-    if (!session || !supabaseConfigured) {
-      dataOwnerId.current = null;
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => () => {
+    ownerVersion.current += 1;
+    inFlightDataRequests.current.clear();
+  }, []);
+
+  const loadData = useCallback(async (force = false) => {
+    const currentSession = sessionRef.current;
+    if (!currentSession || !supabaseConfigured) {
+      ownerVersion.current += 1;
+      loadedData.current = { ownerId: null, keys: new Set() };
+      inFlightDataRequests.current.clear();
+      readyOwnerIdRef.current = null;
       setReadyOwnerId(null);
       notificationsRequest.current += 1;
+      setDataErrors({});
       setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setLeaderboard([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
       setNotifications([]); setNotificationsError(''); setNotificationsLoading(false);
-      setUser({ id: '', name: 'Not signed in', avatar: '', college: '', degree: '', gradYear: '', shortBio: '', skills: [], interests: [] });
       setIsLoading(false); return;
     }
-    if (dataOwnerId.current !== session.user.id) {
-      dataOwnerId.current = null;
+    const currentUserId = currentSession.user.id;
+    if (currentUserId !== userId) return;
+    if (loadedData.current.ownerId !== currentUserId) {
+      ownerVersion.current += 1;
+      loadedData.current = { ownerId: currentUserId, keys: new Set() };
+      inFlightDataRequests.current.clear();
+      readyOwnerIdRef.current = null;
       setReadyOwnerId(null);
       notificationsRequest.current += 1;
+      setDataErrors({});
       setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setLeaderboard([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
       setNotifications([]); setNotificationsError(''); setNotificationsLoading(false);
-      setUser(authIdentityProfile(session.user));
     }
+    const ownerRequestVersion = ownerVersion.current;
     const p = pathname.replace(/\/+$/, '') || '/';
     const at = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`);
+    const atAny = (...prefixes: string[]) => prefixes.some(at);
     const needs = new Set<string>();
-    if (at('/(tabs)/index') || p === '/' || p === '/(tabs)') needs.add('posts');
-    if (at('/(tabs)/profile')) ['services', 'ideas', 'conversations'].forEach((key) => needs.add(key));
-    if (at('/(tabs)/explore')) needs.add('opportunities');
+    if (atAny('/', '/index', '/(tabs)', '/(tabs)/index')) needs.add('posts');
+    if (atAny('/profile', '/(tabs)/profile')) ['services', 'ideas', 'conversations'].forEach((key) => needs.add(key));
+    if (atAny('/explore', '/(tabs)/explore')) needs.add('opportunities');
     if (at('/search')) ['students', 'ideas', 'teams', 'posts', 'opportunities'].forEach((key) => needs.add(key));
     if (at('/students')) needs.add('students');
     if (at('/ideahub')) needs.add('ideas');
     if (at('/teams')) needs.add('teams');
     if (at('/leaderboard')) needs.add('leaderboard');
     if (at('/opportunities')) needs.add('opportunities');
-    if (at('/chat') || at('/messages') || at('/(tabs)/chat')) needs.add('conversations');
+    if (atAny('/chat', '/messages', '/(tabs)/chat')) needs.add('conversations');
 
     const requests: { key: string; table: string; run: () => Promise<unknown> }[] = [
-      { key: 'profile', table: 'profiles', run: () => getStudentProfile(session.user.id, authIdentityProfile(session.user), session.user) },
       ...(needs.has('students') ? [{ key: 'students', table: 'profiles', run: () => sharedContentService.students() }] : []),
       ...(needs.has('services') ? [{ key: 'services', table: 'services', run: () => studentServicesService.list() }] : []),
       ...(needs.has('ideas') ? [{ key: 'ideas', table: 'ideas', run: () => getIdeas({ limit: 30 }).then((result) => result.items.map(toAppIdea)) }] : []),
@@ -140,28 +174,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(needs.has('conversations') ? [{ key: 'conversations', table: 'conversation_members,conversations,messages', run: () => dataService.getConversations() }] : []),
       ...(needs.has('opportunities') ? [{ key: 'opportunities', table: 'external opportunities', run: () => dataService.getOpportunities() }] : []),
     ];
-    const results = await Promise.allSettled(requests.map((request) => request.run()));
-    if (version !== loadVersion.current) return;
+    const pendingRequests = requests.filter((request) => force || !loadedData.current.keys.has(request.key));
+    const ownerHasData = readyOwnerIdRef.current === currentUserId;
+    const shouldShowLoading = !ownerHasData || (!force && pendingRequests.some((request) => !loadedData.current.keys.has(request.key)));
+    setIsLoading(shouldShowLoading);
+    if (pendingRequests.length === 0) {
+      readyOwnerIdRef.current = currentUserId;
+      setReadyOwnerId(currentUserId);
+      setIsLoading(false);
+      return;
+    }
+    setDataErrors((current) => {
+      const next = { ...current };
+      pendingRequests.forEach((request) => { delete next[request.key]; });
+      return next;
+    });
+    const runRequest = (request: typeof requests[number]) => {
+      const pending = inFlightDataRequests.current.get(request.key);
+      if (pending) return pending;
+      const promise = Promise.resolve().then(request.run).finally(() => {
+        if (inFlightDataRequests.current.get(request.key) === promise) inFlightDataRequests.current.delete(request.key);
+      });
+      inFlightDataRequests.current.set(request.key, promise);
+      return promise;
+    };
+    const results = await Promise.allSettled(pendingRequests.map(runRequest));
+    if (ownerRequestVersion !== ownerVersion.current || sessionRef.current?.user.id !== currentUserId) return;
     const errors: Record<string, string> = {};
     const loaded = new Map<string, unknown>();
     results.forEach((result, index) => {
-      const request = requests[index];
+      const request = pendingRequests[index];
       if (result.status === 'rejected') {
         const cause = result.reason as { code?: string; message?: string; details?: string | null; hint?: string | null };
         const code = cause?.code || 'unknown';
-        errors[request.key] = request.key === 'profile' && code === 'PGRST202'
-          ? 'Student profile setup is unavailable. Ask the project administrator to apply migration 018 and reload the Supabase API schema cache.'
-          : `${request.key} data is unavailable (Supabase ${code}).`;
+        errors[request.key] = `${request.key} data is unavailable (Supabase ${code}).`;
         if (__DEV__) console.warn('[Supabase query failed]', { feature: request.key, relation: request.table, code, message: cause?.message, details: cause?.details, hint: cause?.hint });
         return;
       }
+      loadedData.current.keys.add(request.key);
       loaded.set(request.key, result.value);
       switch (request.key) {
-        case 'profile': {
-          const profile = result.value as UserProfile;
-          setUser(profile);
-          break;
-        }
         case 'students': setStudents(result.value as UserProfile[]); break;
         case 'services': setStudentServices(result.value as StudentService[]); break;
         case 'ideas': setIdeas(result.value as Idea[]); break;
@@ -172,18 +224,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'opportunities': setOpportunities(result.value as Opportunity[]); break;
       }
     });
-    setDataErrors(errors);
-    const ownLeaderboard = (loaded.get('leaderboard') as LeaderboardUser[] | undefined)?.find((item) => item.id === session.user.id);
-    if (requests.some((request) => request.key === 'profile')) {
-      const profileResult = results[0];
-      const currentProfile = profileResult.status === 'fulfilled' ? profileResult.value as UserProfile : authIdentityProfile(session.user);
-      const ownIdeas = (loaded.get('ideas') as Idea[] | undefined)?.filter((item) => item.creator.id === session.user.id).length ?? currentProfile.ideasCount;
-      setUser({ ...currentProfile, ideasCount: ownIdeas, points: ownLeaderboard?.points ?? currentProfile.points, leaderboardRank: ownLeaderboard?.rank ?? currentProfile.leaderboardRank });
+    setDataErrors((current) => ({ ...current, ...errors }));
+    const ownLeaderboard = (loaded.get('leaderboard') as LeaderboardUser[] | undefined)?.find((item) => item.id === currentUserId);
+    if (ownLeaderboard) {
+      setUserState((current) => ({ ...(current.id === currentUserId ? current : authIdentityProfile(currentSession.user)), points: ownLeaderboard.points, leaderboardRank: ownLeaderboard.rank }));
     }
-    dataOwnerId.current = session.user.id;
-    setReadyOwnerId(session.user.id);
+    const ownIdeas = (loaded.get('ideas') as Idea[] | undefined)?.filter((item) => item.creator.id === currentUserId).length;
+    if (ownIdeas !== undefined) setUserState((current) => ({ ...(current.id === currentUserId ? current : authIdentityProfile(currentSession.user)), ideasCount: ownIdeas }));
+    readyOwnerIdRef.current = currentUserId;
+    setReadyOwnerId(currentUserId);
     setIsLoading(false);
-  }, [session, pathname]);
+  }, [userId, pathname]);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadData(true), refreshProfileRouteState()]);
+  }, [loadData, refreshProfileRouteState]);
 
   useEffect(() => { const timer = setTimeout(() => { void loadData(); }, 0); return () => clearTimeout(timer); }, [loadData]);
   const inboxOwner = session?.user.id;
@@ -239,8 +294,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateProfile = async (updated: Partial<UserProfile>) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to edit your profile.');
     const refreshed = await updateStudentProfile(session.user.id, updated, user);
-    setUser(refreshed);
-    await refreshProfileRouteState();
+    setUserState(refreshed);
+    await refreshProfileRouteState(refreshed);
     return refreshed;
   };
 
@@ -408,7 +463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         savedOpportunityIds,
         unreadNotifsCount,
         isLoading: isLoading || Boolean(session && supabaseConfigured && !hasCurrentSessionData),
-        dataErrors: hasCurrentSessionData ? dataErrors : {},
+        dataErrors: hasCurrentSessionData ? (profileError ? { ...dataErrors, profile: profileError } : dataErrors) : {},
         communityPosts: hasCurrentSessionData ? communityPosts : [],
         refreshCommunityPosts,
         addCommunityPost,
@@ -418,7 +473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         editCommunityPost,
         deleteCommunityPost,
         applyToCollaborate,
-        refreshAll: loadData,
+        refreshAll,
         updateProfile,
         toggleUpvoteIdea,
         toggleBookmarkIdea,

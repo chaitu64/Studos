@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 const profileService = await readFile(new URL('../src/services/profileService.ts', import.meta.url), 'utf8');
 const appContext = await readFile(new URL('../src/context/AppContext.tsx', import.meta.url), 'utf8');
+const authContext = await readFile(new URL('../src/context/AuthContext.tsx', import.meta.url), 'utf8');
 const profileScreen = await readFile(new URL('../src/app/(tabs)/profile.tsx', import.meta.url), 'utf8');
 const serviceService = await readFile(new URL('../src/services/studentServicesService.ts', import.meta.url), 'utf8');
 const connect = await readFile(new URL('../src/components/connect/ConnectExperience.tsx', import.meta.url), 'utf8');
@@ -17,7 +18,10 @@ test('profile service calls the no-argument UUID RPC and surfaces its errors', (
   assert.match(profileService, /if \(ensureError\)/);
   assert.match(profileService, /throw ensureError/);
   assert.match(profileService, /ensureError\.code === 'PGRST202'/);
-  assert.match(appContext, /ask the project administrator to apply migration 018/i);
+  assert.match(profileService, /ask the project administrator to apply migration 018/i);
+  assert.match(authContext, /setProfileError\(error\.message \|\| 'Profile could not be loaded\.'\)/);
+  assert.match(appContext, /dataErrors: hasCurrentSessionData \? \(profileError \? \{ \.\.\.dataErrors, profile: profileError \}/);
+  assert.match(appContext, /refreshProfileRouteState\(\)/);
   assert.match(profileScreen, /dataErrors\.profile[\s\S]*?refreshAll\(\)/);
   assert.match(profileMigration, /function public\.ensure_student_profile\(\)[\s\S]*?returns uuid language plpgsql security definer set search_path = ''/);
   assert.match(profileMigration, /grant execute on function public\.ensure_student_profile\(\) to authenticated/);

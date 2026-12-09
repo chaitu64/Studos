@@ -75,10 +75,13 @@ test('Notifications load only for an authenticated recipient and Home refetch de
 
 test('AppContext fetches feature feeds only for their owning route', () => {
   assert.match(appContext, /usePathname/);
-  assert.match(appContext, /if \(at\('\/\(tabs\)\/index'\) \|\| p === '\/' \|\| p === '\/\(tabs\)'\) needs\.add\('posts'\)/);
+  assert.match(appContext, /if \(atAny\('\/', '\/index', '\/\(tabs\)', '\/\(tabs\)\/index'\)\) needs\.add\('posts'\)/);
   assert.match(appContext, /if \(at\('\/ideahub'\)\) needs\.add\('ideas'\)/);
   assert.doesNotMatch(appContext, /at\('\/\(tabs\)\/swipe'\).*needs\.add/);
   assert.doesNotMatch(appContext, /at\('\/\(tabs\)\/index'\).*needs\.add\('services'\)/);
+  assert.match(appContext, /loadedData\.current\.keys\.has\(request\.key\)/);
+  assert.match(appContext, /inFlightDataRequests\.current\.get\(request\.key\)/);
+  assert.match(appContext, /refreshAll = useCallback\(async \(\) => \{\s*await Promise\.all\(\[loadData\(true\), refreshProfileRouteState\(\)\]\)/);
   assert.match(appContext, /dataErrors: Record<string, string>/);
   assert.doesNotMatch(appContext, /Could not load \$\{failedSources/);
 });
