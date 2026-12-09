@@ -32,10 +32,68 @@ const POST_TYPES: { id: CommunityPostType; label: string; icon: keyof typeof Ion
   { id: 'service', label: 'Service', icon: 'construct-outline', color: Colors.accentCyan },
   { id: 'story', label: 'Story', icon: 'book-outline', color: Colors.accentPurple },
   { id: 'event_collab', label: 'Event Collab', icon: 'trophy-outline', color: Colors.primary },
-  { id: 'project', label: 'Project', icon: 'rocket-outline', color: Colors.accentGreen },
+  { id: 'project', label: 'Build', icon: 'rocket-outline', color: Colors.accentGreen },
   { id: 'question', label: 'Question', icon: 'help-circle-outline', color: Colors.info },
   { id: 'achievement', label: 'Achievement', icon: 'ribbon-outline', color: Colors.accentAmber },
 ];
+
+const COMPOSER_COPY: Record<CommunityPostType, {
+  heading: string;
+  titleLabel: string;
+  titlePlaceholder: string;
+  contentLabel: string;
+  contentPlaceholder: string;
+  submitLabel: string;
+  linkLabel: string;
+  addLinkLabel: string;
+  linkInputLabel: string;
+}> = {
+  idea: {
+    heading: 'Share an idea', titleLabel: 'Idea title', titlePlaceholder: 'Give your idea a name',
+    contentLabel: 'Idea overview', contentPlaceholder: 'Describe the idea and what it could change...',
+    submitLabel: 'Publish idea', linkLabel: 'Related links', addLinkLabel: 'Add link', linkInputLabel: 'Link URL',
+  },
+  service: {
+    heading: 'Offer a service', titleLabel: 'Service name', titlePlaceholder: 'What service do you offer?',
+    contentLabel: 'Service description', contentPlaceholder: 'Describe your service...',
+    submitLabel: 'Publish Service', linkLabel: 'Portfolio links', addLinkLabel: 'Add portfolio link', linkInputLabel: 'Portfolio URL',
+  },
+  story: {
+    heading: 'Create post', titleLabel: 'Headline (optional)', titlePlaceholder: 'Add a headline',
+    contentLabel: 'Your post', contentPlaceholder: 'Write your post...',
+    submitLabel: 'Publish Post', linkLabel: 'Certificates', addLinkLabel: 'Add certificate', linkInputLabel: 'Certificate URL',
+  },
+  event_collab: {
+    heading: 'Post an event collaboration', titleLabel: 'Collaboration title', titlePlaceholder: 'Name your event or collaboration',
+    contentLabel: 'Event details', contentPlaceholder: 'Share the details and who you are looking for...',
+    submitLabel: 'Publish Event', linkLabel: 'Event links', addLinkLabel: 'Add event link', linkInputLabel: 'Event URL',
+  },
+  project: {
+    heading: 'Share a build', titleLabel: 'Build name', titlePlaceholder: 'Give your build a name',
+    contentLabel: 'Build description', contentPlaceholder: 'What did you build?',
+    submitLabel: 'Share Build', linkLabel: 'Build links', addLinkLabel: 'Add build link', linkInputLabel: 'Build URL',
+  },
+  question: {
+    heading: 'Ask a question', titleLabel: 'Question', titlePlaceholder: 'What would you like to know?',
+    contentLabel: 'Details', contentPlaceholder: 'Add context so the community can help...',
+    submitLabel: 'Post Question', linkLabel: 'Reference links', addLinkLabel: 'Add reference', linkInputLabel: 'Reference URL',
+  },
+  study_material: {
+    heading: 'Share study material', titleLabel: 'Resource title', titlePlaceholder: 'Name this resource',
+    contentLabel: 'Resource details', contentPlaceholder: 'Tell students what they will find...',
+    submitLabel: 'Share Resource', linkLabel: 'Resource links', addLinkLabel: 'Add resource link', linkInputLabel: 'Resource URL',
+  },
+  poll: {
+    heading: 'Create a poll', titleLabel: 'Poll question', titlePlaceholder: 'What do you want to ask?',
+    contentLabel: 'Poll context', contentPlaceholder: 'Add context for the poll...',
+    submitLabel: 'Publish Poll', linkLabel: 'Survey links', addLinkLabel: 'Add survey link', linkInputLabel: 'Survey URL',
+  },
+  achievement: {
+    heading: 'Share an achievement', titleLabel: 'Achievement', titlePlaceholder: 'What did you accomplish?',
+    contentLabel: 'Your story', contentPlaceholder: 'Share how you got there...',
+    submitLabel: 'Share Achievement', linkLabel: 'Achievement links', addLinkLabel: 'Add link', linkInputLabel: 'Link URL',
+  },
+};
 
 const AVAILABLE_ROLES: StudentRole[] = [
   'Developer',
@@ -90,6 +148,39 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   // Project fields
   const [demoUrl, setDemoUrl] = useState('');
   const [githubUrl, setGithubUrl] = useState('');
+  const composerCopy = COMPOSER_COPY[postType];
+  const primarySkills = ['idea', 'service', 'project'].includes(postType);
+  const skillsLabel = postType === 'idea' ? 'Skills needed' : postType === 'service' ? 'Skills offered' : postType === 'project' ? 'Technologies' : 'Skills';
+
+  const renderSkillsField = () => (
+    <View style={styles.fieldSection}>
+      <Text style={styles.sectionLabel}>{skillsLabel}</Text>
+      <View style={styles.chips}>
+        {skills.map((skill) => (
+          <View key={skill.toLocaleLowerCase()} style={styles.chip}>
+            <Text style={styles.chipText}>{skill}</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Remove skill ${skill}`}
+              onPress={() => setSkills((current) => current.filter((value) => value !== skill))}
+              style={styles.chipRemove}
+            >
+              <Ionicons name="close" size={15} color={Colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        ))}
+      </View>
+      <Input
+        label={`Add ${skillsLabel.toLowerCase()}`}
+        value={skillDraft}
+        onChangeText={(value) => updateChipDraft(value, setSkillDraft, setSkills)}
+        placeholder={`Type ${skillsLabel.toLowerCase()} and press Enter`}
+        returnKeyType="done"
+        onSubmitEditing={commitSkill}
+        containerStyle={styles.chipInput}
+      />
+    </View>
+  );
 
   const resetForm = () => {
     setTitle('');
@@ -167,20 +258,18 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const handleSubmit = async () => {
     if (isSubmitting) return;
     if (!title.trim() && postType !== 'story') {
-      Alert.alert('Missing Field', 'Please enter a post title.');
+      Alert.alert('Missing Field', `Please enter ${composerCopy.titleLabel.toLowerCase()}.`);
       return;
     }
     if (!content.trim()) {
-      Alert.alert('Missing Field', 'Please enter a description or details for your post.');
+      Alert.alert('Missing Field', `Please add ${composerCopy.contentLabel.toLowerCase()}.`);
       return;
     }
     if (postType === 'service' && !serviceCategory.trim()) {
-      setMoreDetailsExpanded(true);
       Alert.alert('Missing Field', 'Please enter a service category.');
       return;
     }
     if (postType === 'service' && servicePricing.trim() && servicePricing.trim().toLowerCase() !== 'free' && !/^\d+(?:\.\d{1,2})?$/.test(servicePricing.trim())) {
-      setMoreDetailsExpanded(true);
       Alert.alert('Check pricing', 'Enter a numeric starting price or Free.');
       return;
     }
@@ -188,7 +277,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       for (const value of [demoUrl, githubUrl]) {
         if (!value.trim()) continue;
         try { const parsed = new URL(value.trim()); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
-        catch { setMoreDetailsExpanded(true); Alert.alert('Check project links', 'Use complete http or https links.'); return; }
+        catch { Alert.alert('Check build links', 'Use complete http or https links.'); return; }
       }
     }
 
@@ -217,7 +306,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         title: title.trim() || content.trim().slice(0, 80),
         content: content.trim(),
         category: postType === 'service' ? serviceCategory.trim() : undefined,
-        skills: submittedSkills.length > 0 ? submittedSkills : undefined,
+        skills: postType !== 'project' && submittedSkills.length > 0 ? submittedSkills : undefined,
         tags: submittedTags.length > 0 ? submittedTags : undefined,
         links: links.length ? links : undefined,
         visibility,
@@ -257,10 +346,10 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       >
         <View style={styles.modalContent}>
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Create post</Text>
+            <Text style={styles.headerTitle}>{composerCopy.heading}</Text>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Close create post"
+              accessibilityLabel={`Close ${composerCopy.heading.toLowerCase()}`}
               onPress={onClose}
               style={styles.closeBtn}
             >
@@ -305,21 +394,67 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
             contentContainerStyle={styles.formContainer}
           >
             <Input
-              label={postType === 'story' ? 'Headline (optional)' : 'Headline'}
+              label={composerCopy.titleLabel}
               value={title}
               onChangeText={setTitle}
-              placeholder="Add a headline"
+              placeholder={composerCopy.titlePlaceholder}
               returnKeyType="next"
             />
             <Input
-              label={postType === 'story' ? 'Your story' : 'Your post'}
+              label={composerCopy.contentLabel}
               value={content}
               onChangeText={setContent}
-              placeholder={postType === 'story' ? 'Share your experience...' : 'Write your post...'}
+              placeholder={composerCopy.contentPlaceholder}
               multiline
               numberOfLines={6}
               style={styles.storyInput}
             />
+
+            {postType === 'project' ? (
+              <View style={styles.typeFields}>
+                <Text style={styles.sectionLabel}>Build details</Text>
+                <Input label="Live demo link" value={demoUrl} onChangeText={setDemoUrl} placeholder="https://" autoCapitalize="none" keyboardType="url" />
+                <Input label="GitHub link" value={githubUrl} onChangeText={setGithubUrl} placeholder="https://github.com/..." autoCapitalize="none" keyboardType="url" />
+                <Input label="Looking for collaborators" value={collaborationNeedsInput} onChangeText={setCollaborationNeedsInput} placeholder="Backend developer, UI designer" />
+                {renderSkillsField()}
+              </View>
+            ) : null}
+
+            {postType === 'service' ? (
+              <View style={styles.typeFields}>
+                <Text style={styles.sectionLabel}>Service details</Text>
+                <Input label="Service category *" value={serviceCategory} onChangeText={setServiceCategory} placeholder="Design, tutoring, development" />
+                <Input label="Pricing" value={servicePricing} onChangeText={setServicePricing} placeholder="Free or starting price" />
+                <Input label="Availability" value={serviceAvailability} onChangeText={setServiceAvailability} placeholder="e.g. 10 hrs/week" />
+                {renderSkillsField()}
+              </View>
+            ) : null}
+
+            {postType === 'idea' ? (
+              <View style={styles.typeFields}>
+                <Text style={styles.sectionLabel}>Idea details</Text>
+                <Input label="Problem statement" value={problemStatement} onChangeText={setProblemStatement} placeholder="What problem does this address?" multiline numberOfLines={2} />
+                <Input label="Proposed solution" value={proposedSolution} onChangeText={setProposedSolution} placeholder="How could it be solved?" multiline numberOfLines={2} />
+                <View style={styles.fieldSection}>
+                  <Text style={styles.sectionLabel}>Roles needed</Text>
+                  <View style={styles.rolesGrid}>
+                    {AVAILABLE_ROLES.map((role) => (
+                      <Chip key={role} label={role} selected={selectedRoles.includes(role)} onPress={() => toggleRole(role)} />
+                    ))}
+                  </View>
+                </View>
+                {renderSkillsField()}
+              </View>
+            ) : null}
+
+            {postType === 'event_collab' ? (
+              <View style={styles.typeFields}>
+                <Text style={styles.sectionLabel}>Event collaboration details</Text>
+                <Input label="Event name / host club" value={eventName} onChangeText={setEventName} placeholder="Event or club name" />
+                <Input label="Roles / help needed" value={eventRoleNeeded} onChangeText={setEventRoleNeeded} placeholder="Volunteers, mentors, designers" />
+                <Input label="Target date / deadline" value={eventDate} onChangeText={setEventDate} placeholder="Optional" />
+              </View>
+            ) : null}
 
             <View style={styles.tagsSection}>
               <Text style={styles.sectionLabel}>Tags</Text>
@@ -352,15 +487,15 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 
             <View style={styles.certificateSection}>
               <View style={styles.sectionHeadingRow}>
-                <Text style={styles.sectionLabel}>Certificates</Text>
+                <Text style={styles.sectionLabel}>{composerCopy.linkLabel}</Text>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="Add certificate"
+                  accessibilityLabel={composerCopy.addLinkLabel}
                   onPress={() => { setCertificateInputOpen(true); setCertificateError(''); }}
                   style={styles.addCertificateButton}
                 >
                   <Ionicons name="add" size={17} color={Colors.primary} />
-                  <Text style={styles.addCertificateText}>Add certificate</Text>
+                  <Text style={styles.addCertificateText}>{composerCopy.addLinkLabel}</Text>
                 </TouchableOpacity>
               </View>
               {certificateLinks.map((link) => (
@@ -369,7 +504,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
                   <Text style={styles.certificateLink} numberOfLines={1}>{link}</Text>
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel="Remove certificate"
+                    accessibilityLabel={`Remove ${composerCopy.linkLabel.toLowerCase()}`}
                     onPress={() => setCertificateLinks((current) => current.filter((value) => value !== link))}
                     style={styles.certificateRemove}
                   >
@@ -380,7 +515,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
               {certificateInputOpen ? (
                 <View style={styles.certificateInputRow}>
                   <Input
-                    label="Certificate URL"
+                    label={composerCopy.linkInputLabel}
                     value={certificateDraft}
                     onChangeText={(value) => { setCertificateDraft(value); setCertificateError(''); }}
                     placeholder="Paste an HTTPS link"
@@ -418,75 +553,10 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 
             {moreDetailsExpanded ? (
               <View style={styles.moreDetailsContent}>
-                <View style={styles.fieldSection}>
-                  <Text style={styles.sectionLabel}>Skills</Text>
-                  <View style={styles.chips}>
-                    {skills.map((skill) => (
-                      <View key={skill.toLocaleLowerCase()} style={styles.chip}>
-                        <Text style={styles.chipText}>{skill}</Text>
-                        <TouchableOpacity
-                          accessibilityRole="button"
-                          accessibilityLabel={`Remove skill ${skill}`}
-                          onPress={() => setSkills((current) => current.filter((value) => value !== skill))}
-                          style={styles.chipRemove}
-                        >
-                          <Ionicons name="close" size={15} color={Colors.textMuted} />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-                  </View>
-                  <Input
-                    label="Add a skill"
-                    value={skillDraft}
-                    onChangeText={(value) => updateChipDraft(value, setSkillDraft, setSkills)}
-                    placeholder="Type a skill and press Enter"
-                    returnKeyType="done"
-                    onSubmitEditing={commitSkill}
-                    containerStyle={styles.chipInput}
-                  />
-                </View>
-
-                {postType === 'idea' ? (
-                  <>
-                    <Input label="Problem statement" value={problemStatement} onChangeText={setProblemStatement} placeholder="Optional" multiline numberOfLines={2} />
-                    <Input label="Proposed solution" value={proposedSolution} onChangeText={setProposedSolution} placeholder="Optional" multiline numberOfLines={2} />
-                    <View style={styles.fieldSection}>
-                      <Text style={styles.sectionLabel}>Roles needed</Text>
-                      <View style={styles.rolesGrid}>
-                        {AVAILABLE_ROLES.map((role) => (
-                          <Chip key={role} label={role} selected={selectedRoles.includes(role)} onPress={() => toggleRole(role)} />
-                        ))}
-                      </View>
-                    </View>
-                  </>
-                ) : null}
-
-                {postType === 'service' ? (
-                  <>
-                    <Input label="Service category" value={serviceCategory} onChangeText={setServiceCategory} placeholder="Design, tutoring, development" />
-                    <Input label="Pricing" value={servicePricing} onChangeText={setServicePricing} placeholder="Free or starting price" />
-                    <Input label="Availability" value={serviceAvailability} onChangeText={setServiceAvailability} placeholder="e.g. 10 hrs/week" />
-                  </>
-                ) : null}
-
-                {postType === 'event_collab' ? (
-                  <>
-                    <Input label="Event name / host club" value={eventName} onChangeText={setEventName} placeholder="Event or club name" />
-                    <Input label="Roles / help needed" value={eventRoleNeeded} onChangeText={setEventRoleNeeded} placeholder="Volunteers, mentors, designers" />
-                    <Input label="Target date / deadline" value={eventDate} onChangeText={setEventDate} placeholder="Optional" />
-                  </>
-                ) : null}
-
-                {postType === 'project' ? (
-                  <>
-                    <Input label="Live demo link" value={demoUrl} onChangeText={setDemoUrl} placeholder="https://" autoCapitalize="none" keyboardType="url" />
-                    <Input label="GitHub link" value={githubUrl} onChangeText={setGithubUrl} placeholder="https://github.com/..." autoCapitalize="none" keyboardType="url" />
-                    <Input label="Collaboration needs" value={collaborationNeedsInput} onChangeText={setCollaborationNeedsInput} placeholder="Backend developer, UI designer" />
-                  </>
-                ) : null}
+                {!primarySkills ? renderSkillsField() : null}
 
                 <Input
-                  label="Other links"
+                  label="Additional links"
                   value={linksInput}
                   onChangeText={setLinksInput}
                   placeholder="Paste links separated by spaces or commas"
@@ -500,7 +570,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 
           <View style={styles.footer}>
             <Button
-              title={postType === 'project' ? 'Share Build' : postType === 'service' ? 'Publish Service' : 'Publish Post'}
+              title={composerCopy.submitLabel}
               variant="primary"
               size="md"
               onPress={handleSubmit}
@@ -588,6 +658,10 @@ const styles = StyleSheet.create({
   storyInput: {
     minHeight: 160,
     textAlignVertical: 'top',
+  },
+  typeFields: {
+    gap: Spacing.md,
+    marginBottom: Spacing.md,
   },
   sectionLabel: {
     fontSize: Typography.footnote,

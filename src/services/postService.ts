@@ -49,6 +49,7 @@ function mapPost(row: any, profile: any = {}): CommunityPost {
     createdAt: row.created_at, createdAtTimestamp: new Date(row.created_at).getTime(), category: row.category && row.category !== postType ? row.category : undefined,
     tags: row.tags || [], images: row.image_urls || (row.image_url ? [row.image_url] : []),
     links: row.links || [], attachments: row.attachments || [], metadata: row.metadata || {},
+    skills: Array.isArray(metadata.skills) ? metadata.skills.filter((skill: unknown): skill is string => typeof skill === 'string') : undefined,
     problemStatement: metadata.problemStatement, proposedSolution: metadata.proposedSolution,
     targetAudience: metadata.targetAudience, stage: metadata.stage, rolesNeeded: metadata.rolesNeeded,
     githubUrl: metadata.githubUrl, demoUrl: metadata.demoUrl, technologies: metadata.technologies,
