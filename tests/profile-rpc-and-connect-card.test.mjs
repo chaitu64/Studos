@@ -55,7 +55,12 @@ test('service card fills the available deck area instead of collapsing above its
 });
 
 test('Connect renders compact cards, actions, and separate no-results states', () => {
-  assert.match(connect, /candidates\.length === 0 \? <View style=\{styles\.resultsArea\}><EmptyState/);
+  assert.match(connect, /<View testID="connect-results-area" style=\{styles\.resultsArea\}>[\s\S]*<FlatList/);
+  assert.match(connect, /resultsArea: \{ flex: 1, minHeight: 0/);
+  assert.match(connect, /resultsList: \{ flex: 1, minHeight: 0/);
+  assert.match(connect, /resultsContent: \{[^}]*flexGrow: 1/);
+  assert.match(connect, /error \? <View style=\{styles\.emptyResults\}><EmptyState/);
+  assert.match(connect, /candidates\.length === 0 \? <View style=\{styles\.emptyResults\}><EmptyState/);
   assert.match(connect, /const renderCandidate = \(\{ item \}: \{ item: DiscoveryItem \}\)/);
   assert.match(connect, /onPress=\{\(\) => openDetails\(item\)\}/);
   assert.match(connect, /onPress=\{\(\) => pass\(item\)\}/);

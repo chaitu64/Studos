@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -38,12 +38,11 @@ const postFromService = (service: StudentService): CommunityPost => ({
 
 export default function ConnectExperience() {
   const routeParams = useLocalSearchParams<{ section?: string; search?: string; editServiceId?: string }>();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { user, refreshAll } = useApp();
   const [serviceRows, setServiceRows] = useState<StudentService[]>([]);
   const [savedServiceIds, setSavedServiceIds] = useState<Set<string>>(new Set());
-  const [resultsViewportHeight, setResultsViewportHeight] = useState(0);
   const [openingRows, setOpeningRows] = useState<StudentTeamOpening[]>([]);
+  const [resultsViewportHeight, setResultsViewportHeight] = useState(0);
   const [serviceState, setServiceState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [openingState, setOpeningState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [serviceError, setServiceError] = useState('');
@@ -80,6 +79,7 @@ export default function ConnectExperience() {
   const [createError, setCreateError] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const search = section === 'services' ? serviceSearch : teammateSearch;
   const setSearch = (value: string) => section === 'services' ? setServiceSearch(value) : setTeammateSearch(value);
 
@@ -260,6 +260,27 @@ export default function ConnectExperience() {
     }
     void loadDiscoveryRecords();
   };
+  const onRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      if (section === 'teammates' && teammateView === 'students') {
+        const page = await studentDirectoryService.list({ limit: 300, openToTeams: true, completedOnly: true, excludeAuthUserId: user.id });
+        setTeamProfiles(page.students);
+        setTeamPeopleState('ready');
+        setTeamPeopleError('');
+      } else {
+        await loadDiscoveryRecords();
+      }
+    } catch (cause) {
+      if (section === 'teammates' && teammateView === 'students') {
+        setTeamPeopleError(cause instanceof Error ? cause.message : 'Could not load team discovery.');
+        setTeamPeopleState('error');
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const openCreate = (kind: 'service' | 'opening') => {
     setEditingServiceId(null); setCreateKind(kind); setCreateError(''); setFormTitle(''); setFormCategory(''); setFormDescription(''); setFormPrice(''); setFormRole(''); setFormSkills(''); setFormOpenings('1'); setFormVisibility('public');
   };
@@ -302,8 +323,7 @@ export default function ConnectExperience() {
     { text: 'Delete', style: 'destructive', onPress: () => { void studentServicesService.remove(service.id.replace(/^service:/, '')).then(async () => { await refreshAll(); await loadDiscoveryRecords(); }).catch((cause) => Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.')); } },
   ]);
   const displayName = (item: DiscoveryItem) => item.kind === 'person' ? item.person.author.name : item.post.type === 'service' ? item.post.title : item.post.eventName || item.post.title;
-  const singleDiscoveryCardMinHeight = Math.max(280, resultsViewportHeight - 21 - 84, windowHeight - (windowWidth > 600 ? 442 : 280) - 84);
-
+  const stretchedListItemStyle = resultsViewportHeight > 0 ? { height: resultsViewportHeight } : undefined;
   const renderCandidate = ({ item }: { item: DiscoveryItem }) => {
     if (section === 'services' && item.kind === 'post' && item.post.type === 'service') {
       const id = item.post.id.replace(/^service:/, '');
@@ -311,61 +331,60 @@ export default function ConnectExperience() {
       if (!service) return null;
       const isOwner = service.provider.id === user.id;
       const saved = savedServiceIds.has(id);
-      return <>
-        <View style={[styles.discoveryCard, styles.serviceCard, candidates.length === 1 && styles.singleServiceCard, candidates.length === 1 && { minHeight: singleDiscoveryCardMinHeight }]}>
+      const providerMeta = [service.provider.college, service.provider.branchYear || service.provider.role].filter(Boolean).join(' · ');
+      return <View style={[styles.listItem, stretchedListItemStyle]}>
+        <View style={[styles.discoveryCard, styles.serviceCard]}>
           <View style={styles.serviceKindRow}>
-            <View style={styles.serviceIconTile}><Ionicons name="construct-outline" size={28} color={Colors.textMuted}/></View>
-            <View style={styles.serviceKindCopy}><Text style={styles.serviceEyebrow}>Student service</Text><Text style={styles.serviceCategory} numberOfLines={2}>{service.category}</Text></View>
+            <View style={styles.serviceIconTile}><Ionicons name="construct-outline" size={21} color={Colors.textMuted}/></View>
+            <View style={styles.serviceKindCopy}><Text style={styles.serviceTitle}>{service.title}</Text><Text style={styles.serviceCategory} numberOfLines={2}>{service.category || 'Student service'}</Text></View>
           </View>
-          <Text style={styles.serviceTitle}>{service.title}</Text>
           <View style={styles.serviceDescriptionBlock}>
             <Text style={styles.serviceSectionLabel}>What&apos;s offered</Text>
             <Text style={styles.serviceDescription}>{service.description || 'No description provided.'}</Text>
           </View>
-          {service.startingPrice != null ? <View style={styles.servicePriceRow}><Ionicons name="pricetag-outline" size={20} color={Colors.textMuted}/><Text style={styles.servicePrice}>{service.startingPrice === 0 ? 'Free' : `Starting at ₹${service.startingPrice.toLocaleString('en-IN')}`}</Text></View> : null}
+          {service.startingPrice != null ? <View style={styles.servicePriceRow}><Ionicons name="pricetag-outline" size={17} color={Colors.textMuted}/><Text style={styles.servicePrice}>{service.startingPrice === 0 ? 'Free' : `Starting at ₹${service.startingPrice.toLocaleString('en-IN')}`}</Text></View> : null}
           <View style={styles.serviceDivider}/>
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${service.provider.name}'s profile`} onPress={() => router.push(`/student/real/${service.provider.id}` as never)} style={styles.serviceProviderRow}>
-            <Avatar uri={service.provider.avatar} name={service.provider.name} size={56}/>
+            <Avatar uri={service.provider.avatar} name={service.provider.name} size={46}/>
             <View style={styles.serviceProviderCopy}>
-              <Text style={styles.serviceProviderLabel}>Provider</Text>
               <Text style={styles.serviceProviderName}>{service.provider.name}</Text>
-              {service.provider.branchYear || service.provider.role ? <Text style={styles.serviceProviderMeta}>{service.provider.branchYear || service.provider.role}</Text> : null}
+              {providerMeta ? <Text style={styles.serviceProviderMeta}>{providerMeta}</Text> : null}
             </View>
           </Pressable>
         </View>
         <View style={[styles.cardActions, styles.serviceCardActions]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Unsave service' : 'Save service'} accessibilityState={{ selected: saved }} onPress={() => void toggleServiceSave(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={19} color={saved ? Colors.primary : Colors.textSecondary}/><Text style={styles.serviceCardActionText}>{saved ? 'Saved' : 'Save'}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Unsave service' : 'Save service'} accessibilityState={{ selected: saved }} onPress={() => void toggleServiceSave(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={saved ? Colors.primary : Colors.textSecondary}/><Text style={styles.serviceCardActionText}>{saved ? 'Saved' : 'Save'}</Text></Pressable>
           {isOwner ? <>
-            <Pressable accessibilityRole="button" onPress={() => editService(service)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="create-outline" size={18} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Edit</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={() => deleteService(service)} style={[styles.cardAction, styles.serviceCardAction, styles.deleteCardAction]}><Ionicons name="trash-outline" size={18} color={Colors.error}/><Text style={[styles.serviceCardActionText, styles.deleteText]}>Delete</Text></Pressable>
-          </> : <Pressable accessibilityRole="button" accessibilityLabel="Contact service provider" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="chatbubble-outline" size={20} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Contact</Text></Pressable>}
-          <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="arrow-forward" size={20} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>View details</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => editService(service)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="create-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Edit</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => deleteService(service)} style={[styles.cardAction, styles.serviceCardAction, styles.deleteCardAction]}><Ionicons name="trash-outline" size={17} color={Colors.error}/><Text style={[styles.serviceCardActionText, styles.deleteText]}>Delete</Text></Pressable>
+          </> : <Pressable accessibilityRole="button" accessibilityLabel="Contact service provider" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Contact</Text></Pressable>}
+          <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="arrow-forward" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>View details</Text></Pressable>
         </View>
-      </>;
+      </View>;
     }
     if (item.kind === 'person') {
       const profile = item.person.profile;
       const skills = unique(item.person.skills.length ? item.person.skills : profile?.skills || []).slice(0, 5);
       const interests = unique(profile?.interests || []).join(' · ');
       const studyDetails = [profile?.degree, profile?.studyYear ? `Year ${profile.studyYear}` : '', profile?.gradYear ? `Class of ${profile.gradYear}` : ''].filter(Boolean).join(' · ');
-      return <>
-        <View style={[styles.discoveryCard, styles.profileCard, candidates.length === 1 && styles.singleTeamCard, candidates.length === 1 && { minHeight: singleDiscoveryCardMinHeight }]}>
+      return <View style={[styles.listItem, stretchedListItemStyle]}>
+        <View style={[styles.discoveryCard, styles.profileCard]}>
           <View style={styles.profileHero}>
-            <Avatar uri={item.person.author.avatar} name={item.person.author.name} size={88}/>
+            <Avatar uri={item.person.author.avatar} name={item.person.author.name} size={52}/>
             <View style={styles.personCardCopy}>
               <Text style={styles.personCardName}>{item.person.author.name}</Text>
               <Text style={styles.personCardBranch}>{profile?.branch || profile?.degree || 'Student'}</Text>
               <Text style={styles.personCardCollege}>{profile?.college || 'College not provided'}</Text>
             </View>
           </View>
-          {profile?.openToTeams ? <View style={[styles.openBadge, styles.profileOpenBadge]}><Ionicons name="people-outline" size={15} color={Colors.primary}/><Text style={styles.openBadgeText}>Open to Teams</Text></View> : null}
+          {profile?.openToTeams ? <View style={[styles.openBadge, styles.profileOpenBadge]}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.openBadgeText}>Open to Teams</Text></View> : null}
           <Text style={styles.profileSectionTitle}>Student profile</Text>
           <View style={styles.profileSection}>
             <Text style={styles.profileLabel}>TOP SKILLS</Text>
             {skills.length ? <View style={styles.profileSkillRow}>{skills.map((skill) => <Text key={skill} style={styles.profileSkillTag}>{skill}</Text>)}</View> : <Text style={styles.profileDetailText}>No skills listed</Text>}
           </View>
           {studyDetails ? <View style={styles.profileStudyCard}>
-            <View style={styles.profileStudyIcon}><Ionicons name="school-outline" size={22} color={Colors.primary}/></View>
+            <View style={styles.profileStudyIcon}><Ionicons name="school-outline" size={18} color={Colors.primary}/></View>
             <View style={styles.profileInfoCopy}><Text style={styles.profileLabel}>STUDY</Text><Text style={styles.profileInfoValue}>{studyDetails}</Text></View>
           </View> : null}
           {interests ? <View style={styles.profileSection}>
@@ -378,18 +397,18 @@ export default function ConnectExperience() {
           </View> : null}
         </View>
         <View style={styles.teamCardActions}>
-          <Pressable accessibilityRole="button" onPress={() => pass(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="close-outline" size={18} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>Pass</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="person-outline" size={18} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View profile</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={18} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => pass(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="close-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>Pass</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="person-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View profile</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable>
         </View>
-      </>;
+      </View>;
     }
     const isOwner = item.post.author.identity?.type === 'real' && item.post.author.identity.id === user.id;
     const openingSkills = unique(item.post.skills || []).slice(0, 5);
-    return <>
-      <View style={[styles.discoveryCard, styles.teamOpeningCard, candidates.length === 1 && styles.singleTeamCard, candidates.length === 1 && { minHeight: singleDiscoveryCardMinHeight }]}>
+    return <View style={[styles.listItem, stretchedListItemStyle]}>
+      <View style={[styles.discoveryCard, styles.teamOpeningCard]}>
         <View style={styles.teamOpeningHeader}>
-          <Avatar uri={item.post.author.avatar} name={item.post.author.name} size={60}/>
+          <Avatar uri={item.post.author.avatar} name={item.post.author.name} size={48}/>
           <View style={styles.personCardCopy}>
             <Text style={styles.teamOpeningEyebrow}>{item.post.eventName || 'Team opening'}</Text>
             <Text style={styles.teamOpeningAuthor}>{item.post.author.name}</Text>
@@ -406,28 +425,35 @@ export default function ConnectExperience() {
           <View style={styles.profileSkillRow}>{openingSkills.map((skill) => <Text key={skill} style={styles.profileSkillTag}>{skill}</Text>)}</View>
         </View> : null}
         <View style={styles.openingsMetaCard}>
-          <View style={styles.profileStudyIcon}><Ionicons name="people-outline" size={21} color={Colors.primary}/></View>
+          <View style={styles.profileStudyIcon}><Ionicons name="people-outline" size={18} color={Colors.primary}/></View>
           <View style={styles.profileInfoCopy}><Text style={styles.profileLabel}>OPEN POSITIONS</Text><Text style={styles.profileInfoValue}>{item.post.openPositions ?? 1} {item.post.openPositions === 1 ? 'role' : 'roles'} available</Text></View>
         </View>
       </View>
       <View style={styles.teamCardActions}>
-        <Pressable accessibilityRole="button" onPress={() => pass(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="close-outline" size={18} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>Pass</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="document-text-outline" size={18} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View details</Text></Pressable>
-        {!isOwner ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={18} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable> : null}
+        <Pressable accessibilityRole="button" onPress={() => pass(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="close-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>Pass</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="document-text-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View details</Text></Pressable>
+        {!isOwner ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable> : null}
       </View>
-    </>;
+    </View>;
   };
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <Header hideGreeting showSearch={false} />
+    <View testID="connect-active-content" style={styles.content}>
     <View style={styles.segmentRow}>{sections.map((entry) => <Pressable key={entry.id} accessibilityRole="tab" accessibilityState={{ selected: section === entry.id }} onPress={() => { setSection(entry.id); setSkipped([]); setRequested([]); }} style={[styles.segment, section === entry.id && styles.segmentActive]}><Ionicons name={entry.icon} size={16} color={section === entry.id ? Colors.primary : Colors.textMuted}/><Text style={[styles.segmentText, section === entry.id && styles.segmentTextActive]}>{entry.title}</Text></Pressable>)}</View>
     <View style={styles.toolbarRow}>
-      <View style={styles.searchRow}><Ionicons name="search-outline" size={17} color={Colors.textMuted}/><TextInput accessibilityLabel={section === 'services' ? 'Search services' : 'Search students and skills'} value={search} onChangeText={setSearch} placeholder={section === 'services' ? 'Search services...' : 'Search students, skills...'} placeholderTextColor={Colors.textMuted} style={styles.search}/>{search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Ionicons name="close-circle" size={18} color={Colors.textMuted}/></Pressable> : null}</View>
-      {section === 'services' ? <Pressable accessibilityRole="button" onPress={() => openCreate('service')} style={styles.addAction}><Ionicons name="add" size={17} color={Colors.textOnPrimary}/><Text style={styles.addActionText}>Add Service</Text></Pressable> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Open filters'} accessibilityState={{ expanded: filtersOpen }} onPress={openFilters} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}><Ionicons name="options-outline" size={19} color={activeFilterCount ? Colors.primary : Colors.textSecondary}/>{activeFilterCount ? <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{activeFilterCount}</Text></View> : null}</Pressable>
+      <View style={styles.searchRow}><Ionicons name="search-outline" size={18} color={Colors.textMuted}/><TextInput accessibilityLabel={section === 'services' ? 'Search services' : 'Search students and skills'} value={search} onChangeText={setSearch} placeholder={section === 'services' ? 'Search services...' : 'Search students, skills...'} placeholderTextColor={Colors.textMuted} style={styles.search}/>{search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Ionicons name="close-circle" size={18} color={Colors.textMuted}/></Pressable> : null}</View>
+      <Pressable accessibilityRole="button" accessibilityLabel={section === 'services' ? 'Add service' : 'Post role'} accessibilityHint={section === 'services' ? 'Opens the service form' : 'Opens the role form'} onPress={() => openCreate(section === 'services' ? 'service' : 'opening')} style={styles.addAction}><Ionicons name="add" size={20} color={Colors.textOnPrimary}/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Open filters'} accessibilityHint="Opens filter options" accessibilityState={{ expanded: filtersOpen }} onPress={openFilters} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}><Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.primary : Colors.textSecondary}/>{activeFilterCount ? <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{activeFilterCount}</Text></View> : null}</Pressable>
     </View>
-    {section === 'teammates' ? <View style={styles.subsectionTabs}>{(['students', 'roles'] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: teammateView === value }} onPress={() => { setTeammateView(value); setSkipped([]); setRequested([]); }} style={[styles.subsectionTab, teammateView === value && styles.subsectionTabSelected]}><Text style={[styles.subsectionText, teammateView === value && styles.subsectionTextSelected]}>{value === 'students' ? 'Open to Teams' : 'Open roles'}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => openCreate('opening')} style={styles.addRoleAction}><Ionicons name="add" size={15} color={Colors.textOnPrimary}/><Text style={styles.addActionText}>Post role</Text></Pressable></View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll} contentContainerStyle={styles.categoryRow}>{['All', ...serviceCategories].map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: serviceCategory === category }} onPress={() => setServiceCategory(category)} style={[styles.categoryPill, serviceCategory === category && styles.categoryPillActive]}><Text style={[styles.categoryText, serviceCategory === category && styles.categoryTextActive]}>{category}</Text></Pressable>)}</ScrollView>}
-    {loading ? <View style={styles.resultsArea}><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View></View> : error ? <View style={styles.resultsArea}><EmptyState icon="cloud-offline-outline" title={`Couldn't load ${sectionTitle.toLowerCase()}`} description={error} actionTitle="Retry" onAction={retryCurrent} style={styles.empty}/></View> : candidates.length === 0 ? <View style={styles.resultsArea}><EmptyState icon={section === 'services' ? 'construct-outline' : 'people-outline'} title={allItems.length ? 'No matching results' : section === 'services' ? 'No services yet' : teammateView === 'students' ? 'No teammates available' : 'No open roles'} description={allItems.length ? 'Try a different search or adjust your filters.' : section === 'services' ? 'Student services will appear here when they are shared.' : teammateView === 'students' ? 'Students who enable Open to Teams appear here.' : 'Team openings will appear here when students share them.'} actionTitle={allItems.length ? 'Clear search and filters' : section === 'services' ? 'Add Service' : 'Refresh'} onAction={() => { if (allItems.length) { setSearch(''); setServiceCategory('All'); setServiceFilters(emptyServiceFilters); setTeammateFilters(emptyTeammateFilters); } else if (section === 'services') openCreate('service'); else retryCurrent(); }} style={styles.empty}/></View> : <FlatList data={candidates} keyExtractor={(item) => item.id} renderItem={renderCandidate} style={styles.resultsList} contentContainerStyle={styles.resultsContent} onLayout={(event) => { const nextHeight = Math.round(event.nativeEvent.layout.height); setResultsViewportHeight((current) => current === nextHeight ? current : nextHeight); }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} ListFooterComponent={skipped.length ? <Pressable accessibilityRole="button" onPress={() => setSkipped([])} style={styles.undo}><Ionicons name="arrow-undo-outline" size={15} color={Colors.primary}/><Text style={styles.undoText}>Undo passed suggestions</Text></Pressable> : undefined} />}
+    {section === 'teammates' ? <View style={styles.subsectionTabs}>{(['students', 'roles'] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: teammateView === value }} onPress={() => { setTeammateView(value); setSkipped([]); setRequested([]); }} style={[styles.subsectionTab, teammateView === value && styles.subsectionTabSelected]}><Text style={[styles.subsectionText, teammateView === value && styles.subsectionTextSelected]}>{value === 'students' ? 'Open to Teams' : 'Open roles'}</Text></Pressable>)}</View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll} contentContainerStyle={styles.categoryRow}>{['All', ...serviceCategories].map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: serviceCategory === category }} onPress={() => setServiceCategory(category)} style={[styles.categoryPill, serviceCategory === category && styles.categoryPillActive]}><Text style={[styles.categoryText, serviceCategory === category && styles.categoryTextActive]}>{category}</Text></Pressable>)}</ScrollView>}
+    <View testID="connect-results-area" style={styles.resultsArea}>
+      {loading ? <View style={styles.loadingResults}><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View></View>
+        : error ? <View style={styles.emptyResults}><EmptyState icon="cloud-offline-outline" title={`Couldn't load ${sectionTitle.toLowerCase()}`} description={error} actionTitle="Retry" onAction={retryCurrent} style={styles.empty}/></View>
+          : candidates.length === 0 ? <View style={styles.emptyResults}><EmptyState icon={section === 'services' ? 'construct-outline' : 'people-outline'} title={allItems.length ? 'No matching results' : section === 'services' ? 'No services yet' : teammateView === 'students' ? 'No teammates available' : 'No open roles'} description={allItems.length ? 'Try a different search or adjust your filters.' : section === 'services' ? 'Student services will appear here when they are shared.' : teammateView === 'students' ? 'Students who enable Open to Teams appear here.' : 'Team openings will appear here when students share them.'} actionTitle={allItems.length ? 'Clear search and filters' : section === 'services' ? 'Add Service' : 'Refresh'} onAction={() => { if (allItems.length) { setSearch(''); setServiceCategory('All'); setServiceFilters(emptyServiceFilters); setTeammateFilters(emptyTeammateFilters); } else if (section === 'services') openCreate('service'); else retryCurrent(); }} style={styles.empty}/></View>
+            : <FlatList testID="connect-results-list" data={candidates} keyExtractor={(item) => item.id} renderItem={renderCandidate} style={styles.resultsList} contentContainerStyle={styles.resultsContent} onLayout={(event) => setResultsViewportHeight(Math.max(0, Math.round(event.nativeEvent.layout.height)))} pagingEnabled={true} snapToInterval={resultsViewportHeight > 0 ? resultsViewportHeight + 11 : undefined} snapToAlignment="start" decelerationRate="fast" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={Colors.primary} colors={[Colors.primary]} />} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} bounces={true} alwaysBounceVertical={true} overScrollMode="always" nestedScrollEnabled={true} scrollEventThrottle={16} ListFooterComponent={skipped.length ? <Pressable accessibilityRole="button" onPress={() => setSkipped([])} style={styles.undo}><Ionicons name="arrow-undo-outline" size={15} color={Colors.primary}/><Text style={styles.undoText}>Undo passed suggestions</Text></Pressable> : undefined} />}
+    </View>
+    </View>
     <Modal visible={filtersOpen} transparent animationType="slide" onRequestClose={() => setFiltersOpen(false)}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.filterSheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Filter services' : 'Filter teammates'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterFields}>{section === 'services' ? <><Text style={styles.inputLabel}>Price range (â‚¹)</Text><View style={styles.priceFields}><TextInput accessibilityLabel="Minimum price" value={(filterDraft as ServiceFilters).minimumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), minimumPrice: value }))} keyboardType="decimal-pad" placeholder="Minimum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/><TextInput accessibilityLabel="Maximum price" value={(filterDraft as ServiceFilters).maximumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), maximumPrice: value }))} keyboardType="decimal-pad" placeholder="Maximum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/></View><Text style={styles.sheetMuted}>Category is selected from the chips above the results.</Text></> : <>{([['college', 'College'], ['branch', 'Branch or major'], ['studyYear', 'Study year'], ['skill', 'Skill']] as const).map(([key, label]) => <View key={key}><Text style={styles.inputLabel}>{label}</Text><TextInput accessibilityLabel={label} value={(filterDraft as TeammateFilters)[key]} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as TeammateFilters), [key]: value }))} placeholder={`Any ${label.toLowerCase()}`} placeholderTextColor={Colors.textMuted} style={styles.formInput}/></View>)}</>}</ScrollView><View style={styles.filterFooter}><Pressable accessibilityRole="button" onPress={clearFilters} style={styles.clearFilters}><Text style={styles.clearFiltersText}>Clear</Text></Pressable><Pressable accessibilityRole="button" onPress={applyFilters} style={styles.applyFilters}><Text style={styles.applyFiltersText}>Apply filters</Text></Pressable></View></KeyboardAvoidingView></View></Modal>
     <Modal visible={Boolean(requestItem)} transparent animationType="slide" onRequestClose={() => { setRequestItem(null); setRequestUnavailable(''); }}><View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Interested in this service?' : section === 'teammates' && requestItem?.kind === 'post' ? 'Request to join' : 'Send a connect request'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setRequestItem(null); setRequestUnavailable(''); }}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>{requestItem ? <><Text style={styles.sheetSub}>{displayName(requestItem)}</Text>{requestItem.kind === 'post' && requestItem.post.servicePricing ? <Text style={styles.sheetMuted}>{requestItem.post.servicePricing} Â· No purchase or payment is created by this request.</Text> : null}{requestItem.kind === 'person' && requestItem.person.identity?.type === 'demo' ? <Text style={styles.sheetMuted}>This demo profile cannot receive a request through STUDOS.</Text> : null}{requestUnavailable ? <Text style={styles.unavailableNotice}>{requestUnavailable}</Text> : null}<Text style={styles.inputLabel}>{section === 'teammates' && requestItem.kind === 'post' ? 'Introduce your relevant skills' : 'Message'}</Text><TextInput value={message} onChangeText={setMessage} placeholder={section === 'services' ? 'Describe what you need, timeline, and detailsâ€¦' : 'Share a short introductionâ€¦'} placeholderTextColor={Colors.textMuted} multiline maxLength={2000} style={styles.messageInput}/><Text style={styles.sheetMuted}>A request stays pending until the recipient responds. It does not create membership or a purchase.</Text><Pressable accessibilityRole="button" onPress={() => void submitRequest()} disabled={(section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')} style={[styles.submit, ((section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')) && styles.disabled]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Send Request</Text>}</Pressable></> : null}</View></View></Modal>
     <Modal visible={Boolean(detailItem)} transparent animationType="fade" onRequestClose={() => setDetailItem(null)}><View style={styles.scrim}><View style={styles.detailSheet}><Pressable accessibilityRole="button" onPress={() => setDetailItem(null)} style={styles.closeDetail}><Ionicons name="close" size={21} color={Colors.textMuted}/></Pressable>{detailItem ? <><Text style={styles.sheetTitle}>{displayName(detailItem)}</Text><Text style={styles.sheetSub}>{detailItem.kind === 'person' ? [detailItem.person.profile?.degree, detailItem.person.profile?.branch, detailItem.person.profile?.college].filter(Boolean).join(' Â· ') : [detailItem.post.category, detailItem.post.author.name].filter(Boolean).join(' Â· ')}</Text><ScrollView style={{ maxHeight: 360 }}><Text style={styles.detailBody}>{detailItem.kind === 'person' ? detailItem.person.profile?.shortBio || 'No public biography has been added.' : detailItem.post.content}</Text>{detailItem.kind === 'person' ? <Text style={styles.detailBody}>{unique(detailItem.person.skills).join(' Â· ')}</Text> : <Text style={styles.detailBody}>{unique(detailItem.post.skills || []).join(' Â· ')}</Text>}</ScrollView></> : null}</View></View></Modal>
@@ -445,101 +471,99 @@ export default function ConnectExperience() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  segmentRow: { maxWidth: 760, width: '100%', alignSelf: 'center', flexDirection: 'row', paddingHorizontal: Spacing.screenPadding, gap: 4, marginTop: 1 },
+  content: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch', paddingHorizontal: Spacing.screenPadding },
+  segmentRow: { width: '100%', flexShrink: 0, flexDirection: 'row', gap: 4, marginTop: 1 },
   segment: { flex: 1, minWidth: 0, minHeight: 42, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 6, borderBottomWidth: 2, borderBottomColor: 'transparent' },
   segmentActive: { borderBottomColor: Colors.primary },
   segmentText: { color: Colors.textMuted, fontSize: 13, fontWeight: Typography.medium },
   segmentTextActive: { color: Colors.textPrimary },
-  toolbarRow: { maxWidth: 760, width: '100%', alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingTop: 5, paddingBottom: 3, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  toolbarRow: { width: '100%', flexShrink: 0, paddingTop: 4, paddingBottom: 4, flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchRow: { flex: 1, minWidth: 0, height: 44, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 11, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
-  search: { flex: 1, minWidth: 0, color: Colors.textPrimary, fontSize: 14, paddingVertical: 6, outlineStyle: 'none' as any },
+  search: { flex: 1, minWidth: 0, color: Colors.textPrimary, fontSize: 13, paddingVertical: 6, outlineStyle: 'none' as any },
   clearSearch: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center' },
-  addAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 10, borderRadius: 11, backgroundColor: Colors.primary },
-  addActionText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
+  addAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: Colors.primary },
   filterButton: { width: 44, height: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, position: 'relative' },
-  filterButtonActive: { borderColor: Colors.primarySubtle, backgroundColor: Colors.primarySubtle },
+  filterButtonActive: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
   filterBadge: { position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: Colors.primary },
   filterBadgeText: { color: Colors.textOnPrimary, fontSize: 9, fontWeight: Typography.bold },
-  categoryScroll: { flexGrow: 0, maxWidth: 760, width: '100%', alignSelf: 'center', marginTop: 1, marginBottom: 3 },
-  categoryRow: { paddingHorizontal: Spacing.screenPadding, gap: 7, alignItems: 'center' },
-  categoryPill: { minHeight: 34, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 17, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
-  categoryPillActive: { borderColor: Colors.primarySubtle, backgroundColor: Colors.primarySubtle },
+  categoryScroll: { flexGrow: 0, flexShrink: 0, width: '100%', marginTop: 1, marginBottom: 3 },
+  categoryRow: { gap: 6, alignItems: 'center' },
+  categoryPill: { minHeight: 34, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 17, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  categoryPillActive: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
   categoryText: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.medium },
   categoryTextActive: { color: Colors.primary, fontWeight: Typography.semiBold },
-  subsectionTabs: { maxWidth: 760, width: '100%', alignSelf: 'center', flexDirection: 'row', paddingHorizontal: Spacing.screenPadding, gap: 7, marginTop: 2, marginBottom: 4 },
-  subsectionTab: { flex: 1, minWidth: 0, minHeight: 36, justifyContent: 'center', alignItems: 'center', borderRadius: 9, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
-  addRoleAction: { minWidth: 82, minHeight: 36, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 9, backgroundColor: Colors.primary },
-  subsectionTabSelected: { borderColor: Colors.primarySubtle, backgroundColor: Colors.primarySubtle },
-  subsectionText: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.medium },
+  subsectionTabs: { width: '100%', flexShrink: 0, flexDirection: 'row', gap: 8, marginTop: 2, marginBottom: 4 },
+  subsectionTab: { flex: 1, minWidth: 0, minHeight: 42, justifyContent: 'center', alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  subsectionTabSelected: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
+  subsectionText: { color: Colors.textMuted, fontSize: 13, fontWeight: Typography.medium },
   subsectionTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
-  resultsArea: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingTop: 5 },
-  resultsList: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' },
-  resultsContent: { width: '100%', maxWidth: 760, alignSelf: 'center', flexGrow: 1, paddingHorizontal: Spacing.screenPadding, paddingTop: 5, paddingBottom: 16, gap: 11 },
-  discoveryCard: { width: '100%', padding: 14, borderRadius: 15, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, gap: 9 },
-  serviceCard: { padding: 24, gap: 0, borderRadius: 24 },
-  singleServiceCard: { flexGrow: 1, justifyContent: 'space-between' },
-  serviceKindRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  serviceIconTile: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: Colors.surfaceHighlight },
-  serviceKindCopy: { flex: 1, minWidth: 0, gap: 3 },
-  serviceEyebrow: { color: Colors.textMuted, fontSize: 16, lineHeight: 21, fontWeight: Typography.medium },
-  serviceCategory: { color: Colors.textMuted, fontSize: 14, lineHeight: 19 },
+  resultsArea: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch', backgroundColor: Colors.background, paddingTop: 5 },
+  loadingResults: { flex: 1, minHeight: 0, width: '100%', gap: 10 },
+  emptyResults: { flex: 1, minHeight: 0, width: '100%', alignItems: 'center', justifyContent: 'center' },
+  resultsList: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch' },
+  resultsContent: { width: '100%', alignSelf: 'stretch', alignItems: 'stretch', flexGrow: 1, paddingTop: 0, paddingBottom: 20, gap: 11 },
+  listItem: { width: '100%', alignSelf: 'stretch', flexShrink: 0 },
+  discoveryCard: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch', padding: 14, borderRadius: 16, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, gap: 9 },
+  serviceCard: { gap: 0 },
+  serviceKindRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10 },
+  serviceIconTile: { width: 46, height: 46, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surfaceHighlight },
+  serviceKindCopy: { flex: 1, minWidth: 0, gap: 2 },
+  serviceCategory: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 },
   cardTitleCopy: { flex: 1, minWidth: 0, gap: 2 },
   cardTitle: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
   categoryLabel: { color: Colors.primary, fontSize: 11, lineHeight: 15, fontWeight: Typography.medium },
-  serviceTitle: { color: Colors.textPrimary, fontSize: 22, lineHeight: 29, fontWeight: Typography.bold, marginTop: 16 },
+  serviceTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold },
   iconAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: Colors.surfaceElevated },
   cardDescription: { color: Colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  serviceDescriptionBlock: { marginTop: 22 },
-  serviceSectionLabel: { color: Colors.textMuted, fontSize: 16, lineHeight: 22, fontWeight: Typography.medium, marginBottom: 6 },
-  serviceDescription: { color: Colors.textSecondary, fontSize: 18, lineHeight: 25 },
-  servicePriceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 20 },
-  servicePrice: { color: Colors.textSecondary, fontSize: 16, lineHeight: 22 },
-  serviceDivider: { height: StyleSheet.hairlineWidth, backgroundColor: Colors.border, marginTop: 20, marginBottom: 16 },
-  serviceProviderRow: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  serviceDescriptionBlock: { width: '100%', marginTop: 12 },
+  serviceSectionLabel: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold, marginBottom: 4 },
+  serviceDescription: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  servicePriceRow: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginTop: 12 },
+  servicePrice: { color: Colors.textSecondary, fontSize: 14, lineHeight: 19 },
+  serviceDivider: { height: StyleSheet.hairlineWidth, backgroundColor: Colors.border, marginTop: 14, marginBottom: 10 },
+  serviceProviderRow: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   serviceProviderCopy: { flex: 1, minWidth: 0, gap: 2 },
-  serviceProviderLabel: { color: Colors.textMuted, fontSize: 15, lineHeight: 20, fontWeight: Typography.medium },
-  serviceProviderName: { color: Colors.textPrimary, fontSize: 16, lineHeight: 22, fontWeight: Typography.semiBold },
-  serviceProviderMeta: { color: Colors.textMuted, fontSize: 13, lineHeight: 18 },
+  serviceProviderName: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold, flexShrink: 1 },
+  serviceProviderMeta: { color: Colors.textMuted, fontSize: 12, lineHeight: 17, flexShrink: 1 },
   cardActions: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
-  serviceCardActions: { gap: 8, paddingTop: 0, borderTopWidth: 0, marginTop: 12, minHeight: 66 },
-  serviceCardAction: { minHeight: 64, paddingHorizontal: 4, flexDirection: 'column', gap: 4, borderRadius: 14, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
-  serviceCardActionText: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: Typography.semiBold, textAlign: 'center', flexShrink: 1 },
-  cardAction: { flex: 1, minWidth: 0, minHeight: 42, paddingHorizontal: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 9, backgroundColor: Colors.surfaceElevated },
+  serviceCardActions: { width: '100%', alignSelf: 'stretch', alignItems: 'stretch', gap: 6, paddingTop: 0, borderTopWidth: 0, marginTop: 10, minHeight: 48 },
+  serviceCardAction: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 2, flexDirection: 'column', gap: 2, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  serviceCardActionText: { color: Colors.textSecondary, fontSize: 11, lineHeight: 14, fontWeight: Typography.semiBold, textAlign: 'center', flexShrink: 1 },
+  cardAction: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, borderRadius: 10, backgroundColor: Colors.surfaceElevated },
   cardActionText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
   cardActionSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   detailsAction: { backgroundColor: Colors.primarySubtle },
   deleteCardAction: { backgroundColor: Colors.errorSubtle },
   deleteText: { color: Colors.error },
   primaryCardAction: { backgroundColor: Colors.primary },
-  profileCard: { padding: 24, gap: 0, borderRadius: 24 },
-  teamOpeningCard: { padding: 24, gap: 0, borderRadius: 24 },
-  singleTeamCard: { flexGrow: 1, justifyContent: 'space-between' },
-  profileHero: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  personCardCopy: { flex: 1, minWidth: 0, gap: 5 },
-  personCardName: { color: Colors.textPrimary, fontSize: 23, lineHeight: 29, fontWeight: Typography.bold },
-  personCardBranch: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
-  personCardCollege: { color: Colors.textMuted, fontSize: 14, lineHeight: 20 },
-  openBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 11, backgroundColor: Colors.primarySubtle },
-  profileOpenBadge: { marginTop: 14 },
-  openBadgeText: { color: Colors.primary, fontSize: 12, lineHeight: 16, fontWeight: Typography.semiBold },
-  profileSectionTitle: { color: Colors.textPrimary, fontSize: 22, lineHeight: 29, fontWeight: Typography.bold, marginTop: 26, marginBottom: 8 },
-  profileSection: { marginTop: 18 },
-  profileLabel: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 8 },
+  profileCard: { gap: 0 },
+  teamOpeningCard: { gap: 0 },
+  profileHero: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  personCardCopy: { flex: 1, minWidth: 0, gap: 2 },
+  personCardName: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold },
+  personCardBranch: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  personCardCollege: { color: Colors.textMuted, fontSize: 12, lineHeight: 17, flexShrink: 1 },
+  openBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: Colors.primarySubtle },
+  profileOpenBadge: { marginTop: 8 },
+  openBadgeText: { color: Colors.primary, fontSize: 11, lineHeight: 15, fontWeight: Typography.semiBold },
+  profileSectionTitle: { color: Colors.textPrimary, fontSize: 17, lineHeight: 23, fontWeight: Typography.semiBold, marginTop: 14, marginBottom: 5 },
+  profileSection: { marginTop: 12 },
+  profileLabel: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, fontWeight: Typography.bold, letterSpacing: 0.5, marginBottom: 5 },
   profileSkillRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 },
-  profileSkillTag: { maxWidth: '100%', flexShrink: 1, color: Colors.textSecondary, fontSize: 13, lineHeight: 18, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: Colors.surfaceElevated },
-  profileDetailText: { color: Colors.textSecondary, fontSize: 15, lineHeight: 23 },
-  profileStudyCard: { minWidth: 0, minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 20, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceElevated },
-  openingsMetaCard: { minWidth: 0, minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 20, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceElevated },
-  profileStudyIcon: { width: 44, height: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: Colors.primarySubtle },
+  profileSkillTag: { maxWidth: '100%', flexShrink: 1, color: Colors.textSecondary, fontSize: 12, lineHeight: 16, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10, backgroundColor: Colors.surfaceElevated },
+  profileDetailText: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  profileStudyCard: { width: '100%', minWidth: 0, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceElevated },
+  openingsMetaCard: { width: '100%', minWidth: 0, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceElevated },
+  profileStudyIcon: { width: 34, height: 34, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: Colors.primarySubtle },
   profileInfoCopy: { flex: 1, minWidth: 0 },
-  profileInfoValue: { color: Colors.textPrimary, fontSize: 16, lineHeight: 23, fontWeight: Typography.semiBold },
-  teamOpeningHeader: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  teamOpeningEyebrow: { color: Colors.primary, fontSize: 14, lineHeight: 20, fontWeight: Typography.semiBold },
-  teamOpeningAuthor: { color: Colors.textPrimary, fontSize: 16, lineHeight: 22, fontWeight: Typography.semiBold },
-  teamOpeningTitle: { color: Colors.textPrimary, fontSize: 23, lineHeight: 30, fontWeight: Typography.bold, marginTop: 24 },
-  teamCardActions: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 12, minHeight: 66 },
-  teamCardAction: { minHeight: 64, paddingHorizontal: 4, flexDirection: 'column', gap: 4, borderRadius: 14, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
-  teamCardActionText: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: Typography.semiBold, textAlign: 'center', flexShrink: 1 },
+  profileInfoValue: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold, flexShrink: 1 },
+  teamOpeningHeader: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10 },
+  teamOpeningEyebrow: { color: Colors.primary, fontSize: 12, lineHeight: 17, fontWeight: Typography.semiBold },
+  teamOpeningAuthor: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold },
+  teamOpeningTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold, marginTop: 14 },
+  teamCardActions: { width: '100%', alignSelf: 'stretch', flexDirection: 'row', alignItems: 'stretch', gap: 6, marginTop: 10, minHeight: 48 },
+  teamCardAction: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 2, flexDirection: 'column', gap: 2, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  teamCardActionText: { color: Colors.textSecondary, fontSize: 11, lineHeight: 14, fontWeight: Typography.medium, textAlign: 'center', flexShrink: 1 },
   teamPrimaryActionText: { color: Colors.textOnPrimary },
   skeletonCard: { minHeight: 96, marginBottom: 10, padding: 14, justifyContent: 'center', gap: 9, borderRadius: 15, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
   skeletonLineWide: { width: '68%', height: 12, borderRadius: 6, backgroundColor: Colors.surfaceElevated },
@@ -547,7 +571,7 @@ const styles = StyleSheet.create({
   skeletonLineMeta: { width: '82%', height: 8, borderRadius: 5, backgroundColor: Colors.surfaceElevated },
   undo: { alignSelf: 'center', minHeight: 42, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
   undoText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.medium },
-  empty: { width: '100%', maxWidth: 520, alignSelf: 'center' },
+  empty: { width: '100%' },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay },
   sheet: { width: '100%', maxWidth: 680, alignSelf: 'center', maxHeight: '88%', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 28, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
   filterSheet: { width: '100%', maxWidth: 680, maxHeight: '88%', alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 18, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },

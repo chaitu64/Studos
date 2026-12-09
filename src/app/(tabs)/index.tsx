@@ -399,7 +399,7 @@ export default function HomeScreen() {
   </View>;
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
-    <Header hideGreeting />
+    <Header hideGreeting searchPosition="right" />
     <FlatList
       data={entries}
       renderItem={renderEntry}

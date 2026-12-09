@@ -1,80 +1,88 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 
+const HEADER_HORIZONTAL_PADDING = Math.max(10, Spacing.screenPadding - 4);
+
 export interface HeaderProps {
   showSearch?: boolean;
   showChats?: boolean;
+  searchPosition?: 'left' | 'right';
   title?: string;
   subtitle?: string;
   hideGreeting?: boolean;
   onSearchPress?: () => void;
-  centerBrand?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   showSearch = true,
   showChats = true,
+  searchPosition = 'left',
   title,
   subtitle,
   hideGreeting,
   onSearchPress,
-  centerBrand = false,
 }) => {
   const { user, conversations, unreadNotifsCount } = useApp();
+  const { width: windowWidth } = useWindowDimensions();
+  const [brandWidth, setBrandWidth] = useState(76);
 
   const unread = conversations.reduce((sum, chat) => sum + chat.unreadCount, 0);
+  const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + 1;
+  const actionGap = searchPosition === 'right' ? 8 : 2;
+  const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;
+  const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
+  const actionButtonWidth = searchPosition === 'right'
+    ? Math.min(44, Math.max(24, Math.floor((availableActionWidth - actionGap * (actionCount - 1)) / actionCount)))
+    : 44;
+  const actionButtonStyle = searchPosition === 'right' ? { width: actionButtonWidth } : undefined;
+  const searchStyle = searchPosition === 'left' ? styles.searchLeft : actionButtonStyle;
+  const searchAction = showSearch ? (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel="Search"
+      style={[styles.iconBtn, searchStyle]}
+      onPress={onSearchPress || (() => router.push('/search' as any))}
+    >
+      <Ionicons name="search-outline" size={22} color={Colors.textSecondary} />
+    </TouchableOpacity>
+  ) : null;
+
   return (
     <View style={[styles.container, hideGreeting && styles.containerCompact]}>
-      {/* Top bar: wordmark and available navigation actions */}
-      <View style={[styles.topBar, hideGreeting && styles.topBarCompact, centerBrand && styles.topBarCentered]}>
-        {centerBrand ? <>
-          {showSearch ? <TouchableOpacity
-            accessibilityLabel="Search"
-            style={[styles.iconBtn, styles.actionsLeft]}
-            onPress={onSearchPress || (() => router.push('/search' as any))}
-          ><Ionicons name="search-outline" size={22} color={Colors.textSecondary} /></TouchableOpacity> : null}
-          <View pointerEvents="box-none" style={styles.brandOverlay}>
-            <TouchableOpacity
-              style={styles.brandContainer}
-              activeOpacity={0.8}
-              onPress={() => router.push('/(tabs)')}
-            >
-              <Text style={styles.wordmark}>STU<Text style={styles.wordmarkHighlight}>DOS</Text></Text>
-            </TouchableOpacity>
-          </View>
-        </> : <TouchableOpacity
-          style={styles.brandContainer}
-          activeOpacity={0.8}
-          onPress={() => router.push('/(tabs)')}
-        >
-          <Text style={styles.wordmark}>STU<Text style={styles.wordmarkHighlight}>DOS</Text></Text>
-        </TouchableOpacity>}
+      <View style={[styles.topBar, hideGreeting && styles.topBarCompact]}>
+        {searchPosition === 'left' ? searchAction : null}
 
-        <View style={[styles.actionsRight, centerBrand && styles.actionsRightCentered]}>
-          {showSearch && !centerBrand ? <TouchableOpacity
-            accessibilityLabel="Search"
-            style={styles.iconBtn}
-            onPress={onSearchPress || (() => router.push('/search' as any))}
+        <View pointerEvents="box-none" style={styles.brandOverlay}>
+          <TouchableOpacity
+            style={styles.brandContainer}
+            activeOpacity={0.8}
+            onPress={() => router.push('/(tabs)')}
+            onLayout={(event) => setBrandWidth(event.nativeEvent.layout.width)}
           >
-            <Ionicons name="search-outline" size={22} color={Colors.textSecondary} />
-          </TouchableOpacity> : null}
+            <Text style={styles.wordmark}>STU<Text style={styles.wordmarkHighlight}>DOS</Text></Text>
+          </TouchableOpacity>
+        </View>
 
+        <View style={[styles.actionsRight, searchPosition === 'right' && styles.actionsRightSpaced]}>
+          {searchPosition === 'right' ? searchAction : null}
           {showChats ? <TouchableOpacity
+            accessibilityRole="button"
             accessibilityLabel={unread ? `Chats, ${unread} unread messages` : 'Chats'}
-            style={styles.iconBtn}
+            style={[styles.iconBtn, actionButtonStyle]}
             onPress={() => router.push('/messages' as never)}
           >
-            <Ionicons name="chatbubble-ellipses-outline" size={21} color={Colors.textSecondary} />
+            <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
             {unread > 0 ? <View style={styles.notifBadge}><Text style={styles.notifBadgeText}>{unread}</Text></View> : null}
           </TouchableOpacity> : null}
 
           <TouchableOpacity
+            accessibilityRole="button"
             accessibilityLabel="Notifications"
-            style={styles.iconBtn}
+            style={[styles.iconBtn, actionButtonStyle]}
             onPress={() => router.push('/notifications' as any)}
           >
             <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
@@ -106,7 +114,8 @@ export const Header: React.FC<HeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: Math.max(10, Spacing.screenPadding - 4),
+    flexShrink: 0,
+    paddingHorizontal: HEADER_HORIZONTAL_PADDING,
     paddingTop: 2,
     paddingBottom: 5,
     backgroundColor: Colors.background,
@@ -115,18 +124,21 @@ const styles = StyleSheet.create({
   },
   containerCompact: { paddingTop: 3, paddingBottom: 4 },
   topBar: {
+    minHeight: 44,
+    position: 'relative',
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     alignItems: 'center',
     marginBottom: 8,
   },
-  topBarCentered: { minHeight: 44, position: 'relative' },
   topBarCompact: { marginBottom: 0 },
   brandOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', zIndex: 0 },
-  actionsLeft: { position: 'absolute', left: 0, top: 0, zIndex: 1 },
+  searchLeft: { position: 'absolute', left: 0, top: 0, zIndex: 1 },
   brandContainer: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
   },
   wordmark: {
@@ -142,8 +154,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
+    zIndex: 1,
   },
-  actionsRightCentered: { zIndex: 1 },
+  actionsRightSpaced: { gap: 8 },
   iconBtn: {
     width: 44,
     height: 44,

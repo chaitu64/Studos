@@ -21,12 +21,36 @@ test('Connect exposes only Services and Teammates with scoped search and filters
   assert.doesNotMatch(connect, /title: 'People'/);
   assert.match(connect, /placeholder=\{section === 'services' \? 'Search services/);
   assert.match(connect, /onPress=\{openFilters\}/);
-  assert.match(connect, /onPress=\{\(\) => openCreate\('opening'\)\}/);
+  assert.match(connect, /onPress=\{\(\) => openCreate\(section === 'services' \? 'service' : 'opening'\)\}/);
   assert.match(connect, /<FlatList/);
   assert.match(connect, /Save service/);
   assert.match(connect, /Contact service provider/);
   assert.match(connect, /View profile/);
   assert.doesNotMatch(connect, />Browse</);
+});
+
+test('Connect uses a full-height active tab and wraps each card plus actions in one list item', () => {
+  assert.match(connect, /safe: \{ flex: 1/);
+  assert.match(connect, /testID="connect-active-content"/);
+  assert.match(connect, /content: \{ flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch'/);
+  assert.match(connect, /testID="connect-results-area"/);
+  assert.match(connect, /resultsArea: \{ flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch'/);
+  assert.match(connect, /testID="connect-results-list"/);
+  assert.match(connect, /showsVerticalScrollIndicator=\{true\}/);
+  assert.match(connect, /alwaysBounceVertical=\{true\}/);
+  assert.match(connect, /nestedScrollEnabled=\{true\}/);
+  assert.match(connect, /onLayout=\{\(event\) => setResultsViewportHeight/);
+  assert.match(connect, /pagingEnabled=\{true\}/);
+  assert.match(connect, /snapToInterval=\{resultsViewportHeight > 0 \? resultsViewportHeight \+ 11 : undefined\}/);
+  assert.match(connect, /const stretchedListItemStyle = resultsViewportHeight > 0 \? \{ height: resultsViewportHeight \} : undefined/);
+  assert.match(connect, /discoveryCard: \{ flex: 1, minHeight: 0/);
+  assert.match(connect, /resultsList: \{ flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch'/);
+  assert.match(connect, /contentContainerStyle=\{styles\.resultsContent\}/);
+  assert.match(connect, /resultsContent: \{[^}]*flexGrow: 1/);
+  assert.match(connect, /resultsContent: \{[^}]*paddingBottom: 20/);
+  assert.match(connect, /listItem: \{ width: '100%', alignSelf: 'stretch', flexShrink: 0 \}/);
+  assert.match(connect, /return <View style=\{\[styles\.listItem, stretchedListItemStyle\]\}>/);
+  assert.doesNotMatch(connect, /singleServiceCard|singleTeamCard|singleDiscoveryCardMinHeight/);
 });
 
 test('Contact requests use the authenticated account and have pending-duplicate/RLS protections', () => {

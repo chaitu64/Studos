@@ -7,7 +7,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { StudyResource, StudyResourceType } from '../../types';
 import { listStudyHubPdfPage, removeStudyResource, saveResource } from '../../services/resourceApi';
 import { ResourceCard } from '../../components/home/ResourceCard';
-import { SearchField } from '../../components/ui/SearchField';
 import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
 import { Header } from '../../components/navigation/Header';
 import { useAuth } from '../../context/AuthContext';
@@ -17,7 +16,7 @@ import { STUDY_RESOURCE_CATEGORIES } from '../../utils/studyResourceCategories';
 import { useApp } from '../../context/AppContext';
 
 const PAGE_SIZE = 24;
-type Filters = { search?: string; subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
+type Filters = { subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
 type FilterDraft = { studyYear: string; semester: string; subject: string; college: string; degree: string };
 const EMPTY_DRAFT: FilterDraft = { studyYear: '', semester: '', subject: '', college: '', degree: '' };
 
@@ -36,8 +35,6 @@ export default function AcademicLibraryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [subject, setSubject] = useState('');
   const [studyYear, setStudyYear] = useState('');
   const [semester, setSemester] = useState('');
@@ -57,7 +54,7 @@ export default function AcademicLibraryScreen() {
     if (!sharedId || handledSharedResource.current === sharedId) return;
     handledSharedResource.current = sharedId;
     const timer = setTimeout(() => {
-      setSearch(''); setDebouncedSearch(''); setSubject(''); setStudyYear(''); setSemester(''); setCollege(''); setDegree(''); setCategory('all');
+      setSubject(''); setStudyYear(''); setSemester(''); setCollege(''); setDegree(''); setCategory('all');
       setSuccessNotice('PDF shared'); setRetry((value) => value + 1);
     }, 0);
     const hide = setTimeout(() => setSuccessNotice(''), 4500);
@@ -106,20 +103,14 @@ export default function AcademicLibraryScreen() {
     } },
   ]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const filters: Filters = useMemo(() => ({
-    search: debouncedSearch || undefined,
     subject: subject.trim() || undefined,
     college: college.trim() || undefined,
     degree: degree.trim() || undefined,
     studyYear: /^\d+$/.test(studyYear) ? Number(studyYear) : undefined,
     semester: semester.trim() || undefined,
     category,
-  }), [debouncedSearch, subject, college, degree, studyYear, semester, category]);
+  }), [subject, college, degree, studyYear, semester, category]);
 
   useEffect(() => {
     const current = ++sequence.current;
@@ -175,7 +166,7 @@ export default function AcademicLibraryScreen() {
     setFiltersOpen(false);
   };
   const resetAcademicDraft = () => setDraft({ ...EMPTY_DRAFT });
-  const clearAll = () => { setSearch(''); setDebouncedSearch(''); setStudyYear(''); setSemester(''); setSubject(''); setCollege(''); setDegree(''); setCategory('all'); setFiltersOpen(false); };
+  const clearAll = () => { setStudyYear(''); setSemester(''); setSubject(''); setCollege(''); setDegree(''); setCategory('all'); setFiltersOpen(false); };
   const removeAppliedFilter = (key: keyof FilterDraft) => {
     if (key === 'studyYear') setStudyYear('');
     else if (key === 'semester') setSemester('');
@@ -201,7 +192,7 @@ export default function AcademicLibraryScreen() {
   );
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
-    <Header hideGreeting showSearch centerBrand />
+    <Header hideGreeting searchPosition="right" />
     <FlatList
       data={items}
       keyExtractor={(item) => item.id}
@@ -210,28 +201,27 @@ export default function AcademicLibraryScreen() {
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<View>
         {successNotice ? <View accessibilityRole="status" style={styles.successNotice}><Ionicons name="checkmark-circle" size={16} color={Colors.primary}/><Text style={styles.successNoticeText}>{successNotice}</Text></View> : null}
-        <View style={styles.pageActions}>{pathname.includes('academic-library') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color="#FFF" /></TouchableOpacity> : null}<TouchableOpacity accessibilityRole="button" accessibilityLabel="Add PDF" onPress={() => router.push('/share-resource' as never)} style={styles.addButton}><Ionicons name="add" size={17} color={Colors.textOnPrimary}/><Text style={styles.addButtonText}>Add PDF</Text></TouchableOpacity></View>
-        <View style={styles.searchToolbar}>
-          <SearchField accessibilityLabel="Search study resources by title, subject, category, college or degree" value={search} onChangeText={setSearch} placeholder="Search study resources…" autoCorrect={false} style={styles.pageSearch}/>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'} accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
-            <Ionicons name="options-outline" size={16} color={activeFilterCount ? Colors.primary : Colors.textSecondary} />
-            <Text style={[styles.filterButtonText, activeFilterCount > 0 && styles.filterButtonTextActive]}>Filter</Text>
-            {activeFilterCount > 0 ? <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{activeFilterCount}</Text></View> : null}
-          </TouchableOpacity>
+        <View style={styles.toolbar}>
+          {pathname.includes('academic-library') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color="#FFF" /></TouchableOpacity> : null}
+          <ScrollView horizontal style={styles.categoryScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryGroup} accessibilityLabel="Resource categories">
+            {STUDY_RESOURCE_CATEGORIES.map((entry) => <TouchableOpacity key={entry.value} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{entry.label}</Text></TouchableOpacity>)}
+          </ScrollView>
+          <View style={styles.actionGroup}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add PDF" accessibilityHint="Opens the Add PDF form" onPress={() => router.push('/share-resource' as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'} accessibilityHint="Opens resource filters" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
+              <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.primary : Colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryGroup} accessibilityLabel="Resource categories">
-          {STUDY_RESOURCE_CATEGORIES.map((entry) => <TouchableOpacity key={entry.value} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{entry.label}</Text></TouchableOpacity>)}
-        </ScrollView>
-        {!loading && countAccurate ? <Text accessibilityRole="text" style={styles.countText}>{serverTotal} {serverTotal === 1 ? 'resource' : debouncedSearch || activeFilterCount ? 'results' : 'resources'}</Text> : null}
-        {activeFilterCount > 0 || search.trim() ? <View style={styles.activeFilters}>
-          {search.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search term" onPress={() => setSearch('')} style={styles.appliedChip}><Text numberOfLines={1} style={styles.appliedChipText}>Search: {search.trim()} ×</Text></Pressable> : null}
+        {!loading && countAccurate ? <Text accessibilityRole="text" style={styles.countText}>{serverTotal} {serverTotal === 1 ? 'resource' : activeFilterCount ? 'results' : 'resources'}</Text> : null}
+        {activeFilterCount > 0 ? <View style={styles.activeFilters}>
           {category !== 'all' ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} category filter`} onPress={() => setCategory('all')} style={styles.appliedChip}><Text style={styles.appliedChipText}>{STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} ×</Text></Pressable> : null}
           {([['studyYear', studyYear && `Year ${studyYear}`], ['semester', semester && `Semester ${semester}`], ['subject', subject && `Subject: ${subject}`], ['college', college && `College: ${college}`], ['degree', degree && `Degree: ${degree}`]] as const).filter((entry) => Boolean(entry[1])).map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityLabel={`Remove ${label} filter`} onPress={() => removeAppliedFilter(key)} style={styles.appliedChip}><Text numberOfLines={1} style={styles.appliedChipText}>{label} ×</Text></Pressable>)}
           <TouchableOpacity accessibilityRole="button" onPress={clearAll} style={styles.clearAllButton}><Text style={styles.clearAllText}>Clear all</Text></TouchableOpacity>
         </View> : null}
         {error && items.length ? <View style={styles.inlineError}><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : null}
       </View>}
-      ListEmptyComponent={loading ? <View style={styles.state}><ActivityIndicator color={Colors.primary} /><Text style={styles.stateText}>Loading study resources…</Text></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.state}><Text style={styles.stateText}>{debouncedSearch || activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{debouncedSearch || activeFilterCount > 0 || category !== 'all' ? <TouchableOpacity accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => router.push('/share-resource' as never)}><Text style={styles.retryText}>Add PDF</Text></TouchableOpacity>}</View>}
+      ListEmptyComponent={loading ? <View style={styles.state}><ActivityIndicator color={Colors.primary} /><Text style={styles.stateText}>Loading study resources…</Text></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <TouchableOpacity accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => router.push('/share-resource' as never)}><Text style={styles.retryText}>Add PDF</Text></TouchableOpacity>}</View>}
       ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 20 }} /> : hasMore ? <TouchableOpacity accessibilityRole="button" onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.retryText}>Load more resources</Text></TouchableOpacity> : undefined}
       onEndReached={() => void loadMore()}
       onEndReachedThreshold={0.45}
@@ -265,26 +255,21 @@ export default function AcademicLibraryScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   content: { paddingHorizontal: Spacing.screenPadding, paddingBottom: 24 },
-  pageActions: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12, marginTop: 3 },
+  toolbar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2, marginBottom: 4 },
+  categoryScroll: { flex: 1, minWidth: 0 },
+  actionGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   successNotice: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 8, paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle },
   successNoticeText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
   pageTitle: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold },
-  addButton: { minHeight: 40, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
-  addButtonText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
-  back: { position: 'absolute', left: 0, width: 40, height: 40, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
-  searchToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 7 },
-  pageSearch: { flex: 1, minHeight: 42, paddingHorizontal: 11, borderRadius: BorderRadius.md },
-  categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8, paddingVertical: 3 },
-  category: { minHeight: 40, justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.full, paddingHorizontal: 11, backgroundColor: Colors.surface },
+  addButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
+  back: { width: 44, height: 44, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
+  categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12, paddingVertical: 2 },
+  category: { flexShrink: 0, minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.full, paddingHorizontal: 12, backgroundColor: Colors.surface },
   categorySelected: { backgroundColor: Colors.primarySubtle, borderColor: Colors.primaryBorder },
   categoryText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.medium },
   categoryTextSelected: { color: Colors.primary },
-  filterButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, paddingHorizontal: 11, backgroundColor: Colors.surface },
+  filterButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surface },
   filterButtonActive: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
-  filterButtonText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.medium },
-  filterButtonTextActive: { color: Colors.primary },
-  filterBadge: { minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
-  filterBadgeText: { color: Colors.textOnPrimary, fontSize: 10, fontWeight: Typography.bold },
   activeFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 5, paddingBottom: 3 },
   appliedChip: { maxWidth: '100%', minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, borderRadius: BorderRadius.full, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
   appliedChipText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
