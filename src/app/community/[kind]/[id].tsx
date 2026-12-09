@@ -164,12 +164,12 @@ export default function StudentCommunityDetailsScreen() {
   const saveProblem = async (draft: CommunityDraft) => {
     if (kind !== 'problem' || !record) return;
     await studentCommunityService.updateProblem(record.id, draft);
-    await load(); setEditing(false);
+    await load();
   };
   const saveHelpRequest = async (draft: CommunityDraft) => {
     if (kind !== 'help' || !record) return;
     await studentCommunityService.updateHelpRequest(record.id, draft);
-    await load(); setEditing(false);
+    await load();
   };
   const removeRecord = async () => {
     if (!record || busy) return;
@@ -583,7 +583,7 @@ export default function StudentCommunityDetailsScreen() {
       </View>
     ) : null}
     </KeyboardAvoidingView>
-    {record ? <CommunityRecordComposer visible={editing} kind={kind} initial={record} onClose={() => setEditing(false)} onSubmit={kind === 'problem' ? saveProblem : saveHelpRequest}/> : null}
+    {record ? <CommunityRecordComposer key={`${record.id}:${editing ? 'editing' : 'view'}`} visible={editing} kind={kind} initial={record} onClose={() => setEditing(false)} onSubmit={kind === 'problem' ? saveProblem : saveHelpRequest}/> : null}
     <Modal visible={moreActionsVisible && kind === 'help'} transparent animationType="fade" onRequestClose={() => setMoreActionsVisible(false)}>
       <View style={styles.scrim}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close request actions" style={StyleSheet.absoluteFill} onPress={() => setMoreActionsVisible(false)}/>

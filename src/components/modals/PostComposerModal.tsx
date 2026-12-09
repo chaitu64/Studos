@@ -17,6 +17,7 @@ import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
+import { appendUniqueChips, isValidHttpsUrl, normalizePostTag, splitChipInput } from './postComposerUtils';
 
 export interface PostComposerModalProps {
   visible: boolean;
@@ -56,10 +57,17 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const [postType, setPostType] = useState<CommunityPostType>(initialType);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [skillsInput, setSkillsInput] = useState('');
+  const [skills, setSkills] = useState<string[]>([]);
+  const [skillDraft, setSkillDraft] = useState('');
   const [collaborationNeedsInput, setCollaborationNeedsInput] = useState('');
-  const [tagsInput, setTagsInput] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState('');
   const [linksInput, setLinksInput] = useState('');
+  const [certificateLinks, setCertificateLinks] = useState<string[]>([]);
+  const [certificateDraft, setCertificateDraft] = useState('');
+  const [certificateInputOpen, setCertificateInputOpen] = useState(false);
+  const [certificateError, setCertificateError] = useState('');
+  const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [visibility, setVisibility] = useState<ContentVisibility>('public');
 
@@ -86,9 +94,16 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const resetForm = () => {
     setTitle('');
     setContent('');
-    setSkillsInput('');
-    setTagsInput('');
+    setSkills([]);
+    setSkillDraft('');
+    setTags([]);
+    setTagDraft('');
     setLinksInput('');
+    setCertificateLinks([]);
+    setCertificateDraft('');
+    setCertificateInputOpen(false);
+    setCertificateError('');
+    setMoreDetailsExpanded(false);
     setProblemStatement('');
     setProposedSolution('');
     setServicePricing('');
@@ -100,7 +115,43 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
     setDemoUrl('');
     setGithubUrl('');
     setCollaborationNeedsInput('');
+    setSelectedRoles(['Developer']);
     setVisibility('public');
+  };
+
+  const updateChipDraft = (value: string, setDraft: (next: string) => void, setValues: React.Dispatch<React.SetStateAction<string[]>>, normalize?: (value: string) => string) => {
+    const parsed = splitChipInput(value);
+    if (parsed.committed.length) {
+      setValues((current) => appendUniqueChips(current, parsed.committed, normalize));
+    }
+    setDraft(parsed.draft);
+  };
+
+  const commitTag = () => {
+    setTags((current) => appendUniqueChips(current, [tagDraft], normalizePostTag));
+    setTagDraft('');
+  };
+
+  const commitSkill = () => {
+    setSkills((current) => appendUniqueChips(current, [skillDraft]));
+    setSkillDraft('');
+  };
+
+  const addCertificate = () => {
+    const value = certificateDraft.trim();
+    if (!value) {
+      setCertificateInputOpen(false);
+      setCertificateError('');
+      return;
+    }
+    if (!isValidHttpsUrl(value)) {
+      setCertificateError('Enter a valid HTTPS link.');
+      return;
+    }
+    setCertificateLinks((current) => appendUniqueChips(current, [value]));
+    setCertificateDraft('');
+    setCertificateInputOpen(false);
+    setCertificateError('');
   };
 
   const toggleRole = (r: StudentRole) => {
@@ -124,10 +175,12 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       return;
     }
     if (postType === 'service' && !serviceCategory.trim()) {
+      setMoreDetailsExpanded(true);
       Alert.alert('Missing Field', 'Please enter a service category.');
       return;
     }
     if (postType === 'service' && servicePricing.trim() && servicePricing.trim().toLowerCase() !== 'free' && !/^\d+(?:\.\d{1,2})?$/.test(servicePricing.trim())) {
+      setMoreDetailsExpanded(true);
       Alert.alert('Check pricing', 'Enter a numeric starting price or Free.');
       return;
     }
@@ -135,23 +188,25 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       for (const value of [demoUrl, githubUrl]) {
         if (!value.trim()) continue;
         try { const parsed = new URL(value.trim()); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
-        catch { Alert.alert('Check project links', 'Use complete http or https links.'); return; }
+        catch { setMoreDetailsExpanded(true); Alert.alert('Check project links', 'Use complete http or https links.'); return; }
       }
+    }
+
+    const pendingCertificate = certificateDraft.trim();
+    if (pendingCertificate && !isValidHttpsUrl(pendingCertificate)) {
+      setCertificateInputOpen(true);
+      setCertificateError('Enter a valid HTTPS link.');
+      return;
     }
 
     setIsSubmitting(true);
     try {
-      const skills = skillsInput
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const tagKeys = new Set<string>();
-      const tags = tagsInput
-        .split(',')
-        .map((t) => t.trim().replace(/^#/, ''))
-        .filter((tag) => { const key = tag.toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
-      const links = linksInput.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
+      const submittedSkills = appendUniqueChips(skills, [skillDraft]);
+      const submittedTags = appendUniqueChips(tags, [tagDraft], normalizePostTag);
+      const links = appendUniqueChips(
+        linksInput.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean),
+        [...certificateLinks, pendingCertificate],
+      );
       for (const link of links) {
         try { const parsed = new URL(link); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
         catch { Alert.alert('Check your links', 'Use complete http or https links.'); return; }
@@ -162,8 +217,8 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         title: title.trim() || content.trim().slice(0, 80),
         content: content.trim(),
         category: postType === 'service' ? serviceCategory.trim() : undefined,
-        skills: skills.length > 0 ? skills : undefined,
-        tags: tags.length > 0 ? tags : undefined,
+        skills: submittedSkills.length > 0 ? submittedSkills : undefined,
+        tags: submittedTags.length > 0 ? submittedTags : undefined,
         links: links.length ? links : undefined,
         visibility,
         // Idea fields
@@ -180,7 +235,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         // Project fields
         demoUrl: postType === 'project' ? demoUrl.trim() || undefined : undefined,
         githubUrl: postType === 'project' ? githubUrl.trim() || undefined : undefined,
-        technologies: postType === 'project' && skills.length > 0 ? skills : undefined,
+        technologies: postType === 'project' && submittedSkills.length > 0 ? submittedSkills : undefined,
         rolesNeeded: postType === 'project' ? collaborationNeedsInput.split(',').map((value) => value.trim()).filter(Boolean) as StudentRole[] : postType === 'idea' ? selectedRoles : undefined,
         document: undefined,
       });
@@ -195,256 +250,265 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.modalOverlay}
       >
         <View style={styles.modalContent}>
-          {/* Header */}
           <View style={styles.header}>
-            <View>
-              <Text style={styles.headerTitle}>{postType === 'project' ? 'Share a Build' : postType === 'service' ? 'Offer a Service' : postType === 'idea' ? 'Share an Idea' : postType === 'question' ? 'Report a Problem' : 'Create Post'}</Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <Text style={styles.headerTitle}>Create post</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Close create post"
+              onPress={onClose}
+              style={styles.closeBtn}
+            >
               <Ionicons name="close" size={22} color={Colors.textMuted} />
             </TouchableOpacity>
           </View>
 
-          {/* Type Selector Horizontal Tabs */}
-          {(allowedTypes?.length ?? POST_TYPES.length) > 1 ? <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.typeSelectorRow}
-          >
-            {POST_TYPES.filter((t) => !allowedTypes || allowedTypes.includes(t.id)).map((t) => {
-              const selected = postType === t.id;
-              return (
-                <TouchableOpacity
-                  key={t.id}
-                  style={[
-                    styles.typeChip,
-                    selected && { borderColor: t.color, backgroundColor: t.color + '1A' },
-                  ]}
-                  onPress={() => setPostType(t.id)}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name={t.icon} size={15} color={selected ? t.color : Colors.textMuted} />
-                  <Text style={[styles.typeChipText, selected && { color: t.color, fontWeight: '700' }]}>
-                    {t.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView> : null}
+          {(allowedTypes?.length ?? POST_TYPES.length) > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.typeSelectorRow}
+            >
+              {POST_TYPES.filter((type) => !allowedTypes || allowedTypes.includes(type.id)).map((type) => {
+                const selected = postType === type.id;
+                return (
+                  <TouchableOpacity
+                    key={type.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={[
+                      styles.typeChip,
+                      selected && { borderColor: type.color, backgroundColor: type.color + '1A' },
+                    ]}
+                    onPress={() => setPostType(type.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name={type.icon} size={15} color={selected ? type.color : Colors.textMuted} />
+                    <Text style={[styles.typeChipText, selected && { color: type.color, fontWeight: '700' }]}>
+                      {type.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          ) : null}
 
-          {/* Form Scroll View */}
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.formContainer}>
-            {/* Title */}
+          <ScrollView
+            style={styles.formScroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.formContainer}
+          >
             <Input
-              label={
-                postType === 'service'
-                  ? 'Service Name (e.g. UI/UX Prototyping, Full-Stack Mentorship)'
-                  : postType === 'event_collab'
-                  ? 'Event / Initiative Title'
-                : postType === 'story'
-                  ? 'Headline (optional)'
-                : postType === 'question'
-                  ? 'Question Summary'
-                  : 'Post Title'
-              }
+              label={postType === 'story' ? 'Headline (optional)' : 'Headline'}
               value={title}
               onChangeText={setTitle}
-              placeholder={
-                postType === 'idea'
-                  ? 'E.g., OpenMed — Low-cost portable ECG monitor'
-                  : postType === 'service'
-                  ? 'E.g., React Native & Figma Design for Hackathon Teams'
-                  : postType === 'story'
-                  ? 'E.g., What we learned placing 2nd at CalHacks'
-                  : postType === 'event_collab'
-                  ? 'E.g., Organizing Spring Hackathon — Need Mentors & Judges'
-                  : postType === 'project'
-                  ? 'E.g., NeuralSketch — AI storyboard animator'
-                  : 'E.g., Best way to handle offline SQLite sync in Expo?'
-              }
+              placeholder="Add a headline"
+              returnKeyType="next"
             />
-
-            {/* Description / Content */}
             <Input
-              label={
-                postType === 'idea'
-                  ? 'Overview / Vision'
-                  : postType === 'service'
-                  ? 'Service Description & What You Offer'
-                  : postType === 'story'
-                  ? 'Your Story & Lessons Learned'
-                  : postType === 'event_collab'
-                  ? 'Event Overview & Collaboration Needs'
-                  : postType === 'question'
-                  ? 'Question Details & Context'
-                  : 'Description'
-              }
+              label={postType === 'story' ? 'Your story' : 'Your post'}
               value={content}
               onChangeText={setContent}
-              placeholder="Provide clear details for other students..."
+              placeholder={postType === 'story' ? 'Share your experience...' : 'Write your post...'}
               multiline
-              numberOfLines={4}
-              style={{ minHeight: 90, textAlignVertical: 'top' }}
+              numberOfLines={6}
+              style={styles.storyInput}
             />
 
-            {/* Dynamic Fields for Ideas */}
-            {postType === 'idea' ? (
-              <>
-                <Input
-                  label="Problem Statement (Optional)"
-                  value={problemStatement}
-                  onChangeText={setProblemStatement}
-                  placeholder="What specific pain point does this solve?"
-                  multiline
-                  numberOfLines={2}
-                />
-                <Input
-                  label="Proposed Solution (Optional)"
-                  value={proposedSolution}
-                  onChangeText={setProposedSolution}
-                  placeholder="How does your idea address this problem?"
-                  multiline
-                  numberOfLines={2}
-                />
-                <View style={styles.fieldSection}>
-                  <Text style={styles.sectionLabel}>ROLES NEEDED</Text>
-                  <View style={styles.rolesGrid}>
-                    {AVAILABLE_ROLES.map((role) => {
-                      const selected = selectedRoles.includes(role);
-                      return (
-                        <Chip
-                          key={role}
-                          label={role}
-                          selected={selected}
-                          onPress={() => toggleRole(role)}
-                        />
-                      );
-                    })}
+            <View style={styles.tagsSection}>
+              <Text style={styles.sectionLabel}>Tags</Text>
+              <View style={styles.chips}>
+                {tags.map((tag) => (
+                  <View key={tag.toLocaleLowerCase()} style={styles.chip}>
+                    <Text style={styles.chipText}>{tag}</Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove tag ${tag}`}
+                      onPress={() => setTags((current) => current.filter((value) => value !== tag))}
+                      style={styles.chipRemove}
+                    >
+                      <Ionicons name="close" size={15} color={Colors.textMuted} />
+                    </TouchableOpacity>
                   </View>
-                </View>
-              </>
-            ) : null}
-
-            {/* Dynamic Fields for Services */}
-            {postType === 'service' ? (
-              <>
-                <Input label="Service Category" value={serviceCategory} onChangeText={setServiceCategory} placeholder="e.g. Design, Tutoring, Development" />
-                <View style={styles.stackedFields}>
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                  <Input
-                    label="Pricing"
-                    value={servicePricing}
-                    onChangeText={setServicePricing}
-                    placeholder="Free or a numeric starting price"
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Input
-                    label="Availability"
-                    value={serviceAvailability}
-                    onChangeText={setServiceAvailability}
-                    placeholder="e.g. 10 hrs/wk, Weekends"
-                  />
-                  </View>
-                </View>
-              </>
-            ) : null}
-
-            {/* Dynamic Fields for Event Collaboration */}
-            {postType === 'event_collab' ? (
-              <>
-                <Input
-                  label="Event Name / Host Club"
-                  value={eventName}
-                  onChangeText={setEventName}
-                  placeholder="e.g. CalHacks 11.0 / GDSC Chapter"
-                />
-                <Input
-                  label="Roles / Help Needed"
-                  value={eventRoleNeeded}
-                  onChangeText={setEventRoleNeeded}
-                  placeholder="e.g. Volunteers, Mentors, Designers, Logistics"
-                />
-                <Input
-                  label="Target Date / Deadline (Optional)"
-                  value={eventDate}
-                  onChangeText={setEventDate}
-                  placeholder="e.g. November 15, 2026"
-                />
-              </>
-            ) : null}
-
-            {/* Dynamic Fields for Projects */}
-            {postType === 'project' ? (
-              <>
-              <View style={styles.stackedFields}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Input
-                    label="Live Demo Link (Optional)"
-                    value={demoUrl}
-                    onChangeText={setDemoUrl}
-                    placeholder="https://..."
-                    autoCapitalize="none"
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Input
-                    label="GitHub Link (Optional)"
-                    value={githubUrl}
-                    onChangeText={setGithubUrl}
-                    placeholder="https://github.com/..."
-                    autoCapitalize="none"
-                  />
-                </View>
+                ))}
               </View>
-              <Input label="Collaboration needs (optional)" value={collaborationNeedsInput} onChangeText={setCollaborationNeedsInput} placeholder="e.g. Backend developer, UI designer" />
-              </>
-            ) : null}
-
-            {/* Skills & Tags */}
-            <Input
-              label="Relevant Skills / Technologies (comma separated)"
-              value={skillsInput}
-              onChangeText={setSkillsInput}
-              placeholder="e.g. React Native, Python, Figma, PyTorch"
-            />
-
-            <Input
-              label="Links (optional, comma or space separated)"
-              value={linksInput}
-              onChangeText={setLinksInput}
-              placeholder="https://example.edu/resource"
-              autoCapitalize="none"
-              keyboardType="url"
-            />
-
-            <Input
-              label="Tags (comma separated)"
-              value={tagsInput}
-              onChangeText={setTagsInput}
-              placeholder="e.g. AI, OpenSource, Design, Hackathon"
-            />
-
-            <VisibilitySelector value={visibility} onChange={setVisibility} />
-
-            {/* Submit Action */}
-            <View style={styles.submitSection}>
-              <Button
-                title={isSubmitting ? 'Publishing...' : postType === 'project' ? 'Share Build' : postType === 'service' ? 'Publish Service' : postType === 'idea' ? 'Share Idea' : 'Publish Post'}
-                variant="primary"
-                size="md"
-                onPress={handleSubmit}
-                disabled={isSubmitting}
-                style={styles.submitBtn}
+              <Input
+                label="Add a tag"
+                value={tagDraft}
+                onChangeText={(value) => updateChipDraft(value, setTagDraft, setTags, normalizePostTag)}
+                placeholder="Type a tag and press Enter"
+                autoCapitalize="none"
+                returnKeyType="done"
+                onSubmitEditing={commitTag}
+                containerStyle={styles.chipInput}
               />
             </View>
+
+            <View style={styles.certificateSection}>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionLabel}>Certificates</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Add certificate"
+                  onPress={() => { setCertificateInputOpen(true); setCertificateError(''); }}
+                  style={styles.addCertificateButton}
+                >
+                  <Ionicons name="add" size={17} color={Colors.primary} />
+                  <Text style={styles.addCertificateText}>Add certificate</Text>
+                </TouchableOpacity>
+              </View>
+              {certificateLinks.map((link) => (
+                <View key={link} style={styles.certificateRow}>
+                  <Ionicons name="link-outline" size={16} color={Colors.textMuted} />
+                  <Text style={styles.certificateLink} numberOfLines={1}>{link}</Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove certificate"
+                    onPress={() => setCertificateLinks((current) => current.filter((value) => value !== link))}
+                    style={styles.certificateRemove}
+                  >
+                    <Ionicons name="close" size={17} color={Colors.textMuted} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {certificateInputOpen ? (
+                <View style={styles.certificateInputRow}>
+                  <Input
+                    label="Certificate URL"
+                    value={certificateDraft}
+                    onChangeText={(value) => { setCertificateDraft(value); setCertificateError(''); }}
+                    placeholder="Paste an HTTPS link"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    returnKeyType="done"
+                    onSubmitEditing={addCertificate}
+                    error={certificateError}
+                    containerStyle={styles.certificateInput}
+                  />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Attach certificate"
+                    onPress={addCertificate}
+                    style={styles.attachCertificateButton}
+                  >
+                    <Ionicons name="checkmark" size={20} color={Colors.textOnPrimary} />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
+
+            <VisibilitySelector compact value={visibility} onChange={setVisibility} style={styles.visibilityRow} />
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: moreDetailsExpanded }}
+              onPress={() => setMoreDetailsExpanded((expanded) => !expanded)}
+              style={styles.moreDetailsToggle}
+            >
+              <Text style={styles.moreDetailsText}>More details</Text>
+              <Ionicons name={moreDetailsExpanded ? 'chevron-up' : 'chevron-down'} size={18} color={Colors.textMuted} />
+            </TouchableOpacity>
+
+            {moreDetailsExpanded ? (
+              <View style={styles.moreDetailsContent}>
+                <View style={styles.fieldSection}>
+                  <Text style={styles.sectionLabel}>Skills</Text>
+                  <View style={styles.chips}>
+                    {skills.map((skill) => (
+                      <View key={skill.toLocaleLowerCase()} style={styles.chip}>
+                        <Text style={styles.chipText}>{skill}</Text>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove skill ${skill}`}
+                          onPress={() => setSkills((current) => current.filter((value) => value !== skill))}
+                          style={styles.chipRemove}
+                        >
+                          <Ionicons name="close" size={15} color={Colors.textMuted} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                  <Input
+                    label="Add a skill"
+                    value={skillDraft}
+                    onChangeText={(value) => updateChipDraft(value, setSkillDraft, setSkills)}
+                    placeholder="Type a skill and press Enter"
+                    returnKeyType="done"
+                    onSubmitEditing={commitSkill}
+                    containerStyle={styles.chipInput}
+                  />
+                </View>
+
+                {postType === 'idea' ? (
+                  <>
+                    <Input label="Problem statement" value={problemStatement} onChangeText={setProblemStatement} placeholder="Optional" multiline numberOfLines={2} />
+                    <Input label="Proposed solution" value={proposedSolution} onChangeText={setProposedSolution} placeholder="Optional" multiline numberOfLines={2} />
+                    <View style={styles.fieldSection}>
+                      <Text style={styles.sectionLabel}>Roles needed</Text>
+                      <View style={styles.rolesGrid}>
+                        {AVAILABLE_ROLES.map((role) => (
+                          <Chip key={role} label={role} selected={selectedRoles.includes(role)} onPress={() => toggleRole(role)} />
+                        ))}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
+
+                {postType === 'service' ? (
+                  <>
+                    <Input label="Service category" value={serviceCategory} onChangeText={setServiceCategory} placeholder="Design, tutoring, development" />
+                    <Input label="Pricing" value={servicePricing} onChangeText={setServicePricing} placeholder="Free or starting price" />
+                    <Input label="Availability" value={serviceAvailability} onChangeText={setServiceAvailability} placeholder="e.g. 10 hrs/week" />
+                  </>
+                ) : null}
+
+                {postType === 'event_collab' ? (
+                  <>
+                    <Input label="Event name / host club" value={eventName} onChangeText={setEventName} placeholder="Event or club name" />
+                    <Input label="Roles / help needed" value={eventRoleNeeded} onChangeText={setEventRoleNeeded} placeholder="Volunteers, mentors, designers" />
+                    <Input label="Target date / deadline" value={eventDate} onChangeText={setEventDate} placeholder="Optional" />
+                  </>
+                ) : null}
+
+                {postType === 'project' ? (
+                  <>
+                    <Input label="Live demo link" value={demoUrl} onChangeText={setDemoUrl} placeholder="https://" autoCapitalize="none" keyboardType="url" />
+                    <Input label="GitHub link" value={githubUrl} onChangeText={setGithubUrl} placeholder="https://github.com/..." autoCapitalize="none" keyboardType="url" />
+                    <Input label="Collaboration needs" value={collaborationNeedsInput} onChangeText={setCollaborationNeedsInput} placeholder="Backend developer, UI designer" />
+                  </>
+                ) : null}
+
+                <Input
+                  label="Other links"
+                  value={linksInput}
+                  onChangeText={setLinksInput}
+                  placeholder="Paste links separated by spaces or commas"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                />
+              </View>
+            ) : null}
           </ScrollView>
+
+          <View style={styles.footer}>
+            <Button
+              title={postType === 'project' ? 'Share Build' : postType === 'service' ? 'Publish Service' : 'Publish Post'}
+              variant="primary"
+              size="md"
+              onPress={handleSubmit}
+              disabled={isSubmitting}
+              loading={isSubmitting}
+              style={styles.submitBtn}
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -454,97 +518,213 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-    justifyContent: 'flex-end',
+    backgroundColor: Colors.overlay,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 20,
   },
   modalContent: {
+    width: '100%',
+    maxWidth: 680,
+    maxHeight: '90%',
+    flexShrink: 1,
     backgroundColor: Colors.background,
-    borderTopLeftRadius: BorderRadius.xl,
-    borderTopRightRadius: BorderRadius.xl,
+    borderRadius: BorderRadius.xl,
     borderWidth: 1,
     borderColor: Colors.border,
-    maxHeight: '88%',
-    paddingBottom: 24,
+    overflow: 'hidden',
   },
   header: {
+    minHeight: 60,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Spacing.screenPadding,
-    paddingTop: 18,
-    paddingBottom: 12,
+    paddingHorizontal: Spacing.xl,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: Colors.divider,
   },
   headerTitle: {
     fontSize: Typography.title3,
     fontWeight: Typography.bold,
     color: Colors.textPrimary,
   },
-  headerSubtitle: {
-    fontSize: Typography.caption,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.surfaceElevated,
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   typeSelectorRow: {
-    paddingHorizontal: Spacing.screenPadding,
-    paddingVertical: 12,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: 12,
     gap: 8,
   },
   typeChip: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.surfaceElevated,
     borderWidth: 1,
     borderColor: Colors.border,
     paddingHorizontal: 12,
-    paddingVertical: 6,
     borderRadius: BorderRadius.full,
     gap: 6,
   },
   typeChipText: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     color: Colors.textSecondary,
     fontWeight: Typography.medium,
   },
+  formScroll: {
+    flexShrink: 1,
+  },
   formContainer: {
-    paddingHorizontal: Spacing.screenPadding,
-    paddingTop: 8,
-    paddingBottom: 32,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.md,
   },
-  pdfSection: { marginBottom: 8 },
-  pdfPicker: { minHeight: 68, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceElevated, flexDirection: 'row', alignItems: 'center', gap: 11, padding: 12, marginBottom: 14 },
-  pdfPickerTitle: { color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold },
-  pdfPickerMeta: { color: Colors.textMuted, fontSize: 10, marginTop: 3 },
-  twoColRow: {
-    flexDirection: 'row',
-  },
-  stackedFields: { width: '100%' },
-  fieldSection: {
-    marginBottom: 14,
+  storyInput: {
+    minHeight: 160,
+    textAlignVertical: 'top',
   },
   sectionLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textMuted,
-    letterSpacing: 0.6,
+    fontSize: Typography.footnote,
+    fontWeight: Typography.semiBold,
+    color: Colors.textSecondary,
+  },
+  tagsSection: {
+    marginBottom: Spacing.lg,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
     marginBottom: 8,
+  },
+  chip: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 12,
+    paddingRight: 2,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceElevated,
+  },
+  chipText: {
+    color: Colors.textSecondary,
+    fontSize: Typography.footnote,
+  },
+  chipRemove: {
+    width: 40,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 3,
+  },
+  chipInput: {
+    marginBottom: 0,
+  },
+  certificateSection: {
+    marginBottom: Spacing.sm,
+  },
+  sectionHeadingRow: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  addCertificateButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+  },
+  addCertificateText: {
+    color: Colors.primary,
+    fontSize: Typography.footnote,
+    fontWeight: Typography.semiBold,
+  },
+  certificateRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.divider,
+  },
+  certificateLink: {
+    flex: 1,
+    minWidth: 0,
+    color: Colors.textSecondary,
+    fontSize: Typography.caption,
+  },
+  certificateRemove: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  certificateInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 8,
+  },
+  certificateInput: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  attachCertificateButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primary,
+  },
+  visibilityRow: {
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.sm,
+  },
+  moreDetailsToggle: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.divider,
+  },
+  moreDetailsText: {
+    color: Colors.textSecondary,
+    fontSize: Typography.subhead,
+    fontWeight: Typography.semiBold,
+  },
+  moreDetailsContent: {
+    paddingTop: Spacing.sm,
+  },
+  fieldSection: {
+    marginBottom: Spacing.lg,
   },
   rolesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    marginTop: 10,
   },
-  submitSection: {
-    marginTop: 12,
+  footer: {
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: Colors.divider,
   },
   submitBtn: {
     width: '100%',

@@ -316,11 +316,11 @@ export default function HomeScreen() {
   const submitCommunityRecord = async (draft: CommunityDraft) => {
     if (communityForm === 'problem') {
       const created = await studentCommunityService.createProblem(draft);
-      if (created.visibility === 'public') setProblems((rows) => mergeUnique(rows, [created], false)); setCommunityForm(null); return;
+      if (created.visibility === 'public') setProblems((rows) => mergeUnique(rows, [created], false)); return;
     }
     if (communityForm === 'help') {
       const created = await studentCommunityService.createHelpRequest(draft);
-      if (created.visibility === 'public') setHelpRequests((rows) => mergeUnique(rows, [created], false)); setCommunityForm(null);
+      if (created.visibility === 'public') setHelpRequests((rows) => mergeUnique(rows, [created], false));
     }
   };
 

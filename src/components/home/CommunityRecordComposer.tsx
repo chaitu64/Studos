@@ -1,78 +1,582 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, BorderRadius, Spacing, Typography } from '../../constants/theme';
-import type { StudentHelpRequest, StudentProblem } from '../../services/studentCommunityService';
+import { Ionicons } from '@expo/vector-icons';
+import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
+import {
+  appendUniqueChips,
+  appendUniqueLinks,
+  normalizePostTag,
+  parseHttpsLinks,
+  splitChipInput,
+} from '../modals/postComposerUtils';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
+import type { StudentHelpRequest, StudentProblem } from '../../services/studentCommunityService';
 
-export type CommunityDraft = { title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; helpType: string; visibility: ContentVisibility };
-type Props = { visible: boolean; kind: 'problem' | 'help'; initial?: StudentProblem | StudentHelpRequest; onClose: () => void; onSubmit: (draft: CommunityDraft) => Promise<void> };
+export type CommunityDraft = {
+  title: string;
+  description: string;
+  context?: string;
+  expectedSolution?: string;
+  attachments: string[];
+  category: string;
+  tags: string[];
+  skillsNeeded: string[];
+  helpType: string;
+  visibility: ContentVisibility;
+};
+
+type Props = {
+  visible: boolean;
+  kind: 'problem' | 'help';
+  initial?: StudentProblem | StudentHelpRequest;
+  onClose: () => void;
+  onSubmit: (draft: CommunityDraft) => Promise<void>;
+};
+
+const PROBLEM_CATEGORIES = ['Campus', 'Technology', 'Learning', 'Other'];
+const HELP_TYPES = ['collaboration', 'technical', 'mentorship', 'feedback', 'other'];
 
 export function CommunityRecordComposer({ visible, kind, initial, onClose, onSubmit }: Props) {
-  const help = kind === 'help';
-  const [title, setTitle] = useState(initial?.title || '');
-  const [description, setDescription] = useState(initial?.description || '');
-  const [context, setContext] = useState('context' in (initial || {}) ? (initial as StudentProblem | undefined)?.context || '' : '');
-  const [expectedSolution, setExpectedSolution] = useState('expectedSolution' in (initial || {}) ? (initial as StudentProblem | undefined)?.expectedSolution || '' : '');
-  const [attachments, setAttachments] = useState(initial?.attachments?.join('\n') || '');
-  const [category, setCategory] = useState(initial?.category || '');
-  const [tags, setTags] = useState('tags' in (initial || {}) ? ((initial as StudentProblem | undefined)?.tags || []).join(', ') : '');
-  const [skills, setSkills] = useState('skillsNeeded' in (initial || {}) ? ((initial as StudentHelpRequest | undefined)?.skillsNeeded || []).join(', ') : '');
-  const [helpType, setHelpType] = useState('helpType' in (initial || {}) ? (initial as StudentHelpRequest | undefined)?.helpType || '' : '');
-  const [visibility, setVisibility] = useState<ContentVisibility>(initial?.visibility || 'public');
+  const { width } = useWindowDimensions();
+  const isHelp = kind === 'help';
+  const initialProblem = kind === 'problem' && initial ? initial as StudentProblem : undefined;
+  const initialHelpRequest = isHelp && initial ? initial as StudentHelpRequest : undefined;
+  const savedCategory = initialProblem?.category || initialHelpRequest?.category || '';
+  const [title, setTitle] = useState(initialProblem?.title || initialHelpRequest?.title || '');
+  const [description, setDescription] = useState(initialProblem?.description || initialHelpRequest?.description || '');
+  const [context, setContext] = useState(initialProblem?.context || '');
+  const [expectedSolution, setExpectedSolution] = useState(initialProblem?.expectedSolution || '');
+  const [category, setCategory] = useState(isHelp || !savedCategory || PROBLEM_CATEGORIES.includes(savedCategory) ? savedCategory : 'Other');
+  const [customCategory, setCustomCategory] = useState(!isHelp && savedCategory && !PROBLEM_CATEGORIES.includes(savedCategory) ? savedCategory : '');
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [tags, setTags] = useState<string[]>(initialProblem?.tags || []);
+  const [tagDraft, setTagDraft] = useState('');
+  const [skills, setSkills] = useState((initialHelpRequest?.skillsNeeded || []).join(', '));
+  const [helpType, setHelpType] = useState(initialHelpRequest?.helpType || 'technical');
+  const [visibility, setVisibility] = useState<ContentVisibility>(initialProblem?.visibility || initialHelpRequest?.visibility || 'public');
+  const [supportingLinks, setSupportingLinks] = useState<string[]>(initialProblem?.attachments || initialHelpRequest?.attachments || []);
+  const [linkDraft, setLinkDraft] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'submitting' | 'success'>('idle');
+  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  React.useEffect(() => {
-    if (!visible) return;
-    const timer = setTimeout(() => {
-      setTitle(initial?.title || ''); setDescription(initial?.description || ''); setCategory(initial?.category || '');
-      setContext('context' in (initial || {}) ? (initial as StudentProblem | undefined)?.context || '' : '');
-      setExpectedSolution('expectedSolution' in (initial || {}) ? (initial as StudentProblem | undefined)?.expectedSolution || '' : '');
-      setAttachments(initial?.attachments?.join('\n') || '');
-      setTags('tags' in (initial || {}) ? ((initial as StudentProblem | undefined)?.tags || []).join(', ') : '');
-      setSkills('skillsNeeded' in (initial || {}) ? ((initial as StudentHelpRequest | undefined)?.skillsNeeded || []).join(', ') : '');
-      setHelpType('helpType' in (initial || {}) ? (initial as StudentHelpRequest | undefined)?.helpType || '' : '');
-      setVisibility(initial?.visibility || 'public');
-      setError('');
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [visible, initial]);
+  useEffect(() => () => {
+    if (successTimer.current) clearTimeout(successTimer.current);
+  }, []);
 
-  const submit = async () => {
-    if (saving) return;
-    if (title.trim().length < 8 || title.trim().length > 180) { setError('Titles must be 8 to 180 characters.'); return; }
-    if (description.trim().length < 80 || description.trim().length > 6000) { setError('Descriptions must be 80 to 6000 characters.'); return; }
-    if (!category.trim()) { setError('Choose a category.'); return; }
-    if (help && !['collaboration', 'technical', 'mentorship', 'feedback', 'other'].includes(helpType)) { setError('Choose a type of help.'); return; }
-    setError(''); setSaving(true);
-    try {
-      const attachmentUrls = attachments.split(/[\n,\s]+/).map((item) => item.trim()).filter(Boolean);
-      for (const value of attachmentUrls) { try { const url = new URL(value); if (url.protocol !== 'https:') throw new Error(); } catch { throw new Error('Attachments must be valid HTTPS links.'); } }
-      await onSubmit({ title, description, context, expectedSolution, attachments: attachmentUrls, category, tags: tags.split(',').map((item) => item.trim()).filter(Boolean), skillsNeeded: skills.split(',').map((item) => item.trim()).filter(Boolean), helpType, visibility });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Your request could not be saved.'); }
-    finally { setSaving(false); }
+  const addTags = (candidates: string[]) => setTags((current) => appendUniqueChips(current, candidates, normalizePostTag));
+  const commitTag = () => {
+    addTags([tagDraft]);
+    setTagDraft('');
+  };
+  const handleTagInput = (value: string) => {
+    const parsed = splitChipInput(value);
+    addTags(parsed.committed);
+    setTagDraft(parsed.draft);
   };
 
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-    <View style={styles.scrim}><SafeAreaView style={styles.safe} edges={['bottom']}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheet}>
-      <View style={styles.handle}/><View style={styles.heading}><View style={styles.headingCopy}><Text style={styles.title}>{initial ? 'Edit problem' : help ? 'Ask for help' : 'Post a problem'}</Text><Text style={styles.subtitle}>{help ? 'Describe what you are building and the specific support you need.' : 'Explain the real problem and the context that would help others understand it.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close form" onPress={onClose} style={styles.close}><Ionicons name="close" size={21} color={Colors.textMuted}/></Pressable></View>
-      <Text style={styles.label}>{help ? 'What do you need help with?' : 'Problem title'}</Text><TextInput value={title} onChangeText={setTitle} placeholder={help ? 'e.g. Help optimize an image model for mobile' : 'e.g. Improve campus transportation updates'} placeholderTextColor={Colors.textSubtle} style={styles.input}/>
-      <Text style={styles.label}>{help ? 'Describe your work and the specific problem' : 'Description'}</Text><TextInput value={description} onChangeText={setDescription} multiline textAlignVertical="top" placeholder={help ? 'Share relevant context, what you have tried, and what support would help.' : 'Keep the details and context that matter to solving this problem.'} placeholderTextColor={Colors.textSubtle} style={[styles.input, styles.multiline]}/>
-      {!help ? <><Text style={styles.label}>Context (optional)</Text><TextInput value={context} onChangeText={setContext} multiline textAlignVertical="top" placeholder="Who is affected and when does it happen?" placeholderTextColor={Colors.textSubtle} style={[styles.input, styles.multiline]}/><Text style={styles.label}>Expected solution (optional)</Text><TextInput value={expectedSolution} onChangeText={setExpectedSolution} multiline textAlignVertical="top" placeholder="What outcome would help?" placeholderTextColor={Colors.textSubtle} style={[styles.input, styles.multiline]}/></> : null}
-      <Text style={styles.label}>Category</Text><TextInput value={category} onChangeText={setCategory} placeholder="e.g. Campus, Technology, Learning" placeholderTextColor={Colors.textSubtle} style={styles.input}/>
-      {help ? <><Text style={styles.label}>Skills needed</Text><TextInput value={skills} onChangeText={setSkills} placeholder="Separate skills with commas" placeholderTextColor={Colors.textSubtle} style={styles.input}/><Text style={styles.label}>Type of help</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>{(['collaboration', 'technical', 'mentorship', 'feedback', 'other'] as const).map((value) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: helpType === value }} onPress={() => setHelpType(value)} style={[styles.input, { minHeight: 38, paddingVertical: 8, paddingHorizontal: 10, borderColor: helpType === value ? Colors.primary : Colors.border }]}><Text style={{ color: helpType === value ? Colors.primary : Colors.textSecondary, fontSize: 12, textTransform: 'capitalize' }}>{value}</Text></Pressable>)}</View></> : <><Text style={styles.label}>Tags</Text><TextInput value={tags} onChangeText={setTags} placeholder="Separate tags with commas" placeholderTextColor={Colors.textSubtle} style={styles.input}/></>}
-      <Text style={styles.label}>Attachments or supporting links (optional)</Text><TextInput value={attachments} onChangeText={setAttachments} multiline placeholder="HTTPS links, one per line" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" keyboardType="url" style={[styles.input, { minHeight: 70 }]}/>
-      <VisibilitySelector value={visibility} onChange={setVisibility} />
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <Text style={styles.note}>Your post is attached to your signed-in STUDOS account.</Text>
-      <Pressable accessibilityRole="button" onPress={() => void submit()} disabled={saving} style={[styles.submit, saving && styles.disabled]}>{saving ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>{initial ? 'Save changes' : help ? 'Post help request' : 'Publish problem'}</Text>}</Pressable>
-      {Platform.OS === 'web' ? <View style={{ height: 6 }}/> : null}
-    </ScrollView></SafeAreaView></View>
-  </Modal>;
+  const addSupportingLinks = () => {
+    if (!linkDraft.trim()) return;
+    try {
+      const parsed = parseHttpsLinks(linkDraft);
+      setSupportingLinks((current) => appendUniqueLinks(current, parsed));
+      setLinkDraft('');
+      setLinkError('');
+    } catch (cause) {
+      setLinkError(cause instanceof Error ? cause.message : 'Enter valid HTTPS links.');
+    }
+  };
+
+  const submit = async () => {
+    if (status === 'submitting' || status === 'success') return;
+    const submittedTags = appendUniqueChips(tags, [tagDraft], normalizePostTag);
+    let submittedLinks = supportingLinks;
+    if (linkDraft.trim()) {
+      try {
+        submittedLinks = appendUniqueLinks(supportingLinks, parseHttpsLinks(linkDraft));
+      } catch (cause) {
+        setMoreDetailsExpanded(true);
+        setLinkError(cause instanceof Error ? cause.message : 'Enter valid HTTPS links.');
+        setError('Review the supporting links and try again.');
+        return;
+      }
+    }
+
+    const resolvedCategory = !isHelp && category === 'Other' ? customCategory.trim() || 'Other' : category.trim();
+    if (title.trim().length < 8 || title.trim().length > 180) {
+      setError('Titles must be 8 to 180 characters.');
+      return;
+    }
+    if (description.trim().length < 80 || description.trim().length > 6000) {
+      setError(isHelp ? 'Describe your request in 80 to 6000 characters.' : 'Describe the problem in 80 to 6000 characters.');
+      return;
+    }
+    if (!resolvedCategory || (isHelp && !HELP_TYPES.includes(helpType))) {
+      setError(isHelp ? 'Choose a category and type of help.' : 'Choose a category.');
+      return;
+    }
+    setError('');
+    setLinkError('');
+    setStatus('submitting');
+    try {
+      await onSubmit({
+        title,
+        description,
+        context,
+        expectedSolution,
+        attachments: submittedLinks,
+        category: resolvedCategory,
+        tags: isHelp ? [] : submittedTags,
+        skillsNeeded: isHelp ? skills.split(',').map((skill) => skill.trim()).filter(Boolean) : [],
+        helpType: isHelp ? helpType : '',
+        visibility,
+      });
+      setSupportingLinks(submittedLinks);
+      setStatus('success');
+      successTimer.current = setTimeout(onClose, 850);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'This post could not be published. Please try again.');
+      setStatus('idle');
+    }
+  };
+
+  const removeTag = (tag: string) => setTags((current) => current.filter((value) => value !== tag));
+  const removeLink = (link: string) => setSupportingLinks((current) => current.filter((value) => value !== link));
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close composer" style={StyleSheet.absoluteFill} onPress={onClose} />
+        <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+          <View style={[styles.modalCard, width >= 768 && styles.modalCardDesktop]}>
+            <View style={styles.header}>
+              <View style={styles.headerText}>
+                <Text style={styles.title}>{isHelp ? 'Request help' : initial ? 'Edit problem' : 'Post a problem'}</Text>
+                {isHelp ? <Text style={styles.subtitle}>Share what you need and how others can help.</Text> : null}
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={10} onPress={onClose} style={styles.closeButton}>
+                <Ionicons name="close" size={21} color={Colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+
+              <View style={styles.field}>
+                <Text style={styles.label}>{isHelp ? 'What do you need help with?' : 'Problem title'}</Text>
+                <TextInput
+                  accessibilityLabel={isHelp ? 'Help request title' : 'Problem title'}
+                  placeholder={isHelp ? 'What do you need help with?' : "What's the problem?"}
+                  placeholderTextColor={Colors.textMuted}
+                  value={title}
+                  onChangeText={setTitle}
+                  maxLength={180}
+                  style={styles.input}
+                  returnKeyType="next"
+                />
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.label}>Description</Text>
+                <TextInput
+                  accessibilityLabel="Description"
+                  placeholder={isHelp ? 'Describe the help you need...' : 'Describe the problem clearly...'}
+                  placeholderTextColor={Colors.textMuted}
+                  value={description}
+                  onChangeText={setDescription}
+                  multiline
+                  maxLength={6000}
+                  textAlignVertical="top"
+                  style={[styles.input, styles.descriptionInput]}
+                />
+              </View>
+
+              {!isHelp ? (
+                <View style={[styles.fieldsRow, width >= 768 && styles.fieldsRowDesktop]}>
+                  <View style={[styles.field, styles.rowField]}>
+                    <Text style={styles.label}>Category</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Choose category"
+                      accessibilityState={{ expanded: categoryOpen }}
+                      onPress={() => setCategoryOpen((open) => !open)}
+                      style={styles.dropdown}
+                    >
+                      <Text style={[styles.dropdownText, !category && styles.placeholder]}>{category || 'Select category'}</Text>
+                      <Ionicons name={categoryOpen ? 'chevron-up' : 'chevron-down'} size={17} color={Colors.textMuted} />
+                    </Pressable>
+                    {categoryOpen ? (
+                      <View style={styles.dropdownOptions}>
+                        {PROBLEM_CATEGORIES.map((option) => (
+                          <Pressable
+                            key={option}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: category === option }}
+                            onPress={() => {
+                              setCategory(option);
+                              setCategoryOpen(false);
+                            }}
+                            style={[styles.dropdownOption, category === option && styles.dropdownOptionSelected]}
+                          >
+                            <Text style={[styles.dropdownOptionText, category === option && styles.dropdownOptionTextSelected]}>{option}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
+                    {category === 'Other' ? (
+                      <TextInput
+                        accessibilityLabel="Custom category"
+                        placeholder="Your category"
+                        placeholderTextColor={Colors.textMuted}
+                        value={customCategory}
+                        onChangeText={setCustomCategory}
+                        style={[styles.input, styles.customCategoryInput]}
+                      />
+                    ) : null}
+                  </View>
+
+                  <View style={[styles.field, styles.rowField]}>
+                    <Text style={styles.label}>Tags</Text>
+                    <View style={styles.tagInput}>
+                      {tags.map((tag) => (
+                        <View key={tag.toLocaleLowerCase()} style={styles.tagChip}>
+                          <Text style={styles.tagText}>{tag}</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${tag}`} hitSlop={5} onPress={() => removeTag(tag)}>
+                            <Ionicons name="close" size={14} color={Colors.textSecondary} />
+                          </Pressable>
+                        </View>
+                      ))}
+                      <TextInput
+                        accessibilityLabel="Add tags"
+                        placeholder={tags.length ? 'Add tag' : 'Type a tag, press Enter'}
+                        placeholderTextColor={Colors.textMuted}
+                        value={tagDraft}
+                        onChangeText={handleTagInput}
+                        onSubmitEditing={commitTag}
+                        returnKeyType="done"
+                        blurOnSubmit={false}
+                        style={styles.tagTextInput}
+                      />
+                    </View>
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Category</Text>
+                    <TextInput
+                      accessibilityLabel="Category"
+                      placeholder="e.g. Campus, Technology, Learning"
+                      placeholderTextColor={Colors.textMuted}
+                      value={category}
+                      onChangeText={setCategory}
+                      style={styles.input}
+                    />
+                  </View>
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Type of help</Text>
+                    <View style={styles.typeOptions}>
+                      {HELP_TYPES.map((option) => (
+                        <Pressable
+                          key={option}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: helpType === option }}
+                          onPress={() => setHelpType(option)}
+                          style={[styles.typeChip, helpType === option && styles.typeChipSelected]}
+                        >
+                          <Text style={[styles.typeText, helpType === option && styles.typeTextSelected]}>{option}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                </>
+              )}
+
+              {isHelp ? (
+                <>
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Skills needed</Text>
+                    <TextInput
+                      accessibilityLabel="Skills needed"
+                      placeholder="Add skills separated by commas"
+                      placeholderTextColor={Colors.textMuted}
+                      value={skills}
+                      onChangeText={setSkills}
+                      style={styles.input}
+                    />
+                  </View>
+                  <SupportingLinks
+                    links={supportingLinks}
+                    draft={linkDraft}
+                    error={linkError}
+                    onDraftChange={setLinkDraft}
+                    onAdd={addSupportingLinks}
+                    onRemove={removeLink}
+                  />
+                </>
+              ) : (
+                <View style={styles.field}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: moreDetailsExpanded }}
+                    onPress={() => setMoreDetailsExpanded((expanded) => !expanded)}
+                    style={styles.moreDetailsButton}
+                  >
+                    <Text style={styles.moreDetailsText}>More details</Text>
+                    <Ionicons name={moreDetailsExpanded ? 'chevron-up' : 'chevron-down'} size={17} color={Colors.textSecondary} />
+                  </Pressable>
+                  {moreDetailsExpanded ? (
+                    <View style={styles.details}>
+                      <View style={styles.field}>
+                        <Text style={styles.label}>Context <Text style={styles.optional}>(optional)</Text></Text>
+                        <TextInput
+                          accessibilityLabel="Context (optional)"
+                          placeholder="Add relevant background..."
+                          placeholderTextColor={Colors.textMuted}
+                          value={context}
+                          onChangeText={setContext}
+                          multiline
+                          textAlignVertical="top"
+                          style={[styles.input, styles.optionalTextArea]}
+                        />
+                      </View>
+                      <View style={styles.field}>
+                        <Text style={styles.label}>Expected solution <Text style={styles.optional}>(optional)</Text></Text>
+                        <TextInput
+                          accessibilityLabel="Expected solution (optional)"
+                          placeholder="What outcome would help?"
+                          placeholderTextColor={Colors.textMuted}
+                          value={expectedSolution}
+                          onChangeText={setExpectedSolution}
+                          multiline
+                          textAlignVertical="top"
+                          style={[styles.input, styles.optionalTextArea]}
+                        />
+                      </View>
+                      <SupportingLinks
+                        links={supportingLinks}
+                        draft={linkDraft}
+                        error={linkError}
+                        onDraftChange={setLinkDraft}
+                        onAdd={addSupportingLinks}
+                        onRemove={removeLink}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              )}
+
+              <View style={styles.visibility}>
+                <Text style={styles.label}>Visibility</Text>
+                <VisibilitySelector
+                  value={visibility}
+                  onChange={setVisibility}
+                  compactSegmented={!isHelp}
+                  style={isHelp ? styles.helpVisibilitySelector : undefined}
+                />
+              </View>
+            </ScrollView>
+
+            <View style={styles.footer}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={status === 'submitting' || status === 'success'}
+                onPress={submit}
+                style={({ pressed }) => [styles.publishButton, pressed && status === 'idle' && styles.publishButtonPressed, status !== 'idle' && styles.publishButtonDisabled]}
+              >
+                {status === 'success' ? (
+                  <Ionicons name="checkmark-circle" size={18} color={Colors.textOnPrimary} />
+                ) : status === 'submitting' ? (
+                  <Ionicons name="hourglass-outline" size={17} color={Colors.textOnPrimary} />
+                ) : null}
+                <Text style={styles.publishText}>
+                  {status === 'submitting'
+                    ? (initial ? 'Saving...' : 'Publishing...')
+                    : status === 'success'
+                      ? (initial ? 'Changes saved' : 'Published')
+                      : initial
+                        ? 'Save changes'
+                        : isHelp
+                          ? 'Post help request'
+                          : 'Publish problem'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+type SupportingLinksProps = {
+  links: string[];
+  draft: string;
+  error: string;
+  onDraftChange: (value: string) => void;
+  onAdd: () => void;
+  onRemove: (link: string) => void;
+};
+
+function SupportingLinks({ links, draft, error, onDraftChange, onAdd, onRemove }: SupportingLinksProps) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>Supporting links <Text style={styles.optional}>(optional)</Text></Text>
+      <View style={styles.linkEntry}>
+        <TextInput
+          accessibilityLabel="Supporting link"
+          placeholder="Paste an HTTPS link"
+          placeholderTextColor={Colors.textMuted}
+          value={draft}
+          onChangeText={onDraftChange}
+          onSubmitEditing={onAdd}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          style={[styles.input, styles.linkInput]}
+        />
+        <Pressable accessibilityRole="button" accessibilityLabel="Add supporting link" onPress={onAdd} style={styles.addLinkButton}>
+          <Ionicons name="add" size={19} color={Colors.textOnPrimary} />
+        </Pressable>
+      </View>
+      {error ? <Text accessibilityRole="alert" style={styles.linkError}>{error}</Text> : null}
+      {links.map((link) => (
+        <View key={link} style={styles.linkRow}>
+          <Ionicons name="link-outline" size={15} color={Colors.textSecondary} />
+          <Text numberOfLines={1} style={styles.linkText}>{link}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Remove supporting link" hitSlop={7} onPress={() => onRemove(link)} style={styles.removeLinkButton}>
+            <Ionicons name="close" size={16} color={Colors.textSecondary} />
+          </Pressable>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.62)' }, safe: { maxHeight: '94%', backgroundColor: Colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' }, sheet: { padding: Spacing.screenPadding, paddingTop: 11, paddingBottom: 20 }, handle: { width: 38, height: 4, borderRadius: 2, backgroundColor: Colors.textSubtle, alignSelf: 'center', marginBottom: 16 }, heading: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', marginBottom: 16 }, headingCopy: { flex: 1 }, title: { color: Colors.textPrimary, fontSize: Typography.title3, fontWeight: Typography.bold }, subtitle: { color: Colors.textMuted, fontSize: Typography.footnote, lineHeight: 19, marginTop: 5 }, close: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, label: { color: Colors.textSecondary, fontSize: Typography.caption, fontWeight: Typography.semiBold, marginTop: 12, marginBottom: 6 }, input: { minHeight: 46, paddingHorizontal: 12, paddingVertical: 10, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background, color: Colors.textPrimary, fontSize: Typography.footnote, outlineStyle: 'none' as any }, multiline: { minHeight: 125, maxHeight: 240, lineHeight: 20 }, note: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: 13 }, error: { color: Colors.error, fontSize: Typography.footnote, lineHeight: 19, marginTop: 10 }, submit: { minHeight: 48, marginTop: 13, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.md, backgroundColor: Colors.primary }, disabled: { opacity: 0.5 }, submitText: { color: Colors.textOnPrimary, fontSize: Typography.footnote, fontWeight: Typography.bold },
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.68)', justifyContent: 'center', alignItems: 'center' },
+  safeArea: { width: '100%', flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Spacing.md },
+  modalCard: {
+    width: '100%',
+    maxWidth: 680,
+    maxHeight: '90%',
+    flexShrink: 1,
+    overflow: 'hidden',
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  modalCardDesktop: { maxWidth: 680 },
+  header: {
+    minHeight: 64,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerText: { flex: 1 },
+  title: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold },
+  subtitle: { marginTop: 3, color: Colors.textMuted, fontSize: Typography.caption },
+  closeButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full },
+  scroll: { flexShrink: 1 },
+  content: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.lg, gap: Spacing.md },
+  field: { gap: 7 },
+  label: { color: Colors.textSecondary, fontSize: Typography.caption, fontWeight: Typography.semiBold },
+  optional: { color: Colors.textMuted, fontWeight: Typography.regular },
+  input: {
+    minHeight: 46,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    backgroundColor: Colors.background,
+    color: Colors.textPrimary,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    fontSize: Typography.body,
+  },
+  descriptionInput: { minHeight: 118, maxHeight: 230, paddingTop: 12 },
+  fieldsRow: { gap: Spacing.md },
+  fieldsRowDesktop: { flexDirection: 'row', alignItems: 'flex-start' },
+  rowField: { flex: 1, minWidth: 0 },
+  dropdown: {
+    minHeight: 46,
+    paddingHorizontal: 13,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownText: { color: Colors.textPrimary, fontSize: Typography.body },
+  placeholder: { color: Colors.textMuted },
+  dropdownOptions: { padding: 4, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md },
+  dropdownOption: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 10, borderRadius: BorderRadius.sm },
+  dropdownOptionSelected: { backgroundColor: `${Colors.primary}20` },
+  dropdownOptionText: { color: Colors.textSecondary, fontSize: Typography.body },
+  dropdownOptionTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
+  customCategoryInput: { marginTop: 2 },
+  tagInput: {
+    minHeight: 46,
+    padding: 6,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tagChip: { minHeight: 29, paddingLeft: 9, paddingRight: 6, backgroundColor: Colors.surfaceElevated, borderRadius: BorderRadius.full, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  tagText: { color: Colors.textSecondary, fontSize: Typography.caption },
+  tagTextInput: { flexGrow: 1, minWidth: 110, minHeight: 34, paddingHorizontal: 7, color: Colors.textPrimary, fontSize: Typography.body },
+  typeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  typeChip: { minHeight: 34, paddingHorizontal: 11, justifyContent: 'center', backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.full },
+  typeChipSelected: { borderColor: Colors.primary, backgroundColor: `${Colors.primary}20` },
+  typeText: { color: Colors.textSecondary, fontSize: Typography.caption, textTransform: 'capitalize' },
+  typeTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
+  moreDetailsButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  moreDetailsText: { color: Colors.textPrimary, fontSize: Typography.body, fontWeight: Typography.semiBold },
+  details: { gap: Spacing.md, paddingTop: Spacing.xs },
+  optionalTextArea: { minHeight: 78, maxHeight: 160, paddingTop: 11 },
+  linkEntry: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  linkInput: { flex: 1, minWidth: 0 },
+  addLinkButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary, borderRadius: BorderRadius.md },
+  linkError: { color: Colors.error, fontSize: Typography.caption },
+  linkRow: { minHeight: 38, paddingHorizontal: 10, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  linkText: { flex: 1, minWidth: 0, color: Colors.textSecondary, fontSize: Typography.caption },
+  removeLinkButton: { width: 28, height: 32, alignItems: 'center', justifyContent: 'center' },
+  visibility: { gap: 2 },
+  helpVisibilitySelector: { marginTop: 0, marginBottom: 0 },
+  error: { padding: 10, color: Colors.error, backgroundColor: `${Colors.error}12`, borderRadius: BorderRadius.md, fontSize: Typography.caption },
+  footer: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
+  publishButton: { minHeight: 48, paddingHorizontal: 18, backgroundColor: Colors.primary, borderRadius: BorderRadius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  publishButtonPressed: { opacity: 0.88 },
+  publishButtonDisabled: { opacity: 0.72 },
+  publishText: { color: Colors.textOnPrimary, fontSize: Typography.body, fontWeight: Typography.bold },
 });
