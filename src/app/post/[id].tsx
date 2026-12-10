@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,6 +24,8 @@ function formatDate(value: string) {
 export default function PostDetailScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  const { width } = useWindowDimensions();
+  const isWideScreen = width >= 640;
   const { session } = useAuth();
   const { toggleLikePost, toggleSavePost, addPostComment, deleteCommunityPost } = useApp();
   const [post, setPost] = useState<CommunityPost | null>(null);
@@ -212,7 +214,13 @@ export default function PostDetailScreen() {
     <View style={styles.topBar}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.iconButton}><Ionicons name="arrow-back" size={21} color={DetailColors.textPrimary} /></TouchableOpacity>
       <Text style={styles.topTitle}>Post</Text>
-      {own ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Post options" accessibilityState={{ expanded: postActionsOpen }} onPress={() => setPostActionsOpen(true)} style={styles.iconButton}><Ionicons name="ellipsis-horizontal" size={21} color={DetailColors.textPrimary} /></TouchableOpacity> : <View style={styles.iconSpacer} />}
+      {own ? <View style={styles.ownerActions}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit post" onPress={() => { setActionError(''); setEditing(true); }} style={styles.editPostButton}>
+          <Ionicons name="create-outline" size={17} color={DetailColors.textPrimary} />
+          <Text style={styles.editPostButtonText}>Edit</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="More post options" accessibilityState={{ expanded: postActionsOpen }} onPress={() => setPostActionsOpen(true)} style={styles.iconButton}><Ionicons name="ellipsis-horizontal" size={21} color={DetailColors.textPrimary} /></TouchableOpacity>
+      </View> : <View style={styles.iconSpacer} />}
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={DetailColors.accent} colors={[DetailColors.accent]} />}>
       <View style={styles.postContent}>
@@ -284,10 +292,6 @@ export default function PostDetailScreen() {
       <View style={styles.overlay}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close post options" style={StyleSheet.absoluteFill} onPress={() => setPostActionsOpen(false)} />
         <View style={styles.actionMenu}>
-          <TouchableOpacity accessibilityRole="button" onPress={() => { setActionError(''); setPostActionsOpen(false); setEditing(true); }} style={styles.menuItem}>
-            <Ionicons name="create-outline" size={19} color={DetailColors.textPrimary} />
-            <Text style={styles.menuItemText}>Edit post</Text>
-          </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" onPress={() => { setActionError(''); setPostActionsOpen(false); setDeleteConfirmOpen(true); }} style={styles.menuItem}>
             <Ionicons name="trash-outline" size={19} color={DetailColors.danger} />
             <Text style={styles.menuItemDanger}>Delete post</Text>
@@ -318,25 +322,65 @@ export default function PostDetailScreen() {
     </Modal>
 
     <Modal visible={editing} transparent animationType="slide" onRequestClose={() => { if (!busy) setEditing(false); }}>
-      <View style={styles.overlay}><View style={styles.editCard}>
-        <View style={styles.modalHeader}><Text style={styles.sectionTitle}>Edit {post.type === 'project' ? 'Build' : 'post'}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close editor" onPress={() => setEditing(false)} style={styles.iconButton}><Ionicons name="close" size={20} color={DetailColors.textPrimary} /></TouchableOpacity></View>
-        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView style={[styles.editOverlay, isWideScreen && styles.editOverlayWide]} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close editor" disabled={busy} style={StyleSheet.absoluteFill} onPress={() => setEditing(false)} />
+        <View style={[styles.editCard, isWideScreen && styles.editCardWide]}>
+          <View style={styles.modalHeader}>
+            <View style={styles.editorHeading}>
+              <Text style={styles.sectionTitle}>Edit {post.type === 'project' ? 'Build' : 'post'}</Text>
+              <Text style={styles.editorHint}>Update your post details below.</Text>
+            </View>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close editor" disabled={busy} onPress={() => setEditing(false)} style={styles.iconButton}><Ionicons name="close" size={20} color={DetailColors.textPrimary} /></TouchableOpacity>
+          </View>
           {actionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{actionError}</Text> : null}
-          <TextInput accessibilityLabel="Post title" value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} maxLength={160} style={styles.input} />
-          <TextInput accessibilityLabel="Post details" value={body} onChangeText={setBody} placeholder="Details" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline maxLength={5000} style={[styles.input, styles.bodyInput]} />
-          {post.type === 'project' ? <>
-            <TextInput accessibilityLabel="GitHub URL" value={editGithub} onChangeText={setEditGithub} placeholder="GitHub URL" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
-            <TextInput accessibilityLabel="Live demo URL" value={editDemo} onChangeText={setEditDemo} placeholder="Live demo URL" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
-            <TextInput accessibilityLabel="Technologies" value={editTechnologies} onChangeText={setEditTechnologies} placeholder="Technologies, separated by commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
-            <TextInput accessibilityLabel="Collaboration roles" value={editRoles} onChangeText={setEditRoles} placeholder="Collaboration roles, separated by commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
-          </> : null}
-          <TextInput accessibilityLabel="Tags" value={editTags} onChangeText={setEditTags} placeholder="Tags, separated by commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
-          <TextInput accessibilityLabel="Links" value={editLinks} onChangeText={setEditLinks} placeholder="Links, separated by commas" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
-          <VisibilitySelector compactSegmented value={editVisibility} onChange={setEditVisibility} />
-          <Button title="Save changes" onPress={() => void saveEdit()} disabled={busy || !title.trim() || !body.trim()} loading={busy} />
-          <Button title="Cancel" variant="ghost" onPress={() => setEditing(false)} disabled={busy} />
-        </ScrollView>
-      </View></View>
+          <ScrollView style={styles.editFormScroll} contentContainerStyle={styles.editFormContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Title <Text style={styles.requiredMark}>*</Text></Text>
+              <TextInput accessibilityLabel="Post title" value={title} onChangeText={setTitle} placeholder="Give your post a clear title" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} maxLength={160} style={styles.input} />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Description <Text style={styles.requiredMark}>*</Text></Text>
+              <TextInput accessibilityLabel="Post details" value={body} onChangeText={setBody} placeholder="What would you like to share?" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline maxLength={5000} scrollEnabled={false} style={[styles.input, styles.bodyInput]} />
+            </View>
+            {post.type === 'project' ? <>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>GitHub URL</Text>
+                <TextInput accessibilityLabel="GitHub URL" value={editGithub} onChangeText={setEditGithub} placeholder="https://github.com/..." placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Live demo URL</Text>
+                <TextInput accessibilityLabel="Live demo URL" value={editDemo} onChangeText={setEditDemo} placeholder="https://..." placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Technologies</Text>
+                <TextInput accessibilityLabel="Technologies" value={editTechnologies} onChangeText={setEditTechnologies} placeholder="Separate technologies with commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Collaboration roles</Text>
+                <TextInput accessibilityLabel="Collaboration roles" value={editRoles} onChangeText={setEditRoles} placeholder="Separate roles with commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
+              </View>
+            </> : null}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Tags</Text>
+              <TextInput accessibilityLabel="Tags" value={editTags} onChangeText={setEditTags} placeholder="Separate tags with commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Links</Text>
+              <TextInput accessibilityLabel="Links" value={editLinks} onChangeText={setEditLinks} placeholder="Paste links separated by commas" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Visibility</Text>
+              <VisibilitySelector compactSegmented value={editVisibility} onChange={setEditVisibility} />
+            </View>
+          </ScrollView>
+          <View style={styles.editFooter}>
+            <Button title="Save changes" onPress={() => void saveEdit()} disabled={busy || !title.trim() || !body.trim()} loading={busy} style={styles.saveEditButton} />
+            <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => setEditing(false)} style={styles.cancelEditButton}>
+              <Text style={styles.cancelEditButtonText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   </SafeAreaView>;
 }
@@ -347,6 +391,9 @@ const styles = StyleSheet.create({
   topTitle: { color: DetailColors.textPrimary, fontSize: 16, fontWeight: '600' },
   iconButton: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   iconSpacer: { width: 44 },
+  ownerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  editPostButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 12, backgroundColor: DetailColors.surfaceElevated },
+  editPostButtonText: { color: DetailColors.textPrimary, fontSize: 14, fontWeight: '600' },
   content: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 24, paddingBottom: 48, gap: 18 },
   postContent: { width: '100%', gap: 14 },
   authorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
@@ -405,6 +452,8 @@ const styles = StyleSheet.create({
   stateIcon: { width: 56, height: 56, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: DetailColors.surfaceElevated },
   stateTitle: { color: DetailColors.textPrimary, fontSize: 20, fontWeight: '600' },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
+  editOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
+  editOverlayWide: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   actionMenu: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 4 },
   menuItem: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },
   menuItemText: { color: DetailColors.textPrimary, fontSize: 15, fontWeight: '500' },
@@ -417,8 +466,20 @@ const styles = StyleSheet.create({
   cancelButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   disabledButton: { opacity: 0.6 },
   inlineErrorText: { color: DetailColors.danger, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
-  editCard: { backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10, maxHeight: '88%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  input: { minHeight: 48, color: DetailColors.textPrimary, backgroundColor: DetailColors.surface, borderWidth: 1, borderColor: DetailColors.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15, marginBottom: 10 },
-  bodyInput: { minHeight: 130, textAlignVertical: 'top' },
+  editCard: { width: '100%', height: '90%', maxHeight: '90%', backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 18, paddingHorizontal: 20, paddingBottom: 0 },
+  editCardWide: { width: '100%', maxWidth: 640, height: '86%', borderRadius: 20, paddingBottom: 0 },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  editorHeading: { flex: 1, gap: 3 },
+  editorHint: { color: DetailColors.textSecondary, fontSize: 13, lineHeight: 18 },
+  editFormScroll: { flex: 1, minHeight: 0 },
+  editFormContent: { paddingTop: 2, paddingBottom: 18, gap: 15 },
+  fieldGroup: { gap: 7 },
+  fieldLabel: { color: DetailColors.textPrimary, fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  requiredMark: { color: DetailColors.accent },
+  input: { width: '100%', minHeight: 48, color: DetailColors.textPrimary, backgroundColor: DetailColors.surface, borderWidth: 1, borderColor: DetailColors.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15 },
+  bodyInput: { minHeight: 150, textAlignVertical: 'top' },
+  editFooter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingBottom: 18, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: DetailColors.border },
+  saveEditButton: { flex: 1 },
+  cancelEditButton: { minHeight: 48, minWidth: 76, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  cancelEditButtonText: { color: DetailColors.textSecondary, fontSize: 14, fontWeight: '500' },
 });

@@ -76,9 +76,10 @@ test('post detail prioritizes content and keeps engagement and comments function
 });
 
 test('post owners can open a cross-platform edit menu and engagement labels remain icon-only', () => {
-  assert.match(detail, /\{own \? <TouchableOpacity[\s\S]*?setPostActionsOpen\(true\)/);
+  assert.match(detail, /\{own \? <View style=\{styles\.ownerActions\}>[\s\S]*?accessibilityLabel="Edit post"[\s\S]*?setEditing\(true\)/);
+  assert.match(detail, /accessibilityLabel="More post options"[\s\S]*?setPostActionsOpen\(true\)/);
   assert.match(detail, /Modal visible=\{postActionsOpen\}/);
-  assert.match(detail, /setEditing\(true\)/);
+  assert.match(detail, /Edit post[\s\S]*?Delete post/);
   assert.doesNotMatch(detail, /Alert\.alert\('Post options'/);
   assert.match(service, /eq\('id', postId\)\.eq\('author_id', user\.id\)/);
 
@@ -106,6 +107,22 @@ test('post cards render actual interaction counts and unavailable relations are 
   assert.match(service, /optionalRelationRequests\.get\(requestKey\)/);
   assert.match(service, /from\('saved_posts'\)\.upsert\(\{ post_id: postId, user_id: user\.id \}/);
   assert.match(service, /from\('saved_posts'\)\.delete\(\)\.eq\('post_id', postId\)\.eq\('user_id', user\.id\)/);
+});
+
+test('post editor labels fields and keeps actions outside the scrolling form', () => {
+  const editorStart = detail.indexOf('<Modal visible={editing}');
+  const editor = detail.slice(editorStart);
+  const scrollStart = editor.indexOf('<ScrollView style={styles.editFormScroll}');
+  const scrollEnd = editor.indexOf('</ScrollView>', scrollStart);
+  const footerStart = editor.indexOf('<View style={styles.editFooter}>');
+  assert.ok(scrollStart >= 0 && scrollEnd > scrollStart && footerStart > scrollEnd);
+  assert.match(editor, /<Text style=\{styles\.fieldLabel\}>Title/);
+  assert.match(editor, /<Text style=\{styles\.fieldLabel\}>Description/);
+  assert.match(editor, /<Text style=\{styles\.fieldLabel\}>Tags/);
+  assert.match(editor, /<Text style=\{styles\.fieldLabel\}>Links/);
+  assert.match(editor, /<Text style=\{styles\.fieldLabel\}>Visibility/);
+  assert.match(editor, /title="Save changes"/);
+  assert.match(editor, /cancelEditButtonText}>Cancel/);
 });
 
 test('detail back actions have a safe fallback when there is no navigation history', () => {
