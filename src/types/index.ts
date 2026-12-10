@@ -113,7 +113,7 @@ export interface Idea {
   stage: ProjectStage;
   teamSizeNeeded: number;
   currentTeamSize: number;
-  rolesNeeded: StudentRole[];
+  rolesNeeded: string[];
   creator: {
     id: string;
     identity?: StudentIdentity;

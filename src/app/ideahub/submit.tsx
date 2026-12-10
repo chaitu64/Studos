@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -64,10 +64,11 @@ export default function SubmitIdeaScreen() {
   const [stage, setStage] = useState<ProjectStage | ''>('');
   const [skills, setSkills] = useState<string[]>([]);
   const [skillDraft, setSkillDraft] = useState('');
+  const [roleDraft, setRoleDraft] = useState('');
   const [links, setLinks] = useState<string[]>([]);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
-  const [selectedRoles, setSelectedRoles] = useState<StudentRole[]>(['Developer']);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(['Developer']);
   const [teamSizeNeeded, setTeamSizeNeeded] = useState(3);
   const [showPreview, setShowPreview] = useState(false);
   const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
@@ -77,13 +78,29 @@ export default function SubmitIdeaScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
 
-  const toggleRole = (role: StudentRole) => {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const style = document.createElement('style');
+    style.id = 'idea-submit-textarea-scrollbars';
+    style.textContent = '#idea-problem-description, #idea-proposed-solution { overflow-y: auto !important; scrollbar-width: none; -ms-overflow-style: none; } #idea-problem-description::-webkit-scrollbar, #idea-proposed-solution::-webkit-scrollbar { display: none; width: 0; height: 0; }';
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
+
+  const toggleRole = (role: string) => {
     setSelectedRoles((current) => {
       if (current.includes(role)) {
         return current.length > 1 ? current.filter((item) => item !== role) : current;
       }
       return [...current, role];
     });
+  };
+
+  const addRole = () => {
+    const value = roleDraft.trim();
+    if (!value) return;
+    setSelectedRoles((current) => addUniqueStrings(current, [value]));
+    setRoleDraft('');
   };
 
   const addSkill = () => {
@@ -296,6 +313,8 @@ export default function SubmitIdeaScreen() {
                     label="The problem *"
                     multiline
                     numberOfLines={3}
+                    nativeID="idea-problem-description"
+                    scrollEnabled
                     inputWrapperStyle={styles.minimalInputWrapper}
                     inputStyle={styles.textArea}
                     value={problemStatement}
@@ -307,6 +326,8 @@ export default function SubmitIdeaScreen() {
                     label="Your solution *"
                     multiline
                     numberOfLines={3}
+                    nativeID="idea-proposed-solution"
+                    scrollEnabled
                     inputWrapperStyle={styles.minimalInputWrapper}
                     inputStyle={styles.textArea}
                     value={proposedSolution}
@@ -344,18 +365,20 @@ export default function SubmitIdeaScreen() {
                             <Ionicons name="close" size={14} color={Colors.accentCyan} />
                           </Pressable>
                         ))}
+                      </View>
+                      <View style={styles.entryRow}>
                         <TextInput
                           accessibilityLabel="Add a skill"
                           value={skillDraft}
                           onChangeText={updateSkillDraft}
                           onSubmitEditing={addSkill}
-                          placeholder="Add a skill..."
+                          placeholder="Type a skill, then press +"
                           placeholderTextColor={Colors.textSubtle}
                           autoCapitalize="words"
                           returnKeyType="done"
                           style={styles.chipTextInput}
                         />
-                        <Pressable accessibilityRole="button" accessibilityLabel="Add skill" onPress={addSkill} style={styles.addButton}>
+                        <Pressable accessibilityRole="button" accessibilityLabel="Add skill" accessibilityState={{ disabled: !skillDraft.trim() }} disabled={!skillDraft.trim()} onPress={addSkill} style={[styles.entryAddButton, !skillDraft.trim() && styles.entryAddButtonDisabled]}>
                           <Ionicons name="add" size={19} color={Colors.primary} />
                         </Pressable>
                       </View>
@@ -381,6 +404,35 @@ export default function SubmitIdeaScreen() {
                           </Pressable>
                         );
                       })}
+                      {selectedRoles.filter((role) => !AVAILABLE_ROLES.some((availableRole) => availableRole.toLowerCase() === role.toLowerCase())).map((role) => (
+                        <Pressable
+                          key={role}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: true }}
+                          accessibilityLabel={`Remove role ${role}`}
+                          onPress={() => toggleRole(role)}
+                          style={[styles.roleChip, styles.roleChipSelected]}
+                        >
+                          <Ionicons name="checkmark" size={14} color={Colors.accentGreen} />
+                          <Text style={[styles.roleChipText, styles.roleChipTextSelected]}>{role}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <View style={styles.entryRow}>
+                      <TextInput
+                        accessibilityLabel="Add a custom role"
+                        value={roleDraft}
+                        onChangeText={setRoleDraft}
+                        onSubmitEditing={addRole}
+                        placeholder="Add another role..."
+                        placeholderTextColor={Colors.textSubtle}
+                        autoCapitalize="words"
+                        returnKeyType="done"
+                        style={styles.chipTextInput}
+                      />
+                      <Pressable accessibilityRole="button" accessibilityLabel="Add custom role" accessibilityState={{ disabled: !roleDraft.trim() }} disabled={!roleDraft.trim()} onPress={addRole} style={[styles.entryAddButton, !roleDraft.trim() && styles.entryAddButtonDisabled]}>
+                        <Ionicons name="add" size={19} color={Colors.primary} />
+                      </Pressable>
                     </View>
                   </View>
 
@@ -736,8 +788,10 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   textArea: {
-    minHeight: 76,
+    height: 128,
+    minHeight: 128,
     textAlignVertical: 'top',
+    overflow: 'scroll',
   },
   minimalInputWrapper: {
     backgroundColor: 'transparent',
@@ -779,6 +833,12 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.xs,
   },
+  entryRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
   skillChip: {
     minHeight: 32,
     flexDirection: 'row',
@@ -808,6 +868,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: BorderRadius.md,
     backgroundColor: Colors.primarySubtle,
+  },
+  entryAddButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  entryAddButtonDisabled: {
+    opacity: 0.45,
   },
   helperText: {
     color: Colors.textMuted,

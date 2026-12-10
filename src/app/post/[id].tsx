@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '../../components/ui/Avatar';
 import { CommunityPollCard } from '../../components/home/CommunityPollCard';
 import { Button } from '../../components/ui/Button';
-import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
+import type { ContentVisibility } from '../../components/ui/VisibilitySelector';
 import { DetailColors } from '../../constants/detailTheme';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -105,6 +105,14 @@ export default function PostDetailScreen() {
   useEffect(() => subscribeSavedContentChanges((change) => {
     if (change.kind === 'post' && change.id === id) setPost((current) => current ? { ...current, isSaved: change.saved } : current);
   }), [id]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const style = document.createElement('style');
+    style.id = 'post-editor-description-scrollbar';
+    style.textContent = '#post-edit-description { overflow-y: auto !important; scrollbar-width: none; -ms-overflow-style: none; } #post-edit-description::-webkit-scrollbar { display: none; width: 0; height: 0; }';
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
 
   const own = Boolean(session && post && session.user.id === post.author.id);
   const commentCount = comments.length;
@@ -333,14 +341,26 @@ export default function PostDetailScreen() {
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close editor" disabled={busy} onPress={() => setEditing(false)} style={styles.iconButton}><Ionicons name="close" size={20} color={DetailColors.textPrimary} /></TouchableOpacity>
           </View>
           {actionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{actionError}</Text> : null}
-          <ScrollView style={styles.editFormScroll} contentContainerStyle={styles.editFormContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
+          <ScrollView style={styles.editFormScroll} contentContainerStyle={styles.editFormContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Title <Text style={styles.requiredMark}>*</Text></Text>
               <TextInput accessibilityLabel="Post title" value={title} onChangeText={setTitle} placeholder="Give your post a clear title" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} maxLength={160} style={styles.input} />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Description <Text style={styles.requiredMark}>*</Text></Text>
-              <TextInput accessibilityLabel="Post details" value={body} onChangeText={setBody} placeholder="What would you like to share?" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline maxLength={5000} scrollEnabled={false} style={[styles.input, styles.bodyInput]} />
+              <TextInput
+                accessibilityLabel="Post details"
+                nativeID="post-edit-description"
+                value={body}
+                onChangeText={setBody}
+                placeholder="What would you like to share?"
+                placeholderTextColor={DetailColors.textMuted}
+                selectionColor={DetailColors.accent}
+                multiline
+                maxLength={5000}
+                scrollEnabled
+                style={[styles.input, styles.bodyTextArea]}
+              />
             </View>
             {post.type === 'project' ? <>
               <View style={styles.fieldGroup}>
@@ -362,15 +382,24 @@ export default function PostDetailScreen() {
             </> : null}
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Tags</Text>
-              <TextInput accessibilityLabel="Tags" value={editTags} onChangeText={setEditTags} placeholder="Separate tags with commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} style={styles.input} />
+              <TextInput accessibilityLabel="Tags" value={editTags} onChangeText={setEditTags} placeholder="Separate tags with commas" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline style={[styles.input, styles.listTextArea]} />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Links</Text>
-              <TextInput accessibilityLabel="Links" value={editLinks} onChangeText={setEditLinks} placeholder="Paste links separated by commas" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
+              <TextInput nativeID="post-edit-links" accessibilityLabel="Links" value={editLinks} onChangeText={setEditLinks} placeholder="Links, comma-separated" placeholderTextColor={DetailColors.textMuted} autoCapitalize="none" selectionColor={DetailColors.accent} style={styles.input} />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Visibility</Text>
-              <VisibilitySelector compactSegmented value={editVisibility} onChange={setEditVisibility} />
+              <View style={styles.visibilityRow}>
+                <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: editVisibility === 'public' }} onPress={() => setEditVisibility('public')} style={styles.visibilityOption}>
+                  <Ionicons name="globe-outline" size={17} color={editVisibility === 'public' ? DetailColors.accent : DetailColors.textSecondary} />
+                  <Text style={[styles.visibilityText, editVisibility === 'public' && styles.visibilitySelected]}>Public</Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: editVisibility === 'private' }} onPress={() => setEditVisibility('private')} style={styles.visibilityOption}>
+                  <Ionicons name="lock-closed-outline" size={17} color={editVisibility === 'private' ? DetailColors.accent : DetailColors.textSecondary} />
+                  <Text style={[styles.visibilityText, editVisibility === 'private' && styles.visibilitySelected]}>Private</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </ScrollView>
           <View style={styles.editFooter}>
@@ -453,7 +482,7 @@ const styles = StyleSheet.create({
   stateTitle: { color: DetailColors.textPrimary, fontSize: 20, fontWeight: '600' },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
   editOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
-  editOverlayWide: { justifyContent: 'center', alignItems: 'center', padding: 24 },
+  editOverlayWide: { justifyContent: 'center', alignItems: 'center', padding: 16 },
   actionMenu: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 4 },
   menuItem: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },
   menuItemText: { color: DetailColors.textPrimary, fontSize: 15, fontWeight: '500' },
@@ -466,19 +495,24 @@ const styles = StyleSheet.create({
   cancelButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   disabledButton: { opacity: 0.6 },
   inlineErrorText: { color: DetailColors.danger, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
-  editCard: { width: '100%', height: '90%', maxHeight: '90%', backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 18, paddingHorizontal: 20, paddingBottom: 0 },
-  editCardWide: { width: '100%', maxWidth: 640, height: '86%', borderRadius: 20, paddingBottom: 0 },
+  editCard: { width: '100%', height: '100%', maxHeight: '100%', backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 18, paddingHorizontal: 20, paddingBottom: 0 },
+  editCardWide: { width: '100%', maxWidth: 640, height: '100%', maxHeight: '100%', borderRadius: 20, paddingBottom: 0 },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   editorHeading: { flex: 1, gap: 3 },
   editorHint: { color: DetailColors.textSecondary, fontSize: 13, lineHeight: 18 },
   editFormScroll: { flex: 1, minHeight: 0 },
-  editFormContent: { paddingTop: 2, paddingBottom: 18, gap: 15 },
-  fieldGroup: { gap: 7 },
+  editFormContent: { paddingTop: 2, paddingBottom: 18, gap: 12 },
+  fieldGroup: { gap: 5 },
   fieldLabel: { color: DetailColors.textPrimary, fontSize: 13, lineHeight: 18, fontWeight: '500' },
   requiredMark: { color: DetailColors.accent },
-  input: { width: '100%', minHeight: 48, color: DetailColors.textPrimary, backgroundColor: DetailColors.surface, borderWidth: 1, borderColor: DetailColors.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15 },
-  bodyInput: { minHeight: 150, textAlignVertical: 'top' },
-  editFooter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingBottom: 18, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: DetailColors.border },
+  input: { width: '100%', minHeight: 44, color: DetailColors.textPrimary, backgroundColor: 'transparent', borderWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border, borderRadius: 0, paddingHorizontal: 0, paddingVertical: 10, fontSize: 15 },
+  bodyTextArea: { height: 180, minHeight: 180, textAlignVertical: 'top', overflow: 'scroll' },
+  listTextArea: { minHeight: 72, textAlignVertical: 'top', overflow: 'hidden' },
+  visibilityRow: { flexDirection: 'row', alignItems: 'center', gap: 24, minHeight: 44 },
+  visibilityOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 8 },
+  visibilityText: { color: DetailColors.textSecondary, fontSize: 14, fontWeight: '500' },
+  visibilitySelected: { color: DetailColors.accent },
+  editFooter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 10, paddingBottom: 18 },
   saveEditButton: { flex: 1 },
   cancelEditButton: { minHeight: 48, minWidth: 76, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   cancelEditButtonText: { color: DetailColors.textSecondary, fontSize: 14, fontWeight: '500' },

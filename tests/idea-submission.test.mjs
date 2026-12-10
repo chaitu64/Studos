@@ -41,3 +41,23 @@ test('domain and stage options render in an overlay instead of expanding the for
   assert.doesNotMatch(screen, /\{openDropdown === name \? \(/);
   assert.match(layout, /name="ideahub\/submit"[\s\S]*headerShown:\s*false/);
 });
+
+test('idea textareas stay scrollable while their browser scrollbars are hidden', () => {
+  const screen = read('../src/app/ideahub/submit.tsx');
+  assert.match(screen, /nativeID="idea-problem-description"[\s\S]*?scrollEnabled/);
+  assert.match(screen, /nativeID="idea-proposed-solution"[\s\S]*?scrollEnabled/);
+  assert.match(screen, /#idea-problem-description::-webkit-scrollbar, #idea-proposed-solution::-webkit-scrollbar \{ display: none/);
+  assert.match(screen, /textArea: \{[\s\S]*?overflow: 'scroll'/);
+});
+
+test('skills and custom collaborator roles are submitted through the existing idea fields', () => {
+  const screen = read('../src/app/ideahub/submit.tsx');
+  const types = read('../src/types/index.ts');
+  assert.match(screen, /accessibilityLabel="Add a skill"[\s\S]*?onSubmitEditing=\{addSkill\}/);
+  assert.match(screen, /accessibilityLabel="Add skill"[\s\S]*?onPress=\{addSkill\}/);
+  assert.match(screen, /accessibilityLabel="Add a custom role"[\s\S]*?onSubmitEditing=\{addRole\}/);
+  assert.match(screen, /accessibilityLabel="Add custom role"[\s\S]*?onPress=\{addRole\}/);
+  assert.match(screen, /rolesNeeded: selectedRoles/);
+  assert.match(screen, /setSelectedRoles\(\(current\) => addUniqueStrings\(current, \[value\]\)\)/);
+  assert.match(types, /rolesNeeded: string\[\]/);
+});

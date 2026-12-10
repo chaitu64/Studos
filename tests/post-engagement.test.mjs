@@ -123,6 +123,13 @@ test('post editor labels fields and keeps actions outside the scrolling form', (
   assert.match(editor, /<Text style=\{styles\.fieldLabel\}>Visibility/);
   assert.match(editor, /title="Save changes"/);
   assert.match(editor, /cancelEditButtonText}>Cancel/);
+  assert.match(editor, /showsVerticalScrollIndicator=\{false\}/);
+  assert.match(editor, /nativeID="post-edit-description"/);
+  assert.match(editor, /scrollEnabled\s+style=\{\[styles\.input, styles\.bodyTextArea\]\}/);
+  assert.match(detail, /#post-edit-description::-webkit-scrollbar \{ display: none; width: 0; height: 0; \}/);
+  assert.match(detail, /bodyTextArea: \{[^}]*overflow: 'scroll'/);
+  assert.match(editor, /accessibilityLabel="Links"[\s\S]*?placeholder="Links, comma-separated"[\s\S]*?style=\{styles\.input\}/);
+  assert.match(detail, /input: \{[^}]*backgroundColor: 'transparent'[^}]*borderWidth: 0/);
 });
 
 test('detail back actions have a safe fallback when there is no navigation history', () => {
