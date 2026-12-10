@@ -26,9 +26,63 @@ const emailA = config('STUDOS_TEST_USER_A_EMAIL');
 const passwordA = config('STUDOS_TEST_USER_A_PASSWORD');
 const emailB = config('STUDOS_TEST_USER_B_EMAIL');
 const passwordB = config('STUDOS_TEST_USER_B_PASSWORD');
+const serviceRoleKey = config('STUDOS_TEST_SUPABASE_SERVICE_ROLE_KEY');
 const writeAuthorized = config('STUDOS_TEST_ENVIRONMENT') === 'disposable-staging'
   && config('STUDOS_TEST_ALLOW_WRITES') === 'true';
 const configured = Boolean(writeAuthorized && url && key && emailA && passwordA && emailB && passwordB);
+const issueReportRlsConfigured = Boolean(configured && serviceRoleKey);
+
+test('issue reports are private and immutable to authenticated users', { skip: !issueReportRlsConfigured }, async () => {
+  const authOptions = { auth: { persistSession: false, autoRefreshToken: false } };
+  const a = createClient(url, key, authOptions);
+  const b = createClient(url, key, authOptions);
+  const cleanupClient = createClient(url, serviceRoleKey, authOptions);
+  let reportId;
+
+  try {
+    const loginA = await a.auth.signInWithPassword({ email: emailA, password: passwordA });
+    const loginB = await b.auth.signInWithPassword({ email: emailB, password: passwordB });
+    assert.ifError(loginA.error);
+    assert.ifError(loginB.error);
+    assert.notEqual(loginA.data.user.id, loginB.data.user.id);
+
+    const inserted = await a.from('app_issue_reports').insert({
+      user_id: loginA.data.user.id,
+      category: 'Other',
+      title: `Disposable issue report ${Date.now()}`,
+      description: 'RLS integration test; no user issue was reported.',
+      screen: 'Other',
+    }).select('id,user_id,category,screen,status,priority').single();
+    assert.ifError(inserted.error);
+    reportId = inserted.data.id;
+    assert.equal(inserted.data.user_id, loginA.data.user.id);
+    assert.equal(inserted.data.category, 'Other');
+    assert.equal(inserted.data.screen, 'Other');
+    assert.equal(inserted.data.status, 'open');
+    assert.equal(inserted.data.priority, 'normal');
+
+    const ownRow = await a.from('app_issue_reports').select('id').eq('id', reportId).single();
+    assert.ifError(ownRow.error);
+    assert.equal(ownRow.data.id, reportId);
+
+    const otherRow = await b.from('app_issue_reports').select('id').eq('id', reportId).maybeSingle();
+    assert.ifError(otherRow.error);
+    assert.equal(otherRow.data, null);
+
+    for (const client of [a, b]) {
+      const update = await client.from('app_issue_reports').update({ status: 'resolved', priority: 'urgent' }).eq('id', reportId).select('id');
+      assert.ok(update.error || update.data.length === 0, 'authenticated users cannot alter moderation fields');
+      const deletion = await client.from('app_issue_reports').delete().eq('id', reportId).select('id');
+      assert.ok(deletion.error || deletion.data.length === 0, 'authenticated users cannot delete issue reports');
+    }
+  } finally {
+    if (reportId) {
+      const cleanup = await cleanupClient.from('app_issue_reports').delete().eq('id', reportId);
+      assert.ifError(cleanup.error);
+    }
+    await Promise.all([a.auth.signOut(), b.auth.signOut(), cleanupClient.auth.signOut()]);
+  }
+});
 
 test('two authenticated identities keep private data scoped and student idea interactions self-owned', { skip: !configured }, async () => {
   const a = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });

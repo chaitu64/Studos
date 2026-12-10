@@ -483,6 +483,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                   value={visibility}
                   onChange={setVisibility}
                   compactSegmented
+                  minimal
                   style={isHelp ? styles.helpVisibilitySelector : undefined}
                 />
               </View>
@@ -637,13 +638,14 @@ const styles = StyleSheet.create({
   optional: { color: Colors.textMuted, fontWeight: Typography.regular },
   input: {
     minHeight: 46,
-    paddingHorizontal: 13,
+    paddingHorizontal: 0,
     paddingVertical: 11,
-    backgroundColor: Colors.background,
+    backgroundColor: 'transparent',
     color: Colors.textPrimary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
     fontSize: Typography.body,
   },
   descriptionInput: { minHeight: 118, maxHeight: 230, paddingTop: 12 },
@@ -652,11 +654,12 @@ const styles = StyleSheet.create({
   rowField: { flex: 1, minWidth: 0 },
   dropdown: {
     minHeight: 46,
-    paddingHorizontal: 13,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
+    paddingHorizontal: 0,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -679,11 +682,13 @@ const styles = StyleSheet.create({
   categoryOptionTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   tagInput: {
     minHeight: 46,
-    padding: 6,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
+    paddingVertical: 5,
+    paddingHorizontal: 0,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
@@ -712,7 +717,7 @@ const styles = StyleSheet.create({
   addLinkButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: Colors.primary, borderRadius: BorderRadius.md },
   addLinkText: { color: Colors.textOnPrimary, fontSize: Typography.caption, fontWeight: Typography.semiBold },
   linkError: { color: Colors.error, fontSize: Typography.caption },
-  linkRow: { minHeight: 38, paddingHorizontal: 10, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  linkRow: { minHeight: 38, paddingHorizontal: 0, backgroundColor: 'transparent', flexDirection: 'row', alignItems: 'center', gap: 8 },
   linkText: { flex: 1, minWidth: 0, color: Colors.textSecondary, fontSize: Typography.caption },
   removeLinkButton: { width: 28, height: 32, alignItems: 'center', justifyContent: 'center' },
   visibility: { gap: 2 },

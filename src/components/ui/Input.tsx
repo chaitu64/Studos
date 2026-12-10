@@ -5,6 +5,7 @@ import {
   Text,
   StyleSheet,
   TextInputProps,
+  StyleProp,
   ViewStyle,
   TextStyle,
 } from 'react-native';
@@ -17,6 +18,7 @@ export interface InputProps extends TextInputProps {
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   containerStyle?: ViewStyle;
+  inputWrapperStyle?: StyleProp<ViewStyle>;
   inputStyle?: TextStyle;
 }
 
@@ -27,6 +29,7 @@ export const Input: React.FC<InputProps> = ({
   leftIcon,
   rightIcon,
   containerStyle,
+  inputWrapperStyle,
   inputStyle,
   style,
   onFocus,
@@ -41,6 +44,7 @@ export const Input: React.FC<InputProps> = ({
         style={[
           styles.inputWrapper,
           rest.multiline ? styles.multilineWrapper : undefined,
+          inputWrapperStyle,
           focused && styles.inputFocused,
           error ? styles.inputError : undefined,
         ]}
@@ -91,10 +95,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     minHeight: 90,
   },
-  inputError: {
-    borderColor: Colors.error,
-  },
-  inputFocused: { borderColor: Colors.primary },
+  inputError: { borderColor: Colors.error, borderBottomColor: Colors.error },
+  inputFocused: { borderColor: Colors.primary, borderBottomColor: Colors.primary },
   input: {
     flex: 1,
     color: Colors.textPrimary,

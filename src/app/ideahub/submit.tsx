@@ -268,6 +268,7 @@ export default function SubmitIdeaScreen() {
 
                   <Input
                     label="Idea title *"
+                    inputWrapperStyle={styles.minimalInputWrapper}
                     value={title}
                     onChangeText={(value) => { setTitle(value); setErrors((current) => ({ ...current, title: '' })); }}
                     placeholder="Give your idea a name..."
@@ -277,6 +278,7 @@ export default function SubmitIdeaScreen() {
                   />
                   <Input
                     label="Tagline *"
+                    inputWrapperStyle={styles.minimalInputWrapper}
                     value={tagline}
                     onChangeText={(value) => { setTagline(value); setErrors((current) => ({ ...current, tagline: '' })); }}
                     placeholder="Explain your idea in one line..."
@@ -294,6 +296,7 @@ export default function SubmitIdeaScreen() {
                     label="The problem *"
                     multiline
                     numberOfLines={3}
+                    inputWrapperStyle={styles.minimalInputWrapper}
                     inputStyle={styles.textArea}
                     value={problemStatement}
                     onChangeText={(value) => { setProblemStatement(value); setErrors((current) => ({ ...current, problem: '' })); }}
@@ -304,6 +307,7 @@ export default function SubmitIdeaScreen() {
                     label="Your solution *"
                     multiline
                     numberOfLines={3}
+                    inputWrapperStyle={styles.minimalInputWrapper}
                     inputStyle={styles.textArea}
                     value={proposedSolution}
                     onChangeText={(value) => { setProposedSolution(value); setErrors((current) => ({ ...current, solution: '' })); }}
@@ -312,6 +316,7 @@ export default function SubmitIdeaScreen() {
                   />
                   <Input
                     label="Who is it for? *"
+                    inputWrapperStyle={styles.minimalInputWrapper}
                     value={targetAudience}
                     onChangeText={(value) => { setTargetAudience(value); setErrors((current) => ({ ...current, targetAudience: '' })); }}
                     placeholder="Describe your target audience..."
@@ -325,7 +330,7 @@ export default function SubmitIdeaScreen() {
 
                   <View style={styles.fieldSection}>
                     <Text style={styles.fieldLabel}>Skills needed <Text style={styles.required}>*</Text></Text>
-                    <View style={[styles.chipInput, errors.skills ? styles.inputError : null]}>
+                    <View style={[styles.chipInput, styles.minimalChipInput, errors.skills ? styles.inputError : null]}>
                       <View style={styles.chipWrap}>
                         {skills.map((skill) => (
                           <Pressable
@@ -460,6 +465,7 @@ export default function SubmitIdeaScreen() {
                   <Text style={[styles.fieldLabel, styles.visibilityLabel]}>Visibility</Text>
                   <VisibilitySelector
                     compactSegmented
+                    minimal
                     value={visibility}
                     onChange={setVisibility}
                     style={styles.visibilityControl}
@@ -644,11 +650,12 @@ const styles = StyleSheet.create({
   },
   dropdownButton: {
     minHeight: 48,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surfaceElevated,
-    paddingHorizontal: Spacing.md,
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -722,9 +729,7 @@ const styles = StyleSheet.create({
   dropdownOptionSelectedText: {
     color: Colors.textPrimary,
   },
-  inputError: {
-    borderColor: Colors.error,
-  },
+  inputError: { borderColor: Colors.error, borderBottomColor: Colors.error },
   errorText: {
     color: Colors.error,
     fontSize: Typography.caption,
@@ -733,6 +738,14 @@ const styles = StyleSheet.create({
   textArea: {
     minHeight: 76,
     textAlignVertical: 'top',
+  },
+  minimalInputWrapper: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
+    paddingHorizontal: 0,
   },
   teamSection: {
     paddingTop: Spacing.xl,
@@ -750,6 +763,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceElevated,
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.xs,
+  },
+  minimalChipInput: {
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
   },
   chipWrap: {
     minHeight: 42,
@@ -884,11 +905,13 @@ const styles = StyleSheet.create({
   linkInput: {
     flex: 1,
     minHeight: 48,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
+    paddingHorizontal: 0,
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surfaceElevated,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
     color: Colors.textPrimary,
     fontSize: Typography.body,
   },
@@ -898,9 +921,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     marginTop: Spacing.xs,
-    paddingLeft: Spacing.sm,
-    borderRadius: BorderRadius.sm,
-    backgroundColor: Colors.surface,
+    paddingLeft: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
   },
   linkText: {
     flex: 1,

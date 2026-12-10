@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
-import { Input } from '../ui/Input';
+import { Input as BaseInput, type InputProps } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types';
@@ -104,6 +104,10 @@ const AVAILABLE_ROLES: StudentRole[] = [
   'Founder / Product',
   'Business / Growth',
 ];
+
+const Input: React.FC<InputProps> = ({ inputWrapperStyle, ...props }) => (
+  <BaseInput {...props} inputWrapperStyle={[styles.minimalInputWrapper, inputWrapperStyle]} />
+);
 
 export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   visible,
@@ -539,7 +543,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
               ) : null}
             </View>
 
-            <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} style={styles.visibilityRow} />
+            <VisibilitySelector compactSegmented minimal value={visibility} onChange={setVisibility} style={styles.visibilityRow} />
 
             <TouchableOpacity
               accessibilityRole="button"
@@ -658,6 +662,14 @@ const styles = StyleSheet.create({
   storyInput: {
     minHeight: 160,
     textAlignVertical: 'top',
+  },
+  minimalInputWrapper: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    borderRadius: 0,
+    paddingHorizontal: 0,
   },
   typeFields: {
     gap: Spacing.md,

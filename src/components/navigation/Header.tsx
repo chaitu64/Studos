@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
+import { ReportIssueModal } from '../feedback/ReportIssueModal';
 
 const HEADER_HORIZONTAL_PADDING = Math.max(10, Spacing.screenPadding - 4);
 
@@ -28,23 +29,27 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { user, conversations, unreadNotifsCount } = useApp();
   const { width: windowWidth } = useWindowDimensions();
-  const [brandWidth, setBrandWidth] = useState(76);
+  const [brandWidth, setBrandWidth] = useState(130);
+  const [reportIssueOpen, setReportIssueOpen] = useState(false);
 
   const unread = conversations.reduce((sum, chat) => sum + chat.unreadCount, 0);
   const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + 1;
-  const actionGap = searchPosition === 'right' ? 8 : 2;
+  const actionGap = 0;
   const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;
   const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
   const actionButtonWidth = searchPosition === 'right'
-    ? Math.min(44, Math.max(24, Math.floor((availableActionWidth - actionGap * (actionCount - 1)) / actionCount)))
+    ? Math.min(44, Math.max(36, Math.floor((availableActionWidth - actionGap * (actionCount - 1)) / actionCount)))
     : 44;
   const actionButtonStyle = searchPosition === 'right' ? { width: actionButtonWidth } : undefined;
-  const searchStyle = searchPosition === 'left' ? styles.searchLeft : actionButtonStyle;
+  const actionHitSlop = actionButtonWidth < 44
+    ? { top: 0, right: Math.ceil((44 - actionButtonWidth) / 2), bottom: 0, left: Math.ceil((44 - actionButtonWidth) / 2) }
+    : undefined;
   const searchAction = showSearch ? (
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel="Search"
-      style={[styles.iconBtn, searchStyle]}
+      style={[styles.iconBtn, searchPosition === 'right' && actionButtonStyle]}
+      hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
       onPress={onSearchPress || (() => router.push('/search' as any))}
     >
       <Ionicons name="search-outline" size={22} color={Colors.textSecondary} />
@@ -52,9 +57,21 @@ export const Header: React.FC<HeaderProps> = ({
   ) : null;
 
   return (
+    <>
     <View style={[styles.container, hideGreeting && styles.containerCompact]}>
       <View style={[styles.topBar, hideGreeting && styles.topBarCompact]}>
-        {searchPosition === 'left' ? searchAction : null}
+        <View style={styles.actionsLeft}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Report an issue"
+            accessibilityHint="Opens the issue report form"
+            style={styles.iconBtn}
+            onPress={() => setReportIssueOpen(true)}
+          >
+            <Ionicons name="flag-outline" size={22} color={Colors.textSecondary} />
+          </TouchableOpacity>
+          {searchPosition === 'left' ? searchAction : null}
+        </View>
 
         <View pointerEvents="box-none" style={styles.brandOverlay}>
           <TouchableOpacity
@@ -73,6 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
             accessibilityRole="button"
             accessibilityLabel={unread ? `Chats, ${unread} unread messages` : 'Chats'}
             style={[styles.iconBtn, actionButtonStyle]}
+            hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
             onPress={() => router.push('/messages' as never)}
           >
             <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
@@ -83,6 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Notifications"
             style={[styles.iconBtn, actionButtonStyle]}
+            hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
             onPress={() => router.push('/notifications' as any)}
           >
             <Ionicons name="notifications-outline" size={22} color={Colors.textSecondary} />
@@ -109,6 +128,8 @@ export const Header: React.FC<HeaderProps> = ({
         </View>
       )}
     </View>
+    <ReportIssueModal visible={reportIssueOpen} onClose={() => setReportIssueOpen(false)} />
+    </>
   );
 };
 
@@ -127,13 +148,13 @@ const styles = StyleSheet.create({
     minHeight: 44,
     position: 'relative',
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
   },
   topBarCompact: { marginBottom: 0 },
   brandOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', zIndex: 0 },
-  searchLeft: { position: 'absolute', left: 0, top: 0, zIndex: 1 },
+  actionsLeft: { flexDirection: 'row', alignItems: 'center', gap: 2, zIndex: 1 },
   brandContainer: {
     minHeight: 44,
     flexDirection: 'row',
@@ -156,7 +177,7 @@ const styles = StyleSheet.create({
     gap: 2,
     zIndex: 1,
   },
-  actionsRightSpaced: { gap: 8 },
+  actionsRightSpaced: { gap: 0 },
   iconBtn: {
     width: 44,
     height: 44,

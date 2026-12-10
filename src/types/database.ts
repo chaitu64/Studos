@@ -1,3 +1,5 @@
+import type { IssueReportInsert, IssueReportRow } from './issueReport';
+
 // Public relation names after migration 016. The client schema remains open so
 // existing app services that use unrelated public tables retain their current
 // inferred behavior until a complete schema export is checked in.
@@ -30,6 +32,12 @@ export type Database = {
       polls: RelationShape;
       poll_options: RelationShape;
       poll_votes: RelationShape;
+      app_issue_reports: {
+        Row: IssueReportRow;
+        Insert: IssueReportInsert;
+        Update: Partial<IssueReportRow>;
+        Relationships: [];
+      };
     };
     Views: Record<string, RelationShape> & { ideas_feed: RelationShape };
     Functions: Record<string, { Args: Record<string, any>; Returns: any }> & {

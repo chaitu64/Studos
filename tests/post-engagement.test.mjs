@@ -75,11 +75,37 @@ test('post detail prioritizes content and keeps engagement and comments function
   assert.doesNotMatch(detail, /styles\.(?:postCard|commentCountBadge|commentCard|emptyIcon)/);
 });
 
+test('post owners can open a cross-platform edit menu and engagement labels remain icon-only', () => {
+  assert.match(detail, /\{own \? <TouchableOpacity[\s\S]*?setPostActionsOpen\(true\)/);
+  assert.match(detail, /Modal visible=\{postActionsOpen\}/);
+  assert.match(detail, /setEditing\(true\)/);
+  assert.doesNotMatch(detail, /Alert\.alert\('Post options'/);
+  assert.match(service, /eq\('id', postId\)\.eq\('author_id', user\.id\)/);
+
+  const actionStart = detail.indexOf('<View style={styles.actions}>');
+  const actionEnd = detail.indexOf('</View>', actionStart);
+  const actions = detail.slice(actionStart, actionEnd);
+  assert.doesNotMatch(actions, /<Text[^>]*>(?:Like|Unlike|Save|Saved)<\/Text>/);
+  assert.match(actions, /accessibilityLabel=\{`\$\{post\.isLiked \? 'Unlike' : 'Like'\} post,/);
+  assert.match(actions, /accessibilityLabel=\{post\.isSaved \? 'Remove from saved posts' : 'Save post'\}/);
+});
+
+test('post save state comes from the persistence event instead of being inverted twice', () => {
+  assert.match(detail, /subscribeSavedContentChanges\(\(change\) => \{[\s\S]*?isSaved: change\.saved/);
+  const saveHandlerStart = detail.indexOf('const handleSave = async () => {');
+  const saveHandlerEnd = detail.indexOf('const handleComment = async () => {', saveHandlerStart);
+  const saveHandler = detail.slice(saveHandlerStart, saveHandlerEnd);
+  assert.match(saveHandler, /await toggleSavePost\(post\.id\)/);
+  assert.doesNotMatch(saveHandler, /setPost/);
+});
+
 test('post cards render actual interaction counts and unavailable relations are deduplicated', () => {
   assert.match(card, /post\.likesCount !== undefined/);
   assert.match(card, /post\.commentsCount !== undefined/);
   assert.match(service, /reportedMissingRelations\.has\(relation\)/);
   assert.match(service, /optionalRelationRequests\.get\(requestKey\)/);
+  assert.match(service, /from\('saved_posts'\)\.upsert\(\{ post_id: postId, user_id: user\.id \}/);
+  assert.match(service, /from\('saved_posts'\)\.delete\(\)\.eq\('post_id', postId\)\.eq\('user_id', user\.id\)/);
 });
 
 test('detail back actions have a safe fallback when there is no navigation history', () => {

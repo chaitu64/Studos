@@ -33,6 +33,21 @@ import type { StudentService } from '../../services/homeDiscoveryData';
 
 type ProfileSection = 'work' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
+const flatWorkStyles = StyleSheet.create({
+  row: {
+    paddingHorizontal: 0,
+    paddingVertical: 12,
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  icon: {
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+  },
+});
 const validHttps = (value?: string) => Boolean(value && /^https:\/\//i.test(value));
 function portfolioSectionKey(filter: string) {
   return filter === 'PDFs' ? 'Resources' : filter === 'Help' ? 'Help Needed' : filter;
@@ -231,12 +246,58 @@ export default function ProfileScreen() {
         {user.githubUrl ? <><View style={styles.workHeading}><SectionTitle title="GitHub repositories"/><Pressable accessibilityRole="button" accessibilityLabel="Refresh repositories" hitSlop={8} onPress={() => void loadRepositories(githubUsernameFromUrl(user.githubUrl))}><Ionicons name="refresh" size={17} color={Colors.textMuted}/></Pressable></View>
           {repoLoading && !repositories.length ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 15 }}/> : null}{repoError ? <View style={styles.errorRow}><Text style={styles.error}>{repoError}</Text><Pressable accessibilityRole="button" onPress={() => void loadRepositories(githubUsernameFromUrl(user.githubUrl))}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
           {!repoLoading && !repoError && !repositories.length ? <Text style={styles.muted}>No public repositories found.</Text> : null}
-          {(repoExpanded ? orderedRepositories : orderedRepositories.slice(0, 5)).map((repo) => <View key={repo.id} style={styles.repoCard}><Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.html_url)} style={{ flex: 1 }}><Text style={styles.workTitle}>{repo.name}</Text><Text style={styles.repoDescription} numberOfLines={2}>{repo.description || ''}</Text><View style={styles.repoMeta}>{repo.language ? <Text style={styles.muted}>{repo.language}</Text> : null}<Text style={styles.muted}>★ {repo.stargazers_count}</Text><Text style={styles.muted}>⑂ {repo.forks_count}</Text><Text style={styles.muted}>{new Date(repo.updated_at).toLocaleDateString()}</Text></View>{repo.homepage ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.homepage!)}><Text style={styles.repoLink} numberOfLines={1}>{repo.homepage}</Text></Pressable> : null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel={`${featuredRepoIds.includes(repo.id) ? 'Unfeature' : 'Feature'} ${repo.name}`} hitSlop={8} onPress={async () => { const next = !featuredRepoIds.includes(repo.id); try { await setRepositoryFeatured(repo, next, next ? featuredRepoIds.length : 0); setFeaturedRepoIds((current) => next ? [...current, repo.id] : current.filter((id) => id !== repo.id)); } catch (cause) { Alert.alert('Could not update featured repositories', cause instanceof Error ? cause.message : 'Apply migration 026, then try again.'); } }}><Ionicons name={featuredRepoIds.includes(repo.id) ? 'star' : 'star-outline'} size={19} color={featuredRepoIds.includes(repo.id) ? Colors.primary : Colors.textMuted}/></Pressable></View>)}
+          {(repoExpanded ? orderedRepositories : orderedRepositories.slice(0, 5)).map((repo) => (
+            <View key={repo.id} style={[styles.repoCard, flatWorkStyles.row]}>
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.html_url)} style={{ flex: 1 }}>
+                <Text style={styles.workTitle}>{repo.name}</Text>
+                <Text style={styles.repoDescription} numberOfLines={2}>{repo.description || ''}</Text>
+                <View style={styles.repoMeta}>
+                  {repo.language ? <Text style={styles.muted}>{repo.language}</Text> : null}
+                  <Text style={styles.muted}>★ {repo.stargazers_count}</Text>
+                  <Text style={styles.muted}>⑂ {repo.forks_count}</Text>
+                  <Text style={styles.muted}>{new Date(repo.updated_at).toLocaleDateString()}</Text>
+                </View>
+                {repo.homepage ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.homepage!)}><Text style={styles.repoLink} numberOfLines={1}>{repo.homepage}</Text></Pressable> : null}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${featuredRepoIds.includes(repo.id) ? 'Unfeature' : 'Feature'} ${repo.name}`}
+                hitSlop={8}
+                onPress={async () => {
+                  const next = !featuredRepoIds.includes(repo.id);
+                  try {
+                    await setRepositoryFeatured(repo, next, next ? featuredRepoIds.length : 0);
+                    setFeaturedRepoIds((current) => next ? [...current, repo.id] : current.filter((id) => id !== repo.id));
+                  } catch (cause) {
+                    Alert.alert('Could not update featured repositories', cause instanceof Error ? cause.message : 'Apply migration 026, then try again.');
+                  }
+                }}
+              >
+                <Ionicons name={featuredRepoIds.includes(repo.id) ? 'star' : 'star-outline'} size={19} color={featuredRepoIds.includes(repo.id) ? Colors.primary : Colors.textMuted}/>
+              </Pressable>
+            </View>
+          ))}
           {repoHasMore ? <Pressable accessibilityRole="button" disabled={repoLoading} onPress={() => { setRepoExpanded(true); void loadRepositories(githubUsernameFromUrl(user.githubUrl), repoPage + 1, true); }} style={styles.moreButton}>{repoLoading ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>View all repositories</Text>}</Pressable> : orderedRepositories.length > 5 ? <Pressable accessibilityRole="button" onPress={() => setRepoExpanded((value) => !value)} style={styles.moreButton}><Text style={styles.addWorkText}>{repoExpanded ? 'Show fewer' : 'View all repositories'}</Text></Pressable> : null}
         </> : null}
         <View style={[styles.workHeading, { marginTop: 15 }]}><SectionTitle title="Projects & Builds"/><Pressable accessibilityRole="button" accessibilityLabel="Add project" onPress={() => router.push('/profile/add-work' as never)} style={styles.addWork}><Ionicons name="add" size={19} color={Colors.primary}/></Pressable></View>
         {workLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{workError ? <View style={styles.errorRow}><Text style={styles.error}>{workError}</Text><Pressable accessibilityRole="button" onPress={() => void loadPortfolio()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
-        {featuredWork.map((post) => <Pressable key={post.id} onPress={() => router.push(`/post/${post.id}` as never)} style={styles.workCard}><View style={styles.workIcon}><Ionicons name="code-slash-outline" size={19} color={Colors.primary}/></View><View style={{ flex: 1 }}><Text style={styles.workTitle}>{post.title}</Text>{post.content ? <Text style={styles.bodyText} numberOfLines={3}>{post.content}</Text> : null}{post.technologies?.length || post.tags?.length ? <Text style={styles.workTags}>{(post.technologies || post.tags || []).join(' · ')}</Text> : null}</View><Ionicons name="arrow-forward" size={15} color={Colors.textMuted}/></Pressable>)}
+        {featuredWork.map((post) => (
+          <Pressable
+            key={post.id}
+            onPress={() => router.push(`/post/${post.id}` as never)}
+            style={[styles.workCard, flatWorkStyles.row]}
+          >
+            <View style={[styles.workIcon, flatWorkStyles.icon]}>
+              <Ionicons name="code-slash-outline" size={19} color={Colors.primary}/>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.workTitle}>{post.title}</Text>
+              {post.content ? <Text style={styles.bodyText} numberOfLines={3}>{post.content}</Text> : null}
+              {post.technologies?.length || post.tags?.length ? <Text style={styles.workTags}>{(post.technologies || post.tags || []).join(' · ')}</Text> : null}
+            </View>
+            <Ionicons name="arrow-forward" size={15} color={Colors.textMuted}/>
+          </Pressable>
+        ))}
         {!workLoading && !workError && !featuredWork.length ? <Text style={styles.muted}>No projects or builds yet.</Text> : null}
       </View> : null}
       {section === 'contributions' ? <View style={styles.sectionBody}>

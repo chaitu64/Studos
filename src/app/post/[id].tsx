@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -42,6 +42,8 @@ export default function PostDetailScreen() {
   const [editingCommentText, setEditingCommentText] = useState('');
   const [commentActionBusy, setCommentActionBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [postActionsOpen, setPostActionsOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [editTags, setEditTags] = useState('');
@@ -52,6 +54,8 @@ export default function PostDetailScreen() {
   const [editRoles, setEditRoles] = useState('');
   const [editVisibility, setEditVisibility] = useState<ContentVisibility>('public');
   const [busy, setBusy] = useState(false);
+  const [interactionError, setInteractionError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const loadComments = useCallback(async () => {
     if (!id) return;
@@ -111,20 +115,21 @@ export default function PostDetailScreen() {
   const retry = () => { void load(); };
   const handleLike = async () => {
     if (!post || busy) return;
+    setInteractionError('');
     setBusy(true);
     try {
       await toggleLikePost(post.id);
       setPost((current) => current ? { ...current, isLiked: !current.isLiked, likesCount: Math.max(0, (current.likesCount || 0) + (current.isLiked ? -1 : 1)) } : current);
-    } catch (cause) { Alert.alert('Could not update reaction', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setInteractionError(cause instanceof Error ? cause.message : 'Could not update reaction. Please try again.'); }
     finally { setBusy(false); }
   };
   const handleSave = async () => {
     if (!post || busy) return;
+    setInteractionError('');
     setBusy(true);
     try {
       await toggleSavePost(post.id);
-      setPost((current) => current ? { ...current, isSaved: !current.isSaved } : current);
-    } catch (cause) { Alert.alert('Could not update saved posts', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setInteractionError(cause instanceof Error ? cause.message : 'Could not update saved posts. Please try again.'); }
     finally { setBusy(false); }
   };
   const handleComment = async () => {
@@ -167,11 +172,12 @@ export default function PostDetailScreen() {
   const saveEdit = async () => {
     const nextTitle = title.trim(); const nextBody = body.trim();
     if (!post || !nextTitle || !nextBody || busy) return;
+    setActionError('');
     const links = editLinks.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
     const projectLinks = post.type === 'project' ? [editGithub.trim(), editDemo.trim()].filter(Boolean) : [];
     for (const value of [...links, ...projectLinks]) {
       try { const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
-      catch { Alert.alert('Check links', 'Use complete http or https links.'); return; }
+      catch { setActionError('Use complete http or https links.'); return; }
     }
     const tagKeys = new Set<string>();
     const tags = editTags.split(',').map((value) => value.trim().replace(/^#/, '')).filter((value) => { const key = value.toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
@@ -181,19 +187,23 @@ export default function PostDetailScreen() {
       const value = await postService.update(id, { title: nextTitle, content: nextBody, tags, links, metadata, visibility: editVisibility });
       setPost(value);
       setEditing(false);
-    } catch (cause) { Alert.alert('Could not save changes', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : 'Could not save changes. Please try again.'); }
     finally { setBusy(false); }
   };
-  const remove = () => Alert.alert('Delete this post?', 'This removes the post from your campus feed.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete post', style: 'destructive', onPress: async () => {
-      if (!post || busy) return;
-      setBusy(true);
-      try { await deleteCommunityPost(post.id); safeBack(); }
-      catch (cause) { Alert.alert('Could not delete post', cause instanceof Error ? cause.message : 'Please try again.'); }
-      finally { setBusy(false); }
-    } },
-  ]);
+  const remove = async () => {
+    if (!post || busy) return;
+    setActionError('');
+    setBusy(true);
+    try {
+      await deleteCommunityPost(post.id);
+      setDeleteConfirmOpen(false);
+      safeBack();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Could not delete post. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.state}><ActivityIndicator color={DetailColors.accent} /><Text style={styles.muted}>Loading post…</Text></View></SafeAreaView>;
   if (!post) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.state}><View style={styles.stateIcon}><Ionicons name="cloud-offline-outline" size={24} color={DetailColors.textMuted} /></View><Text style={styles.stateTitle}>Post unavailable</Text><Text style={styles.muted}>{error || 'This post may have been removed.'}</Text><Button title="Try again" onPress={retry} /><Button title="Go back" variant="ghost" onPress={() => safeBack()} /></View></SafeAreaView>;
@@ -202,7 +212,7 @@ export default function PostDetailScreen() {
     <View style={styles.topBar}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.iconButton}><Ionicons name="arrow-back" size={21} color={DetailColors.textPrimary} /></TouchableOpacity>
       <Text style={styles.topTitle}>Post</Text>
-      {own ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Post options" onPress={() => Alert.alert('Post options', undefined, [{ text: 'Edit post', onPress: () => setEditing(true) }, { text: 'Delete post', style: 'destructive', onPress: remove }, { text: 'Cancel', style: 'cancel' }])} style={styles.iconButton}><Ionicons name="ellipsis-horizontal" size={21} color={DetailColors.textPrimary} /></TouchableOpacity> : <View style={styles.iconSpacer} />}
+      {own ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Post options" accessibilityState={{ expanded: postActionsOpen }} onPress={() => setPostActionsOpen(true)} style={styles.iconButton}><Ionicons name="ellipsis-horizontal" size={21} color={DetailColors.textPrimary} /></TouchableOpacity> : <View style={styles.iconSpacer} />}
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={DetailColors.accent} colors={[DetailColors.accent]} />}>
       <View style={styles.postContent}>
@@ -226,9 +236,10 @@ export default function PostDetailScreen() {
         {post.type === 'poll' && typeof post.metadata?.pollId === 'string' ? <CommunityPollCard pollId={post.metadata.pollId} variant="detail"/> : null}
         {post.technologies?.length ? <View style={styles.technologyNote}><Ionicons name="code-slash-outline" size={15} color={DetailColors.accent}/><Text style={styles.technologyText}>Built with {post.technologies.join(' · ')}</Text></View> : null}
         <View style={styles.actions}>
-          {post.likesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`${post.isLiked ? 'Unlike' : 'Like'} post, ${post.likesCount ?? 0} likes`} accessibilityState={{ selected: Boolean(post.isLiked), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('like')} onBlur={() => setFocusedAction(null)} onPress={() => void handleLike()} style={[styles.action, focusedAction === 'like' && styles.actionFocused]}><Ionicons name={post.isLiked ? 'heart' : 'heart-outline'} size={18} color={post.isLiked ? DetailColors.accent : DetailColors.textSecondary} /><Text style={[styles.actionText, post.isLiked && styles.actionActive]}>Like</Text><Text style={[styles.actionCount, post.isLiked && styles.actionActive]}>{post.likesCount ?? 0}</Text></TouchableOpacity> : <Text style={styles.actionUnavailable}>Likes unavailable</Text>}
-          {post.savesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={post.isSaved ? 'Remove from saved posts' : 'Save post'} accessibilityState={{ selected: Boolean(post.isSaved), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('save')} onBlur={() => setFocusedAction(null)} onPress={() => void handleSave()} style={[styles.action, focusedAction === 'save' && styles.actionFocused]}><Ionicons name={post.isSaved ? 'bookmark' : 'bookmark-outline'} size={18} color={post.isSaved ? DetailColors.accent : DetailColors.textSecondary} /><Text style={[styles.actionText, post.isSaved && styles.actionActive]}>{post.isSaved ? 'Saved' : 'Save'}</Text></TouchableOpacity> : null}
+          {post.likesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`${post.isLiked ? 'Unlike' : 'Like'} post, ${post.likesCount ?? 0} likes`} accessibilityState={{ selected: Boolean(post.isLiked), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('like')} onBlur={() => setFocusedAction(null)} onPress={() => void handleLike()} style={[styles.action, focusedAction === 'like' && styles.actionFocused]}><Ionicons name={post.isLiked ? 'heart' : 'heart-outline'} size={19} color={post.isLiked ? DetailColors.accent : DetailColors.textSecondary} /><Text style={[styles.actionCount, post.isLiked && styles.actionActive]}>{post.likesCount ?? 0}</Text></TouchableOpacity> : <Text style={styles.actionUnavailable}>Likes unavailable</Text>}
+          {post.savesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={post.isSaved ? 'Remove from saved posts' : 'Save post'} accessibilityState={{ selected: Boolean(post.isSaved), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('save')} onBlur={() => setFocusedAction(null)} onPress={() => void handleSave()} style={[styles.action, focusedAction === 'save' && styles.actionFocused]}><Ionicons name={post.isSaved ? 'bookmark' : 'bookmark-outline'} size={19} color={post.isSaved ? DetailColors.accent : DetailColors.textSecondary} /></TouchableOpacity> : null}
         </View>
+        {interactionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{interactionError}</Text> : null}
       </View>
 
       <View style={styles.commentsHeader}>
@@ -269,10 +280,48 @@ export default function PostDetailScreen() {
       </>}
     </ScrollView>
 
-    <Modal visible={editing} transparent animationType="slide" onRequestClose={() => setEditing(false)}>
+    <Modal visible={postActionsOpen} transparent animationType="fade" onRequestClose={() => setPostActionsOpen(false)}>
+      <View style={styles.overlay}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close post options" style={StyleSheet.absoluteFill} onPress={() => setPostActionsOpen(false)} />
+        <View style={styles.actionMenu}>
+          <TouchableOpacity accessibilityRole="button" onPress={() => { setActionError(''); setPostActionsOpen(false); setEditing(true); }} style={styles.menuItem}>
+            <Ionicons name="create-outline" size={19} color={DetailColors.textPrimary} />
+            <Text style={styles.menuItemText}>Edit post</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => { setActionError(''); setPostActionsOpen(false); setDeleteConfirmOpen(true); }} style={styles.menuItem}>
+            <Ionicons name="trash-outline" size={19} color={DetailColors.danger} />
+            <Text style={styles.menuItemDanger}>Delete post</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setPostActionsOpen(false)} style={styles.menuCancel}>
+            <Text style={styles.menuItemText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+
+    <Modal visible={deleteConfirmOpen} transparent animationType="fade" onRequestClose={() => { if (!busy) setDeleteConfirmOpen(false); }}>
+      <View style={styles.overlay}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close delete confirmation" style={StyleSheet.absoluteFill} onPress={() => { if (!busy) setDeleteConfirmOpen(false); }} />
+        <View style={styles.confirmCard}>
+          <Text style={styles.sectionTitle}>Delete this post?</Text>
+          <Text style={styles.confirmText}>This removes the post from your campus feed.</Text>
+          {actionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{actionError}</Text> : null}
+          <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void remove()} style={[styles.deleteButton, busy && styles.disabledButton]}>
+            {busy ? <ActivityIndicator size="small" color={DetailColors.textPrimary} /> : null}
+            <Text style={styles.deleteButtonText}>{busy ? 'Deleting…' : 'Delete post'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => setDeleteConfirmOpen(false)} style={styles.cancelButton}>
+            <Text style={styles.menuItemText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+
+    <Modal visible={editing} transparent animationType="slide" onRequestClose={() => { if (!busy) setEditing(false); }}>
       <View style={styles.overlay}><View style={styles.editCard}>
         <View style={styles.modalHeader}><Text style={styles.sectionTitle}>Edit {post.type === 'project' ? 'Build' : 'post'}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close editor" onPress={() => setEditing(false)} style={styles.iconButton}><Ionicons name="close" size={20} color={DetailColors.textPrimary} /></TouchableOpacity></View>
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {actionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{actionError}</Text> : null}
           <TextInput accessibilityLabel="Post title" value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} maxLength={160} style={styles.input} />
           <TextInput accessibilityLabel="Post details" value={body} onChangeText={setBody} placeholder="Details" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline maxLength={5000} style={[styles.input, styles.bodyInput]} />
           {post.type === 'project' ? <>
@@ -317,9 +366,8 @@ const styles = StyleSheet.create({
   technologyNote: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
   technologyText: { flex: 1, minWidth: 0, color: DetailColors.textSecondary, fontSize: 13, lineHeight: 19 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', columnGap: 8, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: DetailColors.border, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border },
-  action: { minWidth: 88, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderWidth: 1, borderColor: 'transparent', borderRadius: 8 },
+  action: { minWidth: 48, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 8, borderWidth: 1, borderColor: 'transparent', borderRadius: 8 },
   actionFocused: { borderColor: DetailColors.accent },
-  actionText: { color: DetailColors.textSecondary, fontSize: 12, fontWeight: '500' },
   actionCount: { color: DetailColors.textMuted, fontSize: 12, fontVariant: ['tabular-nums'] },
   actionUnavailable: { minHeight: 44, minWidth: 88, textAlign: 'center', textAlignVertical: 'center', color: DetailColors.textMuted, fontSize: 12 },
   actionActive: { color: DetailColors.accent },
@@ -357,6 +405,18 @@ const styles = StyleSheet.create({
   stateIcon: { width: 56, height: 56, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: DetailColors.surfaceElevated },
   stateTitle: { color: DetailColors.textPrimary, fontSize: 20, fontWeight: '600' },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
+  actionMenu: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 4 },
+  menuItem: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },
+  menuItemText: { color: DetailColors.textPrimary, fontSize: 15, fontWeight: '500' },
+  menuItemDanger: { color: DetailColors.danger, fontSize: 15, fontWeight: '500' },
+  menuCancel: { minHeight: 46, justifyContent: 'center', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: DetailColors.border, marginTop: 4 },
+  confirmCard: { width: '100%', maxWidth: 520, alignSelf: 'center', padding: 20, backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 12 },
+  confirmText: { color: DetailColors.textSecondary, fontSize: 14, lineHeight: 21 },
+  deleteButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: DetailColors.danger, borderRadius: 12 },
+  deleteButtonText: { color: DetailColors.textPrimary, fontSize: 14, fontWeight: '600' },
+  cancelButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  disabledButton: { opacity: 0.6 },
+  inlineErrorText: { color: DetailColors.danger, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
   editCard: { backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10, maxHeight: '88%' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
   input: { minHeight: 48, color: DetailColors.textPrimary, backgroundColor: DetailColors.surface, borderWidth: 1, borderColor: DetailColors.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15, marginBottom: 10 },
