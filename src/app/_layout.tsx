@@ -33,6 +33,10 @@ export default function RootLayout() {
         >
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="poll/create"
+            options={{ headerShown: false, presentation: 'modal' }}
+          />
           <Stack.Screen name="academic-library/index" options={{ headerShown: false }} />
           <Stack.Screen name="academic-library/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="academic-library/viewer/[id]" options={{ headerShown: false }} />

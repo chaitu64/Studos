@@ -457,8 +457,13 @@ export default function SubmitIdeaScreen() {
                 </View>
 
                 <View style={styles.visibilitySection}>
-                  <Text style={styles.fieldLabel}>Visibility</Text>
-                  <VisibilitySelector compactSegmented value={visibility} onChange={setVisibility} />
+                  <Text style={[styles.fieldLabel, styles.visibilityLabel]}>Visibility</Text>
+                  <VisibilitySelector
+                    compactSegmented
+                    value={visibility}
+                    onChange={setVisibility}
+                    style={styles.visibilityControl}
+                  />
                 </View>
               </View>
             )}
@@ -858,7 +863,7 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.border,
   },
   moreDetailsToggle: {
-    minHeight: 52,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -910,9 +915,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   visibilitySection: {
-    paddingTop: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingTop: Spacing.sm,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
+  },
+  visibilityLabel: {
+    flexShrink: 0,
+    marginBottom: 0,
+  },
+  visibilityControl: {
+    flex: 1,
+    alignItems: 'flex-end',
+    marginTop: 0,
+    marginBottom: 0,
   },
   footer: {
     paddingHorizontal: Spacing.xl,

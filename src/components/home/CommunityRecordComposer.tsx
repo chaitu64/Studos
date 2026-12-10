@@ -46,7 +46,15 @@ type Props = {
 };
 
 const PROBLEM_CATEGORIES = ['Campus', 'Technology', 'Learning', 'Other'];
-const HELP_TYPES = ['collaboration', 'technical', 'mentorship', 'feedback', 'other'];
+const HELP_TYPE_OPTIONS = [
+  { value: 'collaboration', label: 'Collaboration', icon: 'people-outline' },
+  { value: 'technical', label: 'Technical', icon: 'code-slash-outline' },
+  { value: 'mentorship', label: 'Mentorship', icon: 'school-outline' },
+  { value: 'feedback', label: 'Feedback', icon: 'chatbubble-ellipses-outline' },
+  { value: 'other', label: 'Other', icon: 'ellipsis-horizontal' },
+] as const;
+
+const isActivationKey = (key: string) => key === 'Enter' || key === ' ' || key === 'Space' || key === 'Spacebar';
 
 export function CommunityRecordComposer({ visible, kind, initial, onClose, onSubmit }: Props) {
   const { width } = useWindowDimensions();
@@ -54,22 +62,25 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const initialProblem = kind === 'problem' && initial ? initial as StudentProblem : undefined;
   const initialHelpRequest = isHelp && initial ? initial as StudentHelpRequest : undefined;
   const savedCategory = initialProblem?.category || initialHelpRequest?.category || '';
+  const savedCategoryIsPreset = PROBLEM_CATEGORIES.includes(savedCategory);
   const [title, setTitle] = useState(initialProblem?.title || initialHelpRequest?.title || '');
   const [description, setDescription] = useState(initialProblem?.description || initialHelpRequest?.description || '');
   const [context, setContext] = useState(initialProblem?.context || '');
   const [expectedSolution, setExpectedSolution] = useState(initialProblem?.expectedSolution || '');
-  const [category, setCategory] = useState(isHelp || !savedCategory || PROBLEM_CATEGORIES.includes(savedCategory) ? savedCategory : 'Other');
-  const [customCategory, setCustomCategory] = useState(!isHelp && savedCategory && !PROBLEM_CATEGORIES.includes(savedCategory) ? savedCategory : '');
+  const [category, setCategory] = useState(savedCategory && !savedCategoryIsPreset ? 'Other' : savedCategory);
+  const [customCategory, setCustomCategory] = useState(savedCategory && !savedCategoryIsPreset ? savedCategory : '');
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [tags, setTags] = useState<string[]>(initialProblem?.tags || []);
   const [tagDraft, setTagDraft] = useState('');
-  const [skills, setSkills] = useState((initialHelpRequest?.skillsNeeded || []).join(', '));
+  const [skills, setSkills] = useState(initialHelpRequest?.skillsNeeded || []);
+  const [skillDraft, setSkillDraft] = useState('');
   const [helpType, setHelpType] = useState(initialHelpRequest?.helpType || 'technical');
+  const [focusedHelpType, setFocusedHelpType] = useState('');
   const [visibility, setVisibility] = useState<ContentVisibility>(initialProblem?.visibility || initialHelpRequest?.visibility || 'public');
   const [supportingLinks, setSupportingLinks] = useState<string[]>(initialProblem?.attachments || initialHelpRequest?.attachments || []);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
-  const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
+  const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(Boolean(initialHelpRequest?.attachments.length));
   const [error, setError] = useState('');
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success'>('idle');
   const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,6 +100,17 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
     setTagDraft(parsed.draft);
   };
 
+  const addSkills = (candidates: string[]) => setSkills((current) => appendUniqueChips(current, candidates));
+  const commitSkill = () => {
+    addSkills([skillDraft]);
+    setSkillDraft('');
+  };
+  const handleSkillInput = (value: string) => {
+    const parsed = splitChipInput(value);
+    addSkills(parsed.committed);
+    setSkillDraft(parsed.draft);
+  };
+
   const addSupportingLinks = () => {
     if (!linkDraft.trim()) return;
     try {
@@ -104,6 +126,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const submit = async () => {
     if (status === 'submitting' || status === 'success') return;
     const submittedTags = appendUniqueChips(tags, [tagDraft], normalizePostTag);
+    const submittedSkills = appendUniqueChips(skills, [skillDraft]);
     let submittedLinks = supportingLinks;
     if (linkDraft.trim()) {
       try {
@@ -116,7 +139,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
       }
     }
 
-    const resolvedCategory = !isHelp && category === 'Other' ? customCategory.trim() || 'Other' : category.trim();
+    const resolvedCategory = category === 'Other' ? customCategory.trim() || 'Other' : category.trim();
     if (title.trim().length < 8 || title.trim().length > 180) {
       setError('Titles must be 8 to 180 characters.');
       return;
@@ -125,7 +148,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
       setError(isHelp ? 'Describe your request in 80 to 6000 characters.' : 'Describe the problem in 80 to 6000 characters.');
       return;
     }
-    if (!resolvedCategory || (isHelp && !HELP_TYPES.includes(helpType))) {
+    if (!resolvedCategory || (isHelp && !HELP_TYPE_OPTIONS.some((option) => option.value === helpType))) {
       setError(isHelp ? 'Choose a category and type of help.' : 'Choose a category.');
       return;
     }
@@ -141,7 +164,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
         attachments: submittedLinks,
         category: resolvedCategory,
         tags: isHelp ? [] : submittedTags,
-        skillsNeeded: isHelp ? skills.split(',').map((skill) => skill.trim()).filter(Boolean) : [],
+        skillsNeeded: isHelp ? submittedSkills : [],
         helpType: isHelp ? helpType : '',
         visibility,
       });
@@ -149,7 +172,12 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
       setStatus('success');
       successTimer.current = setTimeout(onClose, 850);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'This post could not be published. Please try again.');
+      const message = cause instanceof Error
+        ? cause.message
+        : cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string'
+          ? cause.message
+          : '';
+      setError(message || 'This post could not be published. Please try again.');
       setStatus('idle');
     }
   };
@@ -158,6 +186,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const removeLink = (link: string) => setSupportingLinks((current) => current.filter((value) => value !== link));
 
   return (
+    <>
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close composer" style={StyleSheet.absoluteFill} onPress={onClose} />
@@ -166,7 +195,6 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
             <View style={styles.header}>
               <View style={styles.headerText}>
                 <Text style={styles.title}>{isHelp ? 'Request help' : initial ? 'Edit problem' : 'Post a problem'}</Text>
-                {isHelp ? <Text style={styles.subtitle}>Share what you need and how others can help.</Text> : null}
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={10} onPress={onClose} style={styles.closeButton}>
                 <Ionicons name="close" size={21} color={Colors.textSecondary} />
@@ -182,7 +210,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
               {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
               <View style={styles.field}>
-                <Text style={styles.label}>{isHelp ? 'What do you need help with?' : 'Problem title'}</Text>
+                <Text style={styles.label}>{isHelp ? 'Help request title' : 'Problem title'}</Text>
                 <TextInput
                   accessibilityLabel={isHelp ? 'Help request title' : 'Problem title'}
                   placeholder={isHelp ? 'What do you need help with?' : "What's the problem?"}
@@ -199,7 +227,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                 <Text style={styles.label}>Description</Text>
                 <TextInput
                   accessibilityLabel="Description"
-                  placeholder={isHelp ? 'Describe the help you need...' : 'Describe the problem clearly...'}
+                  placeholder={isHelp ? "Explain what you're stuck on and what support you need..." : 'Describe the problem clearly...'}
                   placeholderTextColor={Colors.textMuted}
                   value={description}
                   onChangeText={setDescription}
@@ -281,29 +309,87 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                 </View>
               ) : (
                 <>
-                  <View style={styles.field}>
-                    <Text style={styles.label}>Category</Text>
-                    <TextInput
-                      accessibilityLabel="Category"
-                      placeholder="e.g. Campus, Technology, Learning"
-                      placeholderTextColor={Colors.textMuted}
-                      value={category}
-                      onChangeText={setCategory}
-                      style={styles.input}
-                    />
+                  <View style={[styles.fieldsRow, width >= 768 && styles.fieldsRowDesktop]}>
+                    <View style={[styles.field, styles.rowField]}>
+                      <Text style={styles.label}>Category</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Choose category"
+                        accessibilityState={{ expanded: categoryOpen }}
+                        onPress={() => setCategoryOpen(true)}
+                        style={styles.dropdown}
+                      >
+                        <Text style={[styles.dropdownText, !category && styles.placeholder]}>{category || 'Select category'}</Text>
+                        <Ionicons name="chevron-down" size={17} color={Colors.textMuted} />
+                      </Pressable>
+                      {category === 'Other' ? (
+                        <TextInput
+                          accessibilityLabel="Custom category"
+                          placeholder="Your category"
+                          placeholderTextColor={Colors.textMuted}
+                          value={customCategory}
+                          onChangeText={setCustomCategory}
+                          style={[styles.input, styles.customCategoryInput]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={[styles.field, styles.rowField]}>
+                      <Text style={styles.label}>Skills needed</Text>
+                      <View style={styles.tagInput}>
+                        {skills.map((skill) => (
+                          <View key={skill.toLocaleLowerCase()} style={styles.skillChip}>
+                            <Text style={styles.skillText}>{skill}</Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove ${skill}`}
+                              hitSlop={7}
+                              onPress={() => setSkills((current) => current.filter((value) => value !== skill))}
+                              style={styles.skillRemove}
+                            >
+                              <Ionicons name="close" size={14} color={Colors.textSecondary} />
+                            </Pressable>
+                          </View>
+                        ))}
+                        <TextInput
+                          accessibilityLabel="Add a skill"
+                          placeholder={skills.length ? 'Add skill' : 'Type a skill and press Enter'}
+                          placeholderTextColor={Colors.textMuted}
+                          value={skillDraft}
+                          onChangeText={handleSkillInput}
+                          onSubmitEditing={commitSkill}
+                          returnKeyType="done"
+                          blurOnSubmit={false}
+                          style={styles.tagTextInput}
+                        />
+                      </View>
+                    </View>
                   </View>
                   <View style={styles.field}>
                     <Text style={styles.label}>Type of help</Text>
-                    <View style={styles.typeOptions}>
-                      {HELP_TYPES.map((option) => (
+                    <View accessibilityRole="radiogroup" accessibilityLabel="Type of help" style={styles.typeOptions}>
+                      {HELP_TYPE_OPTIONS.map((option) => (
                         <Pressable
-                          key={option}
+                          key={option.value}
                           accessibilityRole="radio"
-                          accessibilityState={{ selected: helpType === option }}
-                          onPress={() => setHelpType(option)}
-                          style={[styles.typeChip, helpType === option && styles.typeChipSelected]}
+                          accessibilityState={{ checked: helpType === option.value }}
+                          aria-checked={helpType === option.value}
+                          onFocus={() => setFocusedHelpType(option.value)}
+                          onBlur={() => setFocusedHelpType('')}
+                          onKeyDown={(event) => {
+                            if (isActivationKey(event.nativeEvent.key)) {
+                              event.preventDefault();
+                              setHelpType(option.value);
+                            }
+                          }}
+                          onPress={() => setHelpType(option.value)}
+                          style={[
+                            styles.typeChip,
+                            helpType === option.value && styles.typeChipSelected,
+                            focusedHelpType === option.value && styles.typeChipFocused,
+                          ]}
                         >
-                          <Text style={[styles.typeText, helpType === option && styles.typeTextSelected]}>{option}</Text>
+                          <Ionicons name={option.icon} size={16} color={helpType === option.value ? Colors.primary : Colors.textSecondary} />
+                          <Text style={[styles.typeText, helpType === option.value && styles.typeTextSelected]}>{option.label}</Text>
                         </Pressable>
                       ))}
                     </View>
@@ -312,27 +398,33 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
               )}
 
               {isHelp ? (
-                <>
-                  <View style={styles.field}>
-                    <Text style={styles.label}>Skills needed</Text>
-                    <TextInput
-                      accessibilityLabel="Skills needed"
-                      placeholder="Add skills separated by commas"
-                      placeholderTextColor={Colors.textMuted}
-                      value={skills}
-                      onChangeText={setSkills}
-                      style={styles.input}
-                    />
-                  </View>
-                  <SupportingLinks
-                    links={supportingLinks}
-                    draft={linkDraft}
-                    error={linkError}
-                    onDraftChange={setLinkDraft}
-                    onAdd={addSupportingLinks}
-                    onRemove={removeLink}
-                  />
-                </>
+                <View style={styles.field}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: moreDetailsExpanded }}
+                    onPress={() => setMoreDetailsExpanded((expanded) => !expanded)}
+                    style={styles.moreDetailsButton}
+                  >
+                    <Text style={styles.moreDetailsText}>Supporting links <Text style={styles.optional}>(optional)</Text></Text>
+                    <View style={styles.moreDetailsAction}>
+                      {supportingLinks.length ? <Text style={styles.linkCount}>{supportingLinks.length}</Text> : null}
+                      <Ionicons name={moreDetailsExpanded ? 'chevron-up' : 'chevron-down'} size={17} color={Colors.textSecondary} />
+                    </View>
+                  </Pressable>
+                  {moreDetailsExpanded ? (
+                    <View style={styles.details}>
+                      <SupportingLinks
+                        links={supportingLinks}
+                        draft={linkDraft}
+                        error={linkError}
+                        onDraftChange={setLinkDraft}
+                        onAdd={addSupportingLinks}
+                        onRemove={removeLink}
+                        showLabel={false}
+                      />
+                    </View>
+                  ) : null}
+                </View>
               ) : (
                 <View style={styles.field}>
                   <Pressable
@@ -425,6 +517,42 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>
+    {isHelp ? (
+      <Modal visible={categoryOpen} transparent animationType="fade" onRequestClose={() => setCategoryOpen(false)}>
+        <View style={styles.categoryModalScrim}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close category selector" style={StyleSheet.absoluteFill} onPress={() => setCategoryOpen(false)} />
+          <View style={styles.categoryModal}>
+            <Text style={styles.categoryModalTitle}>Choose category</Text>
+            <View accessibilityRole="radiogroup" accessibilityLabel="Category options" style={styles.categoryOptions}>
+              {PROBLEM_CATEGORIES.map((option) => (
+                <Pressable
+                  key={option}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: category === option }}
+                  aria-checked={category === option}
+                  onKeyDown={(event) => {
+                    if (isActivationKey(event.nativeEvent.key)) {
+                      event.preventDefault();
+                      setCategory(option);
+                      setCategoryOpen(false);
+                    }
+                  }}
+                  onPress={() => {
+                    setCategory(option);
+                    setCategoryOpen(false);
+                  }}
+                  style={[styles.categoryOption, category === option && styles.categoryOptionSelected]}
+                >
+                  <Text style={[styles.categoryOptionText, category === option && styles.categoryOptionTextSelected]}>{option}</Text>
+                  {category === option ? <Ionicons name="checkmark" size={17} color={Colors.primary} /> : null}
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+    ) : null}
+    </>
   );
 }
 
@@ -435,12 +563,13 @@ type SupportingLinksProps = {
   onDraftChange: (value: string) => void;
   onAdd: () => void;
   onRemove: (link: string) => void;
+  showLabel?: boolean;
 };
 
-function SupportingLinks({ links, draft, error, onDraftChange, onAdd, onRemove }: SupportingLinksProps) {
+function SupportingLinks({ links, draft, error, onDraftChange, onAdd, onRemove, showLabel = true }: SupportingLinksProps) {
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>Supporting links <Text style={styles.optional}>(optional)</Text></Text>
+      {showLabel ? <Text style={styles.label}>Supporting links <Text style={styles.optional}>(optional)</Text></Text> : null}
       <View style={styles.linkEntry}>
         <TextInput
           accessibilityLabel="Supporting link"
@@ -456,6 +585,7 @@ function SupportingLinks({ links, draft, error, onDraftChange, onAdd, onRemove }
         />
         <Pressable accessibilityRole="button" accessibilityLabel="Add supporting link" onPress={onAdd} style={styles.addLinkButton}>
           <Ionicons name="add" size={19} color={Colors.textOnPrimary} />
+          <Text style={styles.addLinkText}>Add link</Text>
         </Pressable>
       </View>
       {error ? <Text accessibilityRole="alert" style={styles.linkError}>{error}</Text> : null}
@@ -499,7 +629,6 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1 },
   title: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold },
-  subtitle: { marginTop: 3, color: Colors.textMuted, fontSize: Typography.caption },
   closeButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full },
   scroll: { flexShrink: 1 },
   content: { paddingHorizontal: Spacing.lg, paddingVertical: Spacing.lg, gap: Spacing.md },
@@ -540,6 +669,14 @@ const styles = StyleSheet.create({
   dropdownOptionText: { color: Colors.textSecondary, fontSize: Typography.body },
   dropdownOptionTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   customCategoryInput: { marginTop: 2 },
+  categoryModalScrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center', padding: Spacing.lg },
+  categoryModal: { width: '100%', maxWidth: 360, padding: Spacing.md, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.lg },
+  categoryModalTitle: { marginBottom: Spacing.sm, color: Colors.textPrimary, fontSize: Typography.subhead, fontWeight: Typography.semiBold },
+  categoryOptions: { gap: 4 },
+  categoryOption: { minHeight: 44, paddingHorizontal: Spacing.md, borderRadius: BorderRadius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  categoryOptionSelected: { backgroundColor: `${Colors.primary}20` },
+  categoryOptionText: { color: Colors.textSecondary, fontSize: Typography.body },
+  categoryOptionTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   tagInput: {
     minHeight: 46,
     padding: 6,
@@ -554,19 +691,26 @@ const styles = StyleSheet.create({
   },
   tagChip: { minHeight: 29, paddingLeft: 9, paddingRight: 6, backgroundColor: Colors.surfaceElevated, borderRadius: BorderRadius.full, flexDirection: 'row', alignItems: 'center', gap: 4 },
   tagText: { color: Colors.textSecondary, fontSize: Typography.caption },
+  skillChip: { minHeight: 32, paddingLeft: 10, paddingRight: 3, backgroundColor: Colors.surfaceElevated, borderRadius: BorderRadius.full, flexDirection: 'row', alignItems: 'center', gap: 3 },
+  skillText: { color: Colors.textSecondary, fontSize: Typography.caption },
+  skillRemove: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full },
   tagTextInput: { flexGrow: 1, minWidth: 110, minHeight: 34, paddingHorizontal: 7, color: Colors.textPrimary, fontSize: Typography.body },
-  typeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  typeChip: { minHeight: 34, paddingHorizontal: 11, justifyContent: 'center', backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.full },
+  typeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  typeChip: { minHeight: 42, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md },
   typeChipSelected: { borderColor: Colors.primary, backgroundColor: `${Colors.primary}20` },
+  typeChipFocused: { borderColor: Colors.primary, borderWidth: 2 },
   typeText: { color: Colors.textSecondary, fontSize: Typography.caption, textTransform: 'capitalize' },
   typeTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   moreDetailsButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   moreDetailsText: { color: Colors.textPrimary, fontSize: Typography.body, fontWeight: Typography.semiBold },
+  moreDetailsAction: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  linkCount: { color: Colors.textMuted, fontSize: Typography.caption },
   details: { gap: Spacing.md, paddingTop: Spacing.xs },
   optionalTextArea: { minHeight: 78, maxHeight: 160, paddingTop: 11 },
   linkEntry: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   linkInput: { flex: 1, minWidth: 0 },
-  addLinkButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary, borderRadius: BorderRadius.md },
+  addLinkButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: Colors.primary, borderRadius: BorderRadius.md },
+  addLinkText: { color: Colors.textOnPrimary, fontSize: Typography.caption, fontWeight: Typography.semiBold },
   linkError: { color: Colors.error, fontSize: Typography.caption },
   linkRow: { minHeight: 38, paddingHorizontal: 10, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, flexDirection: 'row', alignItems: 'center', gap: 8 },
   linkText: { flex: 1, minWidth: 0, color: Colors.textSecondary, fontSize: Typography.caption },
