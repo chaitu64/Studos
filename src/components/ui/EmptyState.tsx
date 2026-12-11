@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing } from '../../constants/theme';
 import { Button } from './Button';
 
-export interface EmptyStateProps {
+interface EmptyStateProps {
   icon?: keyof typeof Ionicons.glyphMap;
   title: string;
   description: string;

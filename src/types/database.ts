@@ -41,7 +41,7 @@ export type Database = {
     };
     Views: Record<string, RelationShape> & { ideas_feed: RelationShape };
     Functions: Record<string, { Args: Record<string, any>; Returns: any }> & {
-      create_community_poll: { Args: { poll_title: string; poll_description: string; option_values: string[]; poll_external_url?: string | null; poll_closes_at?: string | null; poll_visibility?: 'public' | 'private' }; Returns: string };
+      create_community_poll: { Args: { poll_title: string; poll_description: string; option_values: string[]; poll_external_url?: string | null; poll_closes_at?: string | null; poll_visibility?: 'public' | 'private'; poll_tags?: string[] }; Returns: string };
       get_community_poll: { Args: { target_poll_id: string }; Returns: Record<string, any> };
     };
     Enums: Record<string, string>;

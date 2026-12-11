@@ -15,11 +15,12 @@ import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme
 import { Input as BaseInput, type InputProps } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
+import { SuggestedChips, SUGGESTED_SKILLS } from '../ui/SuggestedChips';
 import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 import { appendUniqueChips, isValidHttpsUrl, normalizePostTag, splitChipInput } from './postComposerUtils';
 
-export interface PostComposerModalProps {
+interface PostComposerModalProps {
   visible: boolean;
   initialType?: CommunityPostType;
   allowedTypes?: CommunityPostType[];
@@ -155,6 +156,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const composerCopy = COMPOSER_COPY[postType];
   const primarySkills = ['idea', 'service', 'project'].includes(postType);
   const skillsLabel = postType === 'idea' ? 'Skills needed' : postType === 'service' ? 'Skills offered' : postType === 'project' ? 'Technologies' : 'Skills';
+  const addSuggestedSkill = (skill: string) => setSkills((current) => appendUniqueChips(current, [skill]));
 
   const renderSkillsField = () => (
     <View style={styles.fieldSection}>
@@ -182,6 +184,13 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         returnKeyType="done"
         onSubmitEditing={commitSkill}
         containerStyle={styles.chipInput}
+      />
+      <SuggestedChips
+        label="Suggested skills"
+        itemType="skill"
+        options={SUGGESTED_SKILLS}
+        selected={skills}
+        onSelect={addSuggestedSkill}
       />
     </View>
   );
@@ -603,7 +612,7 @@ const styles = StyleSheet.create({
     maxWidth: 680,
     maxHeight: '90%',
     flexShrink: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
     borderWidth: 1,
     borderColor: Colors.border,

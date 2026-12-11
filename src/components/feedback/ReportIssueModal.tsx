@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -36,11 +36,11 @@ type Props = {
   onClose: () => void;
 };
 
-const CATEGORY_DETAILS: Record<IssueReportCategory, { summary: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  'Design Issue': { summary: 'Layout, spacing, typography', icon: 'color-palette-outline' },
-  'Bug / Working Issue': { summary: 'Buttons, navigation, errors', icon: 'bug-outline' },
-  Suggestion: { summary: 'Features and improvements', icon: 'bulb-outline' },
-  Other: { summary: 'General feedback', icon: 'chatbubble-ellipses-outline' },
+const CATEGORY_PRESENTATION: Record<IssueReportCategory, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
+  'Design Issue': { label: 'Design', icon: 'color-palette-outline' },
+  'Bug / Working Issue': { label: 'Bug', icon: 'bug-outline' },
+  Suggestion: { label: 'Suggestion', icon: 'bulb-outline' },
+  Other: { label: 'Other', icon: 'chatbubble-ellipses-outline' },
 };
 
 export function ReportIssueModal({ visible, onClose }: Props) {
@@ -58,6 +58,14 @@ export function ReportIssueModal({ visible, onClose }: Props) {
   const [fieldErrors, setFieldErrors] = useState<IssueReportFieldErrors>({});
   const [submissionError, setSubmissionError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const style = document.createElement('style');
+    style.textContent = '#report-issue-description { scrollbar-width: none; -ms-overflow-style: none; } #report-issue-description::-webkit-scrollbar { display: none; width: 0; height: 0; }';
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [visible]);
 
   const handleClose = () => {
     if (submissionLock.current) return;
@@ -140,7 +148,6 @@ export function ReportIssueModal({ visible, onClose }: Props) {
             <View style={styles.header}>
               <View style={styles.headerText}>
                 <Text style={styles.heading}>Report an issue</Text>
-                <Text style={styles.subtitle}>Help us improve STUDOS. Tell us what went wrong.</Text>
               </View>
               <Pressable
                 accessibilityRole="button"
@@ -164,12 +171,12 @@ export function ReportIssueModal({ visible, onClose }: Props) {
                 <View accessibilityRole="radiogroup" accessibilityLabel="Issue category" style={styles.categoryGrid}>
                   {ISSUE_REPORT_CATEGORIES.map((item) => {
                     const selected = category === item;
-                    const detail = CATEGORY_DETAILS[item];
+                    const presentation = CATEGORY_PRESENTATION[item];
                     return (
                       <Pressable
                         key={item}
                         accessibilityRole="radio"
-                        accessibilityLabel={`${item}. ${detail.summary}`}
+                        accessibilityLabel={item}
                         accessibilityState={{ checked: selected }}
                         aria-checked={selected}
                         disabled={isSubmitting}
@@ -178,20 +185,20 @@ export function ReportIssueModal({ visible, onClose }: Props) {
                           clearFieldError('category');
                         }}
                         style={({ pressed }) => [
-                          styles.categoryCard,
-                          selected && styles.categoryCardSelected,
+                          styles.categoryOption,
+                          selected && styles.categoryOptionSelected,
                           pressed && styles.pressed,
                         ]}
                       >
                         <View style={styles.categoryTitleRow}>
                           <Ionicons
-                            name={detail.icon}
+                            name={presentation.icon}
                             size={17}
                             color={selected ? Colors.primary : Colors.textSecondary}
                           />
-                          <Text style={[styles.categoryTitle, selected && styles.categoryTitleSelected]}>{item}</Text>
+                          <Text style={[styles.categoryTitle, selected && styles.categoryTitleSelected]}>{presentation.label}</Text>
                         </View>
-                        <Text style={styles.categorySummary}>{detail.summary}</Text>
+                        {selected ? <Ionicons name="checkmark" size={17} color={Colors.primary} /> : null}
                       </Pressable>
                     );
                   })}
@@ -210,9 +217,10 @@ export function ReportIssueModal({ visible, onClose }: Props) {
                     setTitle(value);
                     clearFieldError('title');
                   }}
-                  placeholder="Briefly describe the issue"
+                  placeholder="Short title"
                   placeholderTextColor={Colors.textMuted}
                   maxLength={120}
+                  underlineColorAndroid="transparent"
                   returnKeyType="next"
                   onSubmitEditing={() => descriptionRef.current?.focus()}
                   editable={!isSubmitting}
@@ -230,24 +238,26 @@ export function ReportIssueModal({ visible, onClose }: Props) {
                   ref={descriptionRef}
                   accessibilityLabel="Issue description"
                   accessibilityHint="Required, up to 3,000 characters"
+                  nativeID="report-issue-description"
                   value={description}
                   onChangeText={(value) => {
                     setDescription(value);
                     clearFieldError('description');
                   }}
-                  placeholder="Explain what happened, what you expected, and how to reproduce it."
+                  placeholder="What happened? What did you expect?"
                   placeholderTextColor={Colors.textMuted}
                   multiline
                   maxLength={3000}
                   textAlignVertical="top"
+                  underlineColorAndroid="transparent"
                   editable={!isSubmitting}
                   style={[styles.input, styles.descriptionInput]}
                 />
                 {fieldErrors.description ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.description}</Text> : null}
               </View>
 
-              <View style={styles.field}>
-                <Text style={styles.label}>Screen / location</Text>
+              <View style={[styles.field, styles.screenField]}>
+                <Text style={styles.label}>Screen</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Screen or location: ${screen}`}
@@ -264,7 +274,14 @@ export function ReportIssueModal({ visible, onClose }: Props) {
                   />
                 </Pressable>
                 {locationExpanded ? (
-                  <View accessibilityRole="radiogroup" accessibilityLabel="Choose screen or location" style={styles.locationMenu}>
+                  <ScrollView
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel="Choose screen or location"
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    style={styles.locationMenu}
+                  >
                     {ISSUE_REPORT_SCREENS.map((option) => (
                       <Pressable
                         key={option}
@@ -289,7 +306,7 @@ export function ReportIssueModal({ visible, onClose }: Props) {
                         {screen === option ? <Ionicons name="checkmark" size={17} color={Colors.primary} /> : null}
                       </Pressable>
                     ))}
-                  </View>
+                  </ScrollView>
                 ) : null}
                 {fieldErrors.screen ? <Text accessibilityRole="alert" style={styles.fieldError}>{fieldErrors.screen}</Text> : null}
               </View>
@@ -350,7 +367,8 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.xl,
   },
   header: {
-    minHeight: 76,
+    minHeight: 60,
+    paddingVertical: Spacing.sm,
     paddingLeft: Spacing.lg,
     paddingRight: Spacing.sm,
     flexDirection: 'row',
@@ -359,9 +377,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.border,
   },
-  headerText: { flex: 1, gap: 3 },
+  headerText: { flex: 1 },
   heading: { color: Colors.textPrimary, fontSize: Typography.title3, fontWeight: '700' },
-  subtitle: { color: Colors.textSecondary, fontSize: Typography.footnote, lineHeight: 18 },
   closeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full },
   scroll: { flexShrink: 1, minHeight: 0 },
   content: { padding: Spacing.lg, gap: Spacing.md },
@@ -370,30 +387,26 @@ const styles = StyleSheet.create({
   label: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: '600' },
   required: { color: Colors.primary },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: Spacing.sm },
-  categoryCard: {
+  categoryOption: {
     width: '48%',
-    minHeight: 74,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surface,
+    minHeight: 44,
+    paddingHorizontal: Spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
   },
-  categoryCardSelected: { borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
+  categoryOptionSelected: { borderBottomColor: Colors.primary },
   categoryTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   categoryTitle: { flexShrink: 1, color: Colors.textSecondary, fontSize: Typography.caption, fontWeight: '600' },
-  categoryTitleSelected: { color: Colors.textPrimary },
-  categorySummary: { color: Colors.textMuted, fontSize: Typography.caption, lineHeight: 16 },
+  categoryTitleSelected: { color: Colors.primary },
   input: {
     minHeight: 46,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surface,
+    paddingHorizontal: 0,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    backgroundColor: 'transparent',
     color: Colors.textPrimary,
     fontSize: Typography.subhead,
   },
@@ -402,33 +415,39 @@ const styles = StyleSheet.create({
   fieldError: { color: Colors.error, fontSize: Typography.caption, lineHeight: 17 },
   locationButton: {
     minHeight: 46,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+    backgroundColor: 'transparent',
   },
   locationText: { color: Colors.textPrimary, fontSize: Typography.subhead },
+  screenField: { position: 'relative', zIndex: 1 },
   locationMenu: {
-    overflow: 'hidden',
-    borderWidth: 1,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 46,
+    zIndex: 2,
+    maxHeight: 220,
+    paddingVertical: Spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.border,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.card,
   },
   locationOption: {
     minHeight: 44,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Colors.border,
   },
-  locationOptionSelected: { backgroundColor: Colors.primarySubtle },
+  locationOptionSelected: { backgroundColor: 'transparent' },
   locationOptionText: { color: Colors.textSecondary, fontSize: Typography.footnote },
   locationOptionTextSelected: { color: Colors.textPrimary, fontWeight: '600' },
   footer: { padding: Spacing.md, gap: Spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },

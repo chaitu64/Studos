@@ -3,7 +3,7 @@ import { TouchableOpacity, Text, StyleSheet, ViewStyle, TextStyle } from 'react-
 import * as Haptics from 'expo-haptics';
 import { Colors, BorderRadius, Typography } from '../../constants/theme';
 
-export interface ChipProps {
+interface ChipProps {
   label: string;
   selected?: boolean;
   onPress?: () => void;

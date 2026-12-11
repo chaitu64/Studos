@@ -7,7 +7,6 @@ import {
   Opportunity,
   ChatConversation,
   NotificationItem,
-  LeaderboardUser,
   CommunityPost,
   CommunityPostComment,
 } from '../types';
@@ -36,7 +35,6 @@ interface AppContextType {
   notificationsLoading: boolean;
   notificationsError: string;
   refreshNotifications: () => Promise<void>;
-  leaderboard: LeaderboardUser[];
   savedOpportunityIds: string[];
   unreadNotifsCount: number;
   isLoading: boolean;
@@ -101,7 +99,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState('');
   const notificationsRequest = useRef(0);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardUser[]>([]);
   const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [dataErrors, setDataErrors] = useState<Record<string, string>>({});
@@ -131,7 +128,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setReadyOwnerId(null);
       notificationsRequest.current += 1;
       setDataErrors({});
-      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setLeaderboard([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
+      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
       setNotifications([]); setNotificationsError(''); setNotificationsLoading(false);
       setIsLoading(false); return;
     }
@@ -145,7 +142,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setReadyOwnerId(null);
       notificationsRequest.current += 1;
       setDataErrors({});
-      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setLeaderboard([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
+      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
       setNotifications([]); setNotificationsError(''); setNotificationsLoading(false);
     }
     const ownerRequestVersion = ownerVersion.current;
@@ -157,10 +154,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (atAny('/profile', '/(tabs)/profile')) ['services', 'ideas', 'conversations'].forEach((key) => needs.add(key));
     if (atAny('/explore', '/(tabs)/explore')) needs.add('opportunities');
     if (at('/search')) ['students', 'ideas', 'teams', 'posts', 'opportunities'].forEach((key) => needs.add(key));
-    if (at('/students')) needs.add('students');
     if (at('/ideahub')) needs.add('ideas');
     if (at('/teams')) needs.add('teams');
-    if (at('/leaderboard')) needs.add('leaderboard');
     if (at('/opportunities')) needs.add('opportunities');
     if (atAny('/chat', '/messages', '/(tabs)/chat')) needs.add('conversations');
 
@@ -169,7 +164,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(needs.has('services') ? [{ key: 'services', table: 'services', run: () => studentServicesService.list() }] : []),
       ...(needs.has('ideas') ? [{ key: 'ideas', table: 'ideas', run: () => getIdeas({ limit: 30 }).then((result) => result.items.map(toAppIdea)) }] : []),
       ...(needs.has('teams') ? [{ key: 'teams', table: 'teams,team_members,team_applications', run: () => sharedContentService.list<TeamListing>('teams') }] : []),
-      ...(needs.has('leaderboard') ? [{ key: 'leaderboard', table: 'leaderboard,profiles', run: () => sharedContentService.leaderboard() }] : []),
       ...(needs.has('posts') ? [{ key: 'posts', table: 'posts,post_likes,post_comments,saved_posts', run: () => postService.feed(1, 20).then((result) => result.posts) }] : []),
       ...(needs.has('conversations') ? [{ key: 'conversations', table: 'conversation_members,conversations,messages', run: () => dataService.getConversations() }] : []),
       ...(needs.has('opportunities') ? [{ key: 'opportunities', table: 'external opportunities', run: () => dataService.getOpportunities() }] : []),
@@ -218,17 +212,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'services': setStudentServices(result.value as StudentService[]); break;
         case 'ideas': setIdeas(result.value as Idea[]); break;
         case 'teams': setTeams(result.value as TeamListing[]); break;
-        case 'leaderboard': setLeaderboard(result.value as LeaderboardUser[]); break;
         case 'posts': setCommunityPosts(result.value as CommunityPost[]); break;
         case 'conversations': setConversations(result.value as ChatConversation[]); break;
         case 'opportunities': setOpportunities(result.value as Opportunity[]); break;
       }
     });
     setDataErrors((current) => ({ ...current, ...errors }));
-    const ownLeaderboard = (loaded.get('leaderboard') as LeaderboardUser[] | undefined)?.find((item) => item.id === currentUserId);
-    if (ownLeaderboard) {
-      setUserState((current) => ({ ...(current.id === currentUserId ? current : authIdentityProfile(currentSession.user)), points: ownLeaderboard.points, leaderboardRank: ownLeaderboard.rank }));
-    }
     const ownIdeas = (loaded.get('ideas') as Idea[] | undefined)?.filter((item) => item.creator.id === currentUserId).length;
     if (ownIdeas !== undefined) setUserState((current) => ({ ...(current.id === currentUserId ? current : authIdentityProfile(currentSession.user)), ideasCount: ownIdeas }));
     readyOwnerIdRef.current = currentUserId;
@@ -459,7 +448,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notificationsLoading: hasCurrentSessionData && notificationsLoading,
         notificationsError: hasCurrentSessionData ? notificationsError : '',
         refreshNotifications,
-        leaderboard: hasCurrentSessionData ? leaderboard : [],
         savedOpportunityIds,
         unreadNotifsCount,
         isLoading: isLoading || Boolean(session && supabaseConfigured && !hasCurrentSessionData),

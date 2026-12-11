@@ -16,7 +16,7 @@ const asProfile = (row: any): StudentDirectoryProfile => {
 };
 const profileColumns = 'first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed';
 export type StudentActivityItem = { id: string; kind: 'idea' | 'post' | 'team' | 'service' | 'resource' | 'problem' | 'help' | 'collaboration'; title: string; description: string; category?: string; createdAt: string; route: string; resource?: StudyResource; data?: any };
-export type StudentPortfolio = { profile: StudentDirectoryProfile; activity: Record<string, StudentActivityItem[]>; sectionErrors: Record<string, string> };
+type StudentPortfolio = { profile: StudentDirectoryProfile; activity: Record<string, StudentActivityItem[]>; sectionErrors: Record<string, string> };
 async function getAll(query: any) {
   const rows: any[] = [];
   for (let from = 0; ; from += 500) {

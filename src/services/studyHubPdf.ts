@@ -1,7 +1,7 @@
 import type { StudyResource, StudyResourceType } from '../types';
 import { normalizeDriveUrl } from './driveUrl';
 
-export type StudyHubPdfFilters = {
+type StudyHubPdfFilters = {
   search?: string;
   studyYear?: number;
   semester?: string;
@@ -33,7 +33,7 @@ export type StudyHubPdfRow = {
   created_at: string;
 };
 
-export function isIndividualStudyPdf(row: StudyHubPdfRow): boolean {
+function isIndividualStudyPdf(row: StudyHubPdfRow): boolean {
   if (!row.id || !row.title?.trim() || !row.subject?.trim() || !row.drive_file_id?.trim() || !row.drive_url?.trim()) return false;
   try { const drive = normalizeDriveUrl(row.drive_url); return drive.kind === 'file' && drive.id === row.drive_file_id; }
   catch { return false; }

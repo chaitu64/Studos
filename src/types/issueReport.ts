@@ -8,8 +8,8 @@ export type IssueReportScreen =
   | 'Messaging'
   | 'Authentication'
   | 'Other';
-export type IssueReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
-export type IssueReportPriority = 'low' | 'normal' | 'high' | 'urgent';
+type IssueReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+type IssueReportPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 export type IssueReportRow = {
   id: string;
@@ -43,5 +43,5 @@ export interface IssueReportDraft {
   screen: IssueReportScreen;
 }
 
-export type IssueReportField = 'category' | 'title' | 'description' | 'screen';
+type IssueReportField = 'category' | 'title' | 'description' | 'screen';
 export type IssueReportFieldErrors = Partial<Record<IssueReportField, string>>;

@@ -1,4 +1,4 @@
-export type AuthSessionTransition =
+type AuthSessionTransition =
   | 'signed-out'
   | 'identity-changed'
   | 'refresh-profile'

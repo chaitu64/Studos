@@ -1,5 +1,5 @@
-export type SavedContentKind = 'idea' | 'post' | 'service' | 'resource' | 'problem' | 'help';
-export type SavedContentChange = { kind: SavedContentKind; id: string; saved: boolean };
+type SavedContentKind = 'idea' | 'post' | 'service' | 'resource' | 'problem' | 'help';
+type SavedContentChange = { kind: SavedContentKind; id: string; saved: boolean };
 type Listener = (change: SavedContentChange) => void;
 
 const listeners = new Set<Listener>();

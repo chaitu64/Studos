@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ViewStyle, TextStyle } from 'react-native';
 import { Colors, BorderRadius, Typography } from '../../constants/theme';
 
-export interface BadgeProps {
+interface BadgeProps {
   label: string;
   variant?: 'primary' | 'cyan' | 'purple' | 'green' | 'amber' | 'neutral' | 'outline';
   size?: 'sm' | 'md';

@@ -12,7 +12,7 @@ const configuredProjectRef = (() => {
   catch { return null; }
 })();
 export const supabaseProjectRef = configuredProjectRef;
-export const supabaseProjectMatches = configuredProjectRef === expectedProjectRef;
+const supabaseProjectMatches = configuredProjectRef === expectedProjectRef;
 export const supabaseConfigurationError = !url || !key
   ? 'Configure the public Supabase URL and anon key to use authentication.'
   : !supabaseProjectMatches

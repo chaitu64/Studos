@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Image, Text, StyleSheet, ViewStyle } from 'react-native';
 import { Colors, Typography } from '../../constants/theme';
 
-export interface AvatarProps {
+interface AvatarProps {
   uri?: string;
   name?: string;
   size?: number;

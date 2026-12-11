@@ -1,4 +1,4 @@
-import { ChatConversation, ChatMessage, ChatRoom, Idea, LeaderboardUser, TeamListing, UserProfile } from '../types';
+import { ChatConversation, ChatMessage, ChatRoom, Idea, TeamListing, UserProfile } from '../types';
 import { requireSupabase } from './supabase';
 import { chatService } from './chatService';
 import { addIdeaComment, getIdeaById, getIdeaComments, getIdeas, getSavedIdeaIds, toAppIdea } from './ideasService';
@@ -148,13 +148,6 @@ export const sharedContentService = {
     const rows: any[] = []; const db = requireSupabase();
     for (let offset = 0; ; offset += 500) { const { data, error } = await db.from('profiles').select('id:auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url').not('auth_user_id', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 499); if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 500) break; }
     return rows.map((row: any) => ({ id: row.id, name: [row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ') || 'Student', avatar: row.avatar_url || '', college: row.college || '', branch: row.branch || '', degree: row.degree || '', studyYear: row.study_year ? String(row.study_year) : '', gradYear: row.graduation_year ? String(row.graduation_year) : '', shortBio: row.bio || '', skills: row.skills || [], interests: row.interests || [] })) as UserProfile[];
-  },
-  async leaderboard(): Promise<LeaderboardUser[]> {
-    const db = requireSupabase(); const { data, error } = await db.from('leaderboard').select('user_id,points,rank').order('points', { ascending: false }).limit(100); if (error) throw error;
-    const ids = (data || []).map((row: any) => row.user_id); if (!ids.length) return [];
-    const profiles = await db.from('profiles').select('id:auth_user_id,first_name,last_name,college,branch,avatar_url').in('auth_user_id', ids); if (profiles.error) throw profiles.error;
-    const byId = new Map((profiles.data || []).map((row: any) => [row.id, row]));
-    return (data || []).map((row: any, index) => { const profile: any = byId.get(row.user_id) || {}; return { id: row.user_id, rank: row.rank ?? index + 1, name: [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Student', avatar: profile.avatar_url || '', college: profile.college || '', role: profile.branch || '', points: Number(row.points) }; });
   },
   async conversations(): Promise<ChatConversation[]> { return chatService.conversations(); },
   async chatRooms(): Promise<ChatRoom[]> {

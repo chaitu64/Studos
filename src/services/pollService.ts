@@ -1,9 +1,10 @@
 import { requireSupabase } from './supabase';
 import { postService } from './postService';
 
-export type CommunityPollOption = { id: string; text: string; votes: number };
+type CommunityPollOption = { id: string; text: string; votes: number };
 export type CommunityPoll = {
   id: string; author_id: string; title: string; description: string; external_url: string | null;
+  tags: string[];
   visibility?: 'public' | 'private';
   closes_at: string | null; created_at: string; closed: boolean; has_voted: boolean;
   options: CommunityPollOption[];
@@ -13,26 +14,32 @@ export const pollService = {
   async get(id: string): Promise<CommunityPoll> {
     const { data, error } = await requireSupabase().rpc('get_community_poll', { target_poll_id: id });
     if (error) throw error;
-    return data as CommunityPoll;
+    return { ...data, tags: Array.isArray(data.tags) ? data.tags : [] } as CommunityPoll;
   },
 
-  async create(input: { title: string; description: string; options: string[]; externalUrl?: string; closesAt?: string | null; visibility?: 'public' | 'private' }) {
+  async create(input: { title: string; description: string; options: string[]; tags?: string[]; externalUrl?: string; closesAt?: string | null; visibility?: 'public' | 'private' }) {
     const db = requireSupabase();
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in to publish a poll.');
+    const tags = (input.tags || []).reduce<string[]>((current, tag) => {
+      const value = tag.trim().replace(/^#/, '').trim();
+      if (value && !current.some((existing) => existing.toLocaleLowerCase() === value.toLocaleLowerCase())) current.push(value);
+      return current;
+    }, []);
     const { data: pollId, error } = await db.rpc('create_community_poll', {
       poll_title: input.title.trim(), poll_description: input.description.trim(),
       option_values: input.options.map((option) => option.trim()).filter(Boolean),
       poll_external_url: input.externalUrl?.trim() || null, poll_closes_at: input.closesAt || null,
       poll_visibility: input.visibility || 'public',
+      poll_tags: tags,
     });
     if (error) throw error;
     try {
       const post = await postService.create({
         title: input.title.trim(), content: input.description.trim() || input.title.trim(), type: 'poll',
         visibility: input.visibility || 'public',
-        category: 'Poll', tags: ['poll'], metadata: { pollId }, links: input.externalUrl ? [input.externalUrl] : [],
+        category: 'Poll', tags: ['poll', ...tags], metadata: { pollId }, links: input.externalUrl ? [input.externalUrl] : [],
       });
       return { pollId, post };
     } catch (cause) {

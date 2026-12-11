@@ -20,7 +20,7 @@ const redactAuthMessage = (message: string) => message
   .replace(/\bsb_(?:publishable|secret)_[A-Za-z0-9_-]+\b/g, '[key redacted]')
   .slice(0, 300);
 
-export function logAuthError(operation: string, error: unknown) {
+function logAuthError(operation: string, error: unknown) {
   if (!error) return;
   const details = error as AuthErrorDetails;
   // Auth/API failures are handled by the UI. Keep diagnostics visible without

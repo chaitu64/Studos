@@ -22,6 +22,7 @@ import { VisibilitySelector, type ContentVisibility } from '../../components/ui/
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { useApp } from '../../context/AppContext';
+import { SuggestedChips, SUGGESTED_SKILLS } from '../../components/ui/SuggestedChips';
 import { ProjectStage, StudentRole } from '../../types';
 import { addUniqueStrings, adjustTeamSize, parseIdeaLinks, splitCommittedValues } from '../../utils/ideaSubmission';
 
@@ -35,11 +36,9 @@ const CATEGORIES = [
   'Developer Tools',
 ] as const;
 
-type IdeaCategory = typeof CATEGORIES[number];
 type DropdownName = 'category' | 'stage' | null;
 
 const STAGES: ProjectStage[] = ['Concept', 'Research', 'Prototype', 'MVP', 'Launched'];
-
 const AVAILABLE_ROLES: StudentRole[] = [
   'Developer',
   'AI/ML Engineer',
@@ -60,8 +59,11 @@ export default function SubmitIdeaScreen() {
   const [problemStatement, setProblemStatement] = useState('');
   const [proposedSolution, setProposedSolution] = useState('');
   const [targetAudience, setTargetAudience] = useState('');
-  const [category, setCategory] = useState<IdeaCategory | ''>('');
-  const [stage, setStage] = useState<ProjectStage | ''>('');
+  const [category, setCategory] = useState('');
+  const [stage, setStage] = useState('');
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+  const [customStages, setCustomStages] = useState<string[]>([]);
+  const [dropdownDraft, setDropdownDraft] = useState('');
   const [skills, setSkills] = useState<string[]>([]);
   const [skillDraft, setSkillDraft] = useState('');
   const [roleDraft, setRoleDraft] = useState('');
@@ -82,7 +84,7 @@ export default function SubmitIdeaScreen() {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const style = document.createElement('style');
     style.id = 'idea-submit-textarea-scrollbars';
-    style.textContent = '#idea-problem-description, #idea-proposed-solution { overflow-y: auto !important; scrollbar-width: none; -ms-overflow-style: none; } #idea-problem-description::-webkit-scrollbar, #idea-proposed-solution::-webkit-scrollbar { display: none; width: 0; height: 0; }';
+    style.textContent = '#idea-problem-description, #idea-proposed-solution, #idea-target-audience { overflow-y: auto !important; scrollbar-width: none; -ms-overflow-style: none; } #idea-problem-description::-webkit-scrollbar, #idea-proposed-solution::-webkit-scrollbar, #idea-target-audience::-webkit-scrollbar { display: none; width: 0; height: 0; }';
     document.head.appendChild(style);
     return () => style.remove();
   }, []);
@@ -107,6 +109,11 @@ export default function SubmitIdeaScreen() {
     if (!skillDraft.trim()) return;
     setSkills((current) => addUniqueStrings(current, [skillDraft]));
     setSkillDraft('');
+    setErrors((current) => ({ ...current, skills: '' }));
+  };
+
+  const addSuggestedSkill = (skill: string) => {
+    setSkills((current) => addUniqueStrings(current, [skill]));
     setErrors((current) => ({ ...current, skills: '' }));
   };
 
@@ -160,7 +167,7 @@ export default function SubmitIdeaScreen() {
     setSubmitError('');
     setIsSubmitting(true);
     try {
-      const created = await submitIdea({
+      await submitIdea({
         title: title.trim(),
         tagline: tagline.trim(),
         problemStatement: problemStatement.trim(),
@@ -182,11 +189,7 @@ export default function SubmitIdeaScreen() {
         resources: parsed.links.map((url) => ({ label: 'Related link', url })),
       });
 
-      Alert.alert(
-        'Idea published',
-        'Your idea is live on IdeaHub. Students can discover it based on the skills you need.',
-        [{ text: 'View idea', onPress: () => router.replace(`/ideahub/${created.id}` as never) }],
-      );
+      router.replace('/(tabs)' as never);
     } catch (cause) {
       setSubmitError(cause instanceof Error ? cause.message : 'The idea could not be published. Please try again.');
     } finally {
@@ -196,16 +199,41 @@ export default function SubmitIdeaScreen() {
 
   const closeForm = () => {
     if (router.canGoBack()) router.back();
-    else router.replace('/ideahub' as never);
+    else router.replace('/(tabs)' as never);
   };
 
-  const dropdownOptions: readonly string[] = openDropdown === 'category' ? CATEGORIES : STAGES;
+  const dropdownOptions: readonly string[] = openDropdown === 'category'
+    ? addUniqueStrings([...CATEGORIES], customCategories)
+    : addUniqueStrings([...STAGES], customStages);
+  const openOptions = (name: Exclude<DropdownName, null>) => {
+    setDropdownDraft('');
+    setOpenDropdown(name);
+  };
+  const addDropdownOption = () => {
+    const value = dropdownDraft.trim();
+    if (!value || !openDropdown) return;
+    const existing = dropdownOptions.find((option) => option.toLocaleLowerCase() === value.toLocaleLowerCase());
+    const selected = existing || value;
+    if (!existing) {
+      if (openDropdown === 'category') setCustomCategories((current) => addUniqueStrings(current, [value]));
+      else setCustomStages((current) => addUniqueStrings(current, [value]));
+    }
+    if (openDropdown === 'category') {
+      setCategory(selected);
+      setErrors((current) => ({ ...current, category: '' }));
+    } else {
+      setStage(selected);
+      setErrors((current) => ({ ...current, stage: '' }));
+    }
+    setDropdownDraft('');
+    setOpenDropdown(null);
+  };
   const selectDropdownOption = (option: string) => {
     if (openDropdown === 'category') {
-      setCategory(option as IdeaCategory);
+      setCategory(option);
       setErrors((current) => ({ ...current, category: '' }));
     } else if (openDropdown === 'stage') {
-      setStage(option as ProjectStage);
+      setStage(option);
       setErrors((current) => ({ ...current, stage: '' }));
     }
     setOpenDropdown(null);
@@ -223,7 +251,7 @@ export default function SubmitIdeaScreen() {
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded: openDropdown === name }}
-        onPress={() => setOpenDropdown(name)}
+        onPress={() => openOptions(name)}
         style={[styles.dropdownButton, errors[name] ? styles.inputError : null]}
       >
         <Text style={[styles.dropdownValue, !value && styles.placeholder]}>{value || placeholder}</Text>
@@ -337,12 +365,16 @@ export default function SubmitIdeaScreen() {
                   />
                   <Input
                     label="Who is it for? *"
+                    multiline
+                    numberOfLines={3}
+                    nativeID="idea-target-audience"
+                    scrollEnabled
                     inputWrapperStyle={styles.minimalInputWrapper}
+                    inputStyle={styles.textArea}
                     value={targetAudience}
                     onChangeText={(value) => { setTargetAudience(value); setErrors((current) => ({ ...current, targetAudience: '' })); }}
                     placeholder="Describe your target audience..."
                     error={errors.targetAudience}
-                    returnKeyType="next"
                   />
                 </View>
 
@@ -384,6 +416,13 @@ export default function SubmitIdeaScreen() {
                       </View>
                     </View>
                     {errors.skills ? <Text accessibilityRole="alert" style={styles.errorText}>{errors.skills}</Text> : <Text style={styles.helperText}>Students with matching skills can find your idea.</Text>}
+                    <SuggestedChips
+                      label="Suggested skills"
+                      itemType="skill"
+                      options={SUGGESTED_SKILLS}
+                      selected={skills}
+                      onSelect={addSuggestedSkill}
+                    />
                   </View>
 
                   <View style={styles.fieldSection}>
@@ -430,7 +469,7 @@ export default function SubmitIdeaScreen() {
                         returnKeyType="done"
                         style={styles.chipTextInput}
                       />
-                      <Pressable accessibilityRole="button" accessibilityLabel="Add custom role" accessibilityState={{ disabled: !roleDraft.trim() }} disabled={!roleDraft.trim()} onPress={addRole} style={[styles.entryAddButton, !roleDraft.trim() && styles.entryAddButtonDisabled]}>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Add custom role" accessibilityState={{ disabled: !roleDraft.trim() }} disabled={!roleDraft.trim()} onPress={addRole} style={[styles.addButton, !roleDraft.trim() && styles.entryAddButtonDisabled]}>
                         <Ionicons name="add" size={19} color={Colors.primary} />
                       </Pressable>
                     </View>
@@ -569,6 +608,29 @@ export default function SubmitIdeaScreen() {
                     style={styles.headerAction}
                   >
                     <Ionicons name="close" size={21} color={Colors.textSecondary} />
+                  </Pressable>
+                </View>
+                <View style={styles.customOptionRow}>
+                  <TextInput
+                    accessibilityLabel={openDropdown === 'category' ? 'Add a custom domain' : 'Add a custom stage'}
+                    value={dropdownDraft}
+                    onChangeText={setDropdownDraft}
+                    onSubmitEditing={addDropdownOption}
+                    placeholder={openDropdown === 'category' ? 'Add a domain...' : 'Add a stage...'}
+                    placeholderTextColor={Colors.textSubtle}
+                    autoCapitalize="words"
+                    returnKeyType="done"
+                    style={styles.customOptionInput}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={openDropdown === 'category' ? 'Add custom domain' : 'Add custom stage'}
+                    accessibilityState={{ disabled: !dropdownDraft.trim() }}
+                    disabled={!dropdownDraft.trim()}
+                    onPress={addDropdownOption}
+                    style={[styles.addButton, !dropdownDraft.trim() && styles.entryAddButtonDisabled]}
+                  >
+                    <Ionicons name="add" size={19} color={Colors.primary} />
                   </Pressable>
                 </View>
                 <ScrollView style={styles.dropdownModalList} keyboardShouldPersistTaps="handled">
@@ -758,6 +820,22 @@ const styles = StyleSheet.create({
     marginTop: 2,
     color: Colors.textMuted,
     fontSize: Typography.caption,
+  },
+  customOptionRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Colors.border,
+  },
+  customOptionInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    color: Colors.textPrimary,
+    fontSize: Typography.body,
   },
   dropdownModalList: {
     flexShrink: 1,

@@ -1,6 +1,5 @@
 import { requireSupabase } from './supabase';
 import type { AcademicOption } from '../data/academicCatalog';
-export { formatInstitutionName } from '../utils/institutionDisplay';
 
 /** Search the AISHE institution directory in bounded, ordered pages. */
 export async function searchInstitutions(query: string, offset = 0, limit = 30): Promise<AcademicOption[]> {

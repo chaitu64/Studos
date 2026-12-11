@@ -48,14 +48,7 @@ export default function TabLayout() {
           tabBarIcon: ({ focused }) => <MaterialCommunityIcons name="book-open-variant" size={21} color={focused ? Colors.primary : Colors.textMuted} />,
         }}
       />
-      <Tabs.Screen
-        name="explore"
-        options={{
-          title: 'Explore',
-          tabBarAccessibilityLabel: 'Explore',
-          tabBarIcon: ({ focused }) => <MaterialCommunityIcons name="compass-outline" size={21} color={focused ? Colors.primary : Colors.textMuted} />,
-        }}
-      />
+      <Tabs.Screen name="explore" options={{ href: null }} />
       <Tabs.Screen
         name="swipe"
         options={{

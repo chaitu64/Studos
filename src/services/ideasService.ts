@@ -4,7 +4,7 @@ import { formatStudentName } from '../utils/studentName';
 import { requireSupabase } from './supabase';
 import { studentIdeaBookmarksService } from './studentIdeaBookmarksService';
 
-export type IdeaAuthor = {
+type IdeaAuthor = {
   id: string;
   identity: StudentIdentity;
   name: string;
@@ -43,7 +43,7 @@ export type StudentIdea = {
   requestStatus: 'pending' | 'accepted' | 'rejected' | null;
 };
 
-export type IdeaComment = {
+type IdeaComment = {
   id: string;
   ideaId: string;
   authorId: string;
@@ -65,14 +65,14 @@ export type IdeaCollaborator = {
   joinedAt: string;
 };
 
-export type IdeaLoadResult = {
+type IdeaLoadResult = {
   items: StudentIdea[];
   total: number;
   hasMore: boolean;
   interactionErrors: string[];
 };
 
-export type IdeaPaginationOptions = {
+type IdeaPaginationOptions = {
   offset?: number;
   limit?: number;
   search?: string;
@@ -81,7 +81,7 @@ export type IdeaPaginationOptions = {
   ideaIds?: string[];
 };
 
-export type NewStudentIdea = {
+type NewStudentIdea = {
   title: string; description: string; category?: string; ideaType?: string; stage?: string;
   tags?: string[]; skillsNeeded?: string[]; collaborationOpen?: boolean; githubUrl?: string;
   youtubeUrl?: string; problemStatement?: string; proposedSolution?: string;
@@ -95,12 +95,12 @@ export const toAppIdea = (idea: StudentIdea): Idea => ({
   problemStatement: idea.problemStatement || idea.description,
   proposedSolution: idea.proposedSolution,
   targetAudience: idea.targetAudience,
-  category: (idea.category || 'Other') as Idea['category'],
+  category: idea.category || 'Other',
   ideaType: idea.ideaType || undefined,
-  stage: (idea.stage || 'Concept') as Idea['stage'],
+  stage: idea.stage || 'Concept',
   visibility: idea.visibility === 'private' ? 'Private' : 'Public',
   requiredSkills: idea.skillsNeeded,
-  rolesNeeded: idea.rolesNeeded as Idea['rolesNeeded'],
+  rolesNeeded: idea.rolesNeeded,
   roadmap: [],
   teamSizeNeeded: Math.max(1, idea.collaboratorCount || 1),
   currentTeamSize: Math.max(1, idea.collaboratorCount || 1),
@@ -394,16 +394,6 @@ export async function updateStudentIdea(id: string, input: NewStudentIdea): Prom
   const authors = await readAuthors([user.id]);
   const stats = await loadInteractionMaps([data.id], user.id);
   return makeIdea(data, authors, stats);
-}
-
-export async function deleteStudentIdea(id: string): Promise<void> {
-  const db = requireSupabase();
-  const { data: { user }, error: authError } = await db.auth.getUser();
-  if (authError) throw authError;
-  if (!user) throw new Error('Sign in to delete an idea.');
-  const { data, error } = await db.from('ideas').delete().eq('id', id).eq('author_id', user.id).select('id');
-  if (error) throwQuery('delete student idea', 'ideas', error);
-  if (!data?.length) throw new Error('This idea could not be deleted. You may not own it.');
 }
 
 export async function toggleIdeaSpark(id: string, userId?: string): Promise<boolean> {

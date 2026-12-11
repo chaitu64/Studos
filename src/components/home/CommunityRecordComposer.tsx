@@ -9,6 +9,8 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
+  type ViewStyle,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +24,7 @@ import {
   splitChipInput,
 } from '../modals/postComposerUtils';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
+import { SuggestedChips, SUGGESTED_SKILLS } from '../ui/SuggestedChips';
 import type { StudentHelpRequest, StudentProblem } from '../../services/studentCommunityService';
 
 export type CommunityDraft = {
@@ -72,7 +75,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [tags, setTags] = useState<string[]>(initialProblem?.tags || []);
   const [tagDraft, setTagDraft] = useState('');
-  const [skills, setSkills] = useState(initialHelpRequest?.skillsNeeded || []);
+  const [skills, setSkills] = useState<string[]>(initialHelpRequest?.skillsNeeded || initialProblem?.skillsNeeded || []);
   const [skillDraft, setSkillDraft] = useState('');
   const [helpType, setHelpType] = useState(initialHelpRequest?.helpType || 'technical');
   const [focusedHelpType, setFocusedHelpType] = useState('');
@@ -87,6 +90,15 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
 
   useEffect(() => () => {
     if (successTimer.current) clearTimeout(successTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const style = document.createElement('style');
+    style.id = 'community-record-description-scrollbar';
+    style.textContent = '#community-record-description { overflow-y: auto !important; scrollbar-width: none; -ms-overflow-style: none; } #community-record-description::-webkit-scrollbar { display: none; width: 0; height: 0; }';
+    document.head.appendChild(style);
+    return () => style.remove();
   }, []);
 
   const addTags = (candidates: string[]) => setTags((current) => appendUniqueChips(current, candidates, normalizePostTag));
@@ -110,6 +122,47 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
     addSkills(parsed.committed);
     setSkillDraft(parsed.draft);
   };
+
+  const renderSkillsField = (fieldStyle?: StyleProp<ViewStyle>) => (
+    <View style={[styles.field, fieldStyle]}>
+      <Text style={styles.label}>Skills needed <Text style={styles.optional}>(optional)</Text></Text>
+      <View style={styles.skillEntryRow}>
+        <View style={[styles.tagInput, styles.skillInput]}>
+          {skills.map((skill) => (
+            <View key={skill.toLocaleLowerCase()} style={styles.skillChip}>
+              <Text style={styles.skillText}>{skill}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove skill ${skill}`} hitSlop={7} onPress={() => setSkills((current) => current.filter((value) => value !== skill))} style={styles.skillRemove}>
+                <Ionicons name="close" size={14} color={Colors.textSecondary} />
+              </Pressable>
+            </View>
+          ))}
+          <TextInput
+            accessibilityLabel="Add a skill"
+            placeholder={skills.length ? 'Add skill' : 'Type a skill, then press +'}
+            placeholderTextColor={Colors.textMuted}
+            value={skillDraft}
+            onChangeText={handleSkillInput}
+            onSubmitEditing={commitSkill}
+            returnKeyType="done"
+            blurOnSubmit={false}
+            style={styles.tagTextInput}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add skill"
+          accessibilityState={{ disabled: !skillDraft.trim() }}
+          disabled={!skillDraft.trim()}
+          onPress={commitSkill}
+          style={[styles.addChipButton, !skillDraft.trim() && styles.addChipButtonDisabled]}
+        >
+          <Ionicons name="add" size={19} color={Colors.primary} />
+        </Pressable>
+      </View>
+      <Text style={styles.helperText}>Students with matching skills can find this post.</Text>
+      <SuggestedChips label="Suggested skills" itemType="skill" options={SUGGESTED_SKILLS} selected={skills} onSelect={(skill) => addSkills([skill])} />
+    </View>
+  );
 
   const addSupportingLinks = () => {
     if (!linkDraft.trim()) return;
@@ -164,7 +217,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
         attachments: submittedLinks,
         category: resolvedCategory,
         tags: isHelp ? [] : submittedTags,
-        skillsNeeded: isHelp ? submittedSkills : [],
+        skillsNeeded: submittedSkills,
         helpType: isHelp ? helpType : '',
         visibility,
       });
@@ -227,20 +280,25 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                 <Text style={styles.label}>Description</Text>
                 <TextInput
                   accessibilityLabel="Description"
+                  nativeID="community-record-description"
                   placeholder={isHelp ? "Explain what you're stuck on and what support you need..." : 'Describe the problem clearly...'}
                   placeholderTextColor={Colors.textMuted}
                   value={description}
                   onChangeText={setDescription}
                   multiline
+                  numberOfLines={6}
                   maxLength={6000}
+                  scrollEnabled
                   textAlignVertical="top"
                   style={[styles.input, styles.descriptionInput]}
                 />
               </View>
 
+              {!isHelp ? renderSkillsField() : null}
+
               {!isHelp ? (
                 <View style={[styles.fieldsRow, width >= 768 && styles.fieldsRowDesktop]}>
-                  <View style={[styles.field, styles.rowField]}>
+                  <View style={[styles.field, styles.rowField, width >= 768 && styles.rowFieldDesktop]}>
                     <Text style={styles.label}>Category</Text>
                     <Pressable
                       accessibilityRole="button"
@@ -282,35 +340,47 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                     ) : null}
                   </View>
 
-                  <View style={[styles.field, styles.rowField]}>
+                  <View style={[styles.field, styles.rowField, width >= 768 && styles.rowFieldDesktop]}>
                     <Text style={styles.label}>Tags</Text>
-                    <View style={styles.tagInput}>
-                      {tags.map((tag) => (
-                        <View key={tag.toLocaleLowerCase()} style={styles.tagChip}>
-                          <Text style={styles.tagText}>{tag}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${tag}`} hitSlop={5} onPress={() => removeTag(tag)}>
-                            <Ionicons name="close" size={14} color={Colors.textSecondary} />
-                          </Pressable>
-                        </View>
-                      ))}
-                      <TextInput
-                        accessibilityLabel="Add tags"
-                        placeholder={tags.length ? 'Add tag' : 'Type a tag, press Enter'}
-                        placeholderTextColor={Colors.textMuted}
-                        value={tagDraft}
-                        onChangeText={handleTagInput}
-                        onSubmitEditing={commitTag}
-                        returnKeyType="done"
-                        blurOnSubmit={false}
-                        style={styles.tagTextInput}
-                      />
+                    <View style={styles.tagEntryRow}>
+                      <View style={[styles.tagInput, styles.tagInputFlex]}>
+                        {tags.map((tag) => (
+                          <View key={tag.toLocaleLowerCase()} style={styles.tagChip}>
+                            <Text style={styles.tagText}>{tag}</Text>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${tag}`} hitSlop={5} onPress={() => removeTag(tag)}>
+                              <Ionicons name="close" size={14} color={Colors.textSecondary} />
+                            </Pressable>
+                          </View>
+                        ))}
+                        <TextInput
+                          accessibilityLabel="Add tags"
+                          placeholder={tags.length ? 'Add tag' : 'Type a tag'}
+                          placeholderTextColor={Colors.textMuted}
+                          value={tagDraft}
+                          onChangeText={handleTagInput}
+                          onSubmitEditing={commitTag}
+                          returnKeyType="done"
+                          blurOnSubmit={false}
+                          style={styles.tagTextInput}
+                        />
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Add tag"
+                        accessibilityState={{ disabled: !tagDraft.trim() }}
+                        disabled={!tagDraft.trim()}
+                        onPress={commitTag}
+                        style={[styles.addChipButton, !tagDraft.trim() && styles.addChipButtonDisabled]}
+                      >
+                        <Ionicons name="add" size={19} color={Colors.primary} />
+                      </Pressable>
                     </View>
                   </View>
                 </View>
               ) : (
                 <>
                   <View style={[styles.fieldsRow, width >= 768 && styles.fieldsRowDesktop]}>
-                    <View style={[styles.field, styles.rowField]}>
+                    <View style={[styles.field, styles.rowField, width >= 768 && styles.rowFieldDesktop]}>
                       <Text style={styles.label}>Category</Text>
                       <Pressable
                         accessibilityRole="button"
@@ -333,36 +403,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                         />
                       ) : null}
                     </View>
-                    <View style={[styles.field, styles.rowField]}>
-                      <Text style={styles.label}>Skills needed</Text>
-                      <View style={styles.tagInput}>
-                        {skills.map((skill) => (
-                          <View key={skill.toLocaleLowerCase()} style={styles.skillChip}>
-                            <Text style={styles.skillText}>{skill}</Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Remove ${skill}`}
-                              hitSlop={7}
-                              onPress={() => setSkills((current) => current.filter((value) => value !== skill))}
-                              style={styles.skillRemove}
-                            >
-                              <Ionicons name="close" size={14} color={Colors.textSecondary} />
-                            </Pressable>
-                          </View>
-                        ))}
-                        <TextInput
-                          accessibilityLabel="Add a skill"
-                          placeholder={skills.length ? 'Add skill' : 'Type a skill and press Enter'}
-                          placeholderTextColor={Colors.textMuted}
-                          value={skillDraft}
-                          onChangeText={handleSkillInput}
-                          onSubmitEditing={commitSkill}
-                          returnKeyType="done"
-                          blurOnSubmit={false}
-                          style={styles.tagTextInput}
-                        />
-                      </View>
-                    </View>
+                    {renderSkillsField(width >= 768 ? styles.rowFieldDesktop : undefined)}
                   </View>
                   <View style={styles.field}>
                     <Text style={styles.label}>Type of help</Text>
@@ -648,10 +689,11 @@ const styles = StyleSheet.create({
     borderRadius: 0,
     fontSize: Typography.body,
   },
-  descriptionInput: { minHeight: 118, maxHeight: 230, paddingTop: 12 },
+  descriptionInput: { minHeight: 152, maxHeight: 240, paddingTop: 12, lineHeight: 22 },
   fieldsRow: { gap: Spacing.md },
   fieldsRowDesktop: { flexDirection: 'row', alignItems: 'flex-start' },
-  rowField: { flex: 1, minWidth: 0 },
+  rowField: { minWidth: 0 },
+  rowFieldDesktop: { flex: 1 },
   dropdown: {
     minHeight: 46,
     paddingHorizontal: 0,
@@ -681,27 +723,33 @@ const styles = StyleSheet.create({
   categoryOptionText: { color: Colors.textSecondary, fontSize: Typography.body },
   categoryOptionTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   tagInput: {
-    minHeight: 46,
+    minHeight: 48,
     paddingVertical: 5,
-    paddingHorizontal: 0,
-    backgroundColor: 'transparent',
-    borderWidth: 0,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
-    borderRadius: 0,
+    paddingHorizontal: Spacing.sm,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
   },
+  tagEntryRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tagInputFlex: { flex: 1, minWidth: 0 },
+  skillEntryRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  skillInput: { flex: 1, minWidth: 0 },
   tagChip: { minHeight: 29, paddingLeft: 9, paddingRight: 6, backgroundColor: Colors.surfaceElevated, borderRadius: BorderRadius.full, flexDirection: 'row', alignItems: 'center', gap: 4 },
   tagText: { color: Colors.textSecondary, fontSize: Typography.caption },
   skillChip: { minHeight: 32, paddingLeft: 10, paddingRight: 3, backgroundColor: Colors.surfaceElevated, borderRadius: BorderRadius.full, flexDirection: 'row', alignItems: 'center', gap: 3 },
   skillText: { color: Colors.textSecondary, fontSize: Typography.caption },
   skillRemove: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full },
+  addChipButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.primaryBorder, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle },
+  addChipButtonDisabled: { opacity: 0.45 },
+  helperText: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: Spacing.xs },
   tagTextInput: { flexGrow: 1, minWidth: 110, minHeight: 34, paddingHorizontal: 7, color: Colors.textPrimary, fontSize: Typography.body },
   typeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  typeChip: { minHeight: 42, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md },
+  typeChip: { minHeight: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: Colors.surfaceSubtle, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.full },
   typeChipSelected: { borderColor: Colors.primary, backgroundColor: `${Colors.primary}20` },
   typeChipFocused: { borderColor: Colors.primary, borderWidth: 2 },
   typeText: { color: Colors.textSecondary, fontSize: Typography.caption, textTransform: 'capitalize' },

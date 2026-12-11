@@ -78,7 +78,7 @@ function formatConversationTime(value: string) {
     : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-export function ConversationRow({ conversation, onPress }: { conversation: ChatConversation; onPress: () => void }) {
+function ConversationRow({ conversation, onPress }: { conversation: ChatConversation; onPress: () => void }) {
   const isGroup = conversation.type === 'team';
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${conversation.name}${conversation.unreadCount ? `, ${conversation.unreadCount} unread messages` : ''}`} activeOpacity={0.72} style={styles.conversationItem} onPress={onPress}>

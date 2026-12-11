@@ -22,11 +22,11 @@ export type ResourceInput = {
   visibility?: 'public' | 'private';
 };
 
-export type StudyResourceFilters = {
+type StudyResourceFilters = {
   search?: string; college?: string; degree?: string; studyYear?: number; semester?: string;
   subject?: string; category?: string; ownerId?: string; ids?: string[]; offset?: number; limit?: number;
 };
-export type StudyResourcePage = { items: StudyResource[]; total: number; hasMore: boolean; rawCount?: number };
+type StudyResourcePage = { items: StudyResource[]; total: number; hasMore: boolean; rawCount?: number };
 
 const RESOURCE_COLUMNS = 'id,user_id,title,category,subject,college,degree,study_year,semester,drive_url,drive_file_id,youtube_link,chatgpt_link,visibility,created_at';
 const SAFE_RESOURCE_ERROR = /(?:bearer\s+)[\w.-]+|[0-9a-f]{8}-[0-9a-f-]{27,}|https?:\/\/[^\s"']+/gi;
@@ -109,19 +109,6 @@ async function mapResourcesWithAuthors(rows: StudyHubPdfRow[]): Promise<StudyRes
   return resources;
 }
 
-export async function findStudyResourceByDriveId(rawUrl: string, excludeResourceId?: string): Promise<boolean> {
-  const { id } = normalizeDriveUrl(rawUrl);
-  const db = requireSupabase();
-  const { data: { user }, error: authError } = await db.auth.getUser();
-  if (authError) throw authError;
-  if (!user) throw new Error('Sign in to check this Drive file.');
-  let query = db.from('study_resources').select('id').eq('drive_file_id', id).limit(1);
-  if (excludeResourceId) query = query.neq('id', excludeResourceId);
-  const { data, error } = await query.maybeSingle();
-  if (error) throw error;
-  return Boolean(data);
-}
-
 export async function getStudyResourceByDriveId(rawUrl: string, excludeResourceId?: string): Promise<StudyResource | null> {
   const { id } = normalizeDriveUrl(rawUrl);
   const db = requireSupabase();
@@ -165,7 +152,6 @@ export async function listStudyHubPdfPage(options: StudyResourceFilters = {}): P
   return { items: resources, total, rawCount: data?.length || 0, hasMore: (options.offset || 0) + (data?.length || 0) < total };
 }
 
-export const listStudyResourcePage = listStudyHubPdfPage;
 export async function listStudyResources(options: StudyResourceFilters = {}) { return (await listStudyHubPdfPage({ ...options, limit: options.limit || 40 })).items; }
 
 export async function listAllStudyResources(options: StudyResourceFilters = {}): Promise<StudyResource[]> {
@@ -265,7 +251,7 @@ export const saveResource = async (id: string, saved: boolean) => {
   notifySavedContentChanged({ kind: 'resource', id, saved });
 };
 
-export const isResourceSaved = async (id: string) => {
+const isResourceSaved = async (id: string) => {
   const db = requireSupabase(); const { data: { user }, error: authError } = await db.auth.getUser();
   if (authError) throw authError;
   if (!user) return false;

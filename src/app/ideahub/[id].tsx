@@ -26,6 +26,7 @@ import {
 } from '../../services/ideasService';
 import type { Idea, IdeaComment } from '../../types';
 import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
+import { parseIdeaContent, type IdeaContentBlock, type IdeaContentRun } from '../../utils/ideaContent';
 
 function relativeTime(value: string) {
   const date = new Date(value);
@@ -41,6 +42,65 @@ function relativeTime(value: string) {
 function safeUrl(value: string) {
   try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null; }
   catch { return null; }
+}
+
+function renderIdeaRuns(runs: IdeaContentRun[]) {
+  return runs.map((run, index) => (
+    <Text
+      key={`${index}-${run.text}`}
+      style={[
+        run.bold && styles.richBold,
+        run.italic && styles.richItalic,
+        run.code && styles.richCode,
+        run.strike && styles.richStrike,
+      ]}
+    >
+      {run.text}
+    </Text>
+  ));
+}
+
+function IdeaRichText({ content, audience = false }: { content: string; audience?: boolean }) {
+  const blocks = parseIdeaContent(content, { audience });
+  if (!blocks.length) return null;
+
+  return (
+    <View style={styles.ideaContentBlocks}>
+      {blocks.map((block: IdeaContentBlock, blockIndex) => {
+        if (block.type === 'heading') {
+          const headingStyle = block.level <= 2 ? styles.richHeading : styles.richSubheading;
+          return <Text key={`heading-${blockIndex}`} accessibilityRole="header" style={headingStyle}>{renderIdeaRuns(block.runs)}</Text>;
+        }
+        if (block.type === 'paragraph') {
+          return <Text key={`paragraph-${blockIndex}`} selectable style={styles.richParagraph}>{renderIdeaRuns(block.runs)}</Text>;
+        }
+        return (
+          <View key={`list-${blockIndex}`} style={styles.ideaList}>
+            {block.items.map((item, itemIndex) => (
+              <View key={`${item.marker}-${itemIndex}`} style={styles.ideaListItem}>
+                <Text accessibilityElementsHidden importantForAccessibility="no" style={block.ordered ? styles.ideaListNumber : styles.ideaListBullet}>
+                  {item.marker}
+                </Text>
+                <Text selectable style={styles.richListText}>{renderIdeaRuns(item.runs)}</Text>
+              </View>
+            ))}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function IdeaEditorialSection({ number, title, children }: { number: string; title: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.editorialHeading}>
+        <Text style={styles.editorialNumber}>{number}</Text>
+        <Text accessibilityRole="header" style={styles.editorialTitle}>{title}</Text>
+      </View>
+      {children}
+    </View>
+  );
 }
 
 export default function IdeaDetailScreen() {
@@ -307,7 +367,6 @@ export default function IdeaDetailScreen() {
     </SafeAreaView>
   );
 
-  const description = [idea.problemStatement, idea.proposedSolution ? `Proposed solution\n${idea.proposedSolution}` : '', idea.targetAudience ? `Who it helps\n${idea.targetAudience}` : ''].filter(Boolean).join('\n\n');
   const sparkCount = engagement?.sparkCount ?? idea.upvotes ?? 0;
   const commentCount = engagement?.commentCount ?? idea.commentsCount ?? comments.length;
   const sparked = engagement?.isSparkedByViewer ?? Boolean(idea.isUpvoted);
@@ -328,15 +387,21 @@ export default function IdeaDetailScreen() {
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 4 : 0}>
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View ${idea.creator.name}'s profile`} onPress={authorProfile} style={styles.authorRow}>
-            <Avatar uri={idea.creator.avatar} name={idea.creator.name} size={48} />
-            <View style={styles.authorCopy}>
-              <Text style={styles.authorName}>{idea.creator.name}</Text>
-              <Text style={styles.authorMeta}>{[idea.creator.college, idea.creator.role, idea.creator.studyYear].filter(Boolean).join(' · ')}</Text>
-              <Text style={styles.posted}>{relativeTime(idea.createdAt)}</Text>
+          <View style={styles.titleHeader}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`View ${idea.creator.name}'s profile`}
+              accessibilityHint="Open the idea creator's profile"
+              onPress={authorProfile}
+              style={styles.profileAvatar}
+            >
+              <Avatar uri={idea.creator.avatar} name={idea.creator.name} size={56} />
+            </TouchableOpacity>
+            <View style={styles.titleCopy}>
+              <Text accessibilityRole="header" style={styles.title}>{idea.title}</Text>
+              {idea.tagline ? <Text style={styles.tagline}>{idea.tagline}</Text> : null}
             </View>
-            <Ionicons name="chevron-forward" size={17} color={Colors.textMuted} />
-          </TouchableOpacity>
+          </View>
 
           <View style={styles.classifications}>
             <View style={styles.ideaMark}><Ionicons name="bulb-outline" size={15} color={Colors.primary} /><Text style={styles.ideaMarkText}>STUDENT IDEA</Text></View>
@@ -345,13 +410,21 @@ export default function IdeaDetailScreen() {
             {idea.stage ? <View style={styles.metaChip}><Text style={styles.metaChipText}>{idea.stage}</Text></View> : null}
           </View>
 
-          <Text accessibilityRole="header" style={styles.title}>{idea.title}</Text>
-          {idea.tagline ? <Text style={styles.tagline}>{idea.tagline}</Text> : null}
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>THE IDEA</Text>
-            <Text selectable style={styles.description}>{description || idea.tagline || 'The author has not added a description yet.'}</Text>
-          </View>
+          {idea.problemStatement.trim() ? (
+            <IdeaEditorialSection number="01" title="THE PROBLEM">
+              <IdeaRichText content={idea.problemStatement} />
+            </IdeaEditorialSection>
+          ) : null}
+          {idea.proposedSolution.trim() ? (
+            <IdeaEditorialSection number="02" title="PROPOSED SOLUTION">
+              <IdeaRichText content={idea.proposedSolution} />
+            </IdeaEditorialSection>
+          ) : null}
+          {idea.targetAudience.trim() ? (
+            <IdeaEditorialSection number="03" title="WHO IT HELPS">
+              <IdeaRichText content={idea.targetAudience} audience />
+            </IdeaEditorialSection>
+          ) : null}
 
           {idea.requiredSkills.length ? <View style={styles.section}>
             <Text style={styles.sectionTitle}>SKILLS TO BUILD THIS</Text>
@@ -515,12 +588,31 @@ const styles = StyleSheet.create({
   topBar: { minHeight: 52, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
   topBarTitle: { flex: 1, textAlign: 'center', fontSize: Typography.body, fontWeight: Typography.semiBold, color: Colors.textPrimary }, topBarSpacer: { width: 44 },
   topActions: { flexDirection: 'row', alignItems: 'center' }, iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  scrollContent: { paddingHorizontal: Spacing.screenPadding, paddingTop: 18, paddingBottom: 34 },
+  scrollContent: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingTop: 18, paddingBottom: 34 },
   centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 }, emptyTitle: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold }, muted: { color: Colors.textMuted, fontSize: Typography.footnote, lineHeight: 20 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 18 }, authorCopy: { flex: 1, minWidth: 0 }, authorName: { fontSize: Typography.body, lineHeight: 21, color: Colors.textPrimary, fontWeight: Typography.bold }, authorMeta: { color: Colors.textSecondary, fontSize: Typography.caption, lineHeight: 18, marginTop: 2 }, posted: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: 2 },
-  classifications: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginBottom: 12 }, ideaMark: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, backgroundColor: Colors.primarySubtle, paddingHorizontal: 9, paddingVertical: 6 }, ideaMarkText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.bold, letterSpacing: .5 }, metaChip: { borderWidth: 1, borderColor: Colors.border, borderRadius: 999, backgroundColor: Colors.surface, paddingHorizontal: 9, paddingVertical: 5 }, metaChipText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
-  title: { fontSize: 26, lineHeight: 33, fontWeight: Typography.bold, color: Colors.textPrimary, marginBottom: 8 }, tagline: { fontSize: Typography.headline, lineHeight: 25, color: Colors.textSecondary, marginBottom: 16 },
-  section: { paddingVertical: 17, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, sectionTitle: { fontSize: Typography.caption, fontWeight: Typography.bold, color: Colors.textMuted, letterSpacing: .7 }, description: { fontSize: 16, lineHeight: 26, color: Colors.textPrimary, marginTop: 10 },
+  titleHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  profileAvatar: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
+  titleCopy: { flex: 1, minWidth: 0 },
+  classifications: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginTop: 16, marginBottom: 12 }, ideaMark: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, backgroundColor: Colors.primarySubtle, paddingHorizontal: 9, paddingVertical: 6 }, ideaMarkText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.bold, letterSpacing: .5 }, metaChip: { borderWidth: 1, borderColor: Colors.border, borderRadius: 999, backgroundColor: Colors.surface, paddingHorizontal: 9, paddingVertical: 5 }, metaChipText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
+  title: { fontSize: 25, lineHeight: 32, fontWeight: Typography.bold, color: Colors.textPrimary, marginBottom: 8 }, tagline: { fontSize: Typography.headline, lineHeight: 25, color: Colors.textSecondary },
+  section: { paddingVertical: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
+  editorialHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginBottom: 15 },
+  editorialNumber: { minWidth: 22, color: Colors.primary, fontSize: Typography.caption, lineHeight: 18, fontWeight: Typography.bold },
+  editorialTitle: { color: Colors.textPrimary, fontSize: Typography.subhead, lineHeight: 22, fontWeight: Typography.semiBold, letterSpacing: .45 },
+  sectionTitle: { fontSize: Typography.caption, fontWeight: Typography.bold, color: Colors.textMuted, letterSpacing: .7 },
+  ideaContentBlocks: { gap: 14 },
+  richHeading: { color: Colors.textPrimary, fontSize: Typography.headline, lineHeight: 27, fontWeight: Typography.bold, marginTop: 3 },
+  richSubheading: { color: Colors.textPrimary, fontSize: Typography.subhead, lineHeight: 23, fontWeight: Typography.semiBold, marginTop: 2 },
+  richParagraph: { color: Colors.textPrimary, fontSize: 16, lineHeight: 26 },
+  ideaList: { gap: 12, marginTop: 2 },
+  ideaListItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  ideaListNumber: { width: 28, color: Colors.primary, fontSize: Typography.footnote, lineHeight: 26, fontWeight: Typography.bold, textAlign: 'right' },
+  ideaListBullet: { width: 18, color: Colors.primary, fontSize: Typography.body, lineHeight: 26, textAlign: 'center' },
+  richListText: { flex: 1, minWidth: 0, color: Colors.textPrimary, fontSize: 16, lineHeight: 26 },
+  richBold: { fontWeight: Typography.bold, color: Colors.textPrimary },
+  richItalic: { fontStyle: 'italic' },
+  richCode: { fontFamily: 'monospace', color: Colors.primary, backgroundColor: Colors.surfaceHighlight },
+  richStrike: { textDecorationLine: 'line-through' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 11 }, skillChip: { borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 11 }, skillText: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: Typography.medium }, tagChip: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, backgroundColor: Colors.surfaceHighlight }, tagText: { color: Colors.primary, fontSize: Typography.footnote, fontWeight: Typography.medium }, roleChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: Colors.primaryBorder, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 11 }, roleText: { color: Colors.textPrimary, fontSize: Typography.footnote },
   resourceRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border }, resourceLabel: { flex: 1, color: Colors.primary, fontSize: Typography.body, fontWeight: Typography.semiBold },
   engagementCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 15, marginTop: 12, borderRadius: BorderRadius.lg, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder }, engagementStats: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 5 }, engagementNumber: { color: Colors.textPrimary, fontSize: Typography.headline, fontWeight: Typography.bold }, engagementLabel: { color: Colors.textMuted, fontSize: Typography.caption, marginRight: 6 }, statDivider: { width: 1, height: 18, backgroundColor: Colors.border, marginHorizontal: 7, alignSelf: 'center' },

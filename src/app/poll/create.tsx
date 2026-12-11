@@ -24,13 +24,18 @@ import {
   toPollCloseAt,
 } from '../../components/poll/pollComposerUtils';
 import { PollCloseDateField } from '../../components/poll/PollCloseDateField';
+import { SuggestedChips, SUGGESTED_POLL_TAGS } from '../../components/ui/SuggestedChips';
+import { appendUniqueChips, normalizePostTag, splitChipInput } from '../../components/modals/postComposerUtils';
 
 const INITIAL_OPTIONS = ['', ''];
+const MAX_POLL_TAGS = 20;
 
 export default function CreatePollScreen() {
   const [question, setQuestion] = useState('');
   const [description, setDescription] = useState('');
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState('');
   const [options, setOptions] = useState(INITIAL_OPTIONS);
   const [externalSurveyUrl, setExternalSurveyUrl] = useState('');
   const [closeDate, setCloseDate] = useState('');
@@ -57,6 +62,18 @@ export default function CreatePollScreen() {
 
   const addOption = () => {
     setOptions((current) => current.length < MAX_POLL_OPTIONS ? [...current, ''] : current);
+  };
+
+  const addTags = (candidates: string[]) => setTags((current) => appendUniqueChips(current, candidates, normalizePostTag).slice(0, MAX_POLL_TAGS));
+  const canAddTag = Boolean(tagDraft.trim()) && tags.length < MAX_POLL_TAGS;
+  const commitTag = () => {
+    addTags([tagDraft]);
+    setTagDraft('');
+  };
+  const handleTagInput = (value: string) => {
+    const parsed = splitChipInput(value);
+    addTags(parsed.committed);
+    setTagDraft(parsed.draft);
   };
 
   const handlePublish = async () => {
@@ -96,6 +113,7 @@ export default function CreatePollScreen() {
         title: trimmedQuestion,
         description: description.trim(),
         options: trimmedSurveyUrl ? [] : choices,
+        tags,
         externalUrl: trimmedSurveyUrl || undefined,
         closesAt,
         visibility,
@@ -184,15 +202,59 @@ export default function CreatePollScreen() {
                 ) : null}
               </View>
 
+              <View style={styles.field}>
+                <Text style={styles.label}>Topics <Text style={styles.optional}>(optional)</Text></Text>
+                <View style={styles.tagEntryRow}>
+                  <View style={styles.tagInput}>
+                    {tags.map((tag) => (
+                      <View key={tag.toLocaleLowerCase()} style={styles.tagChip}>
+                        <Text style={styles.tagText}>{tag}</Text>
+                        <Pressable accessibilityRole="button" accessibilityLabel={`Remove tag ${tag}`} hitSlop={6} onPress={() => setTags((current) => current.filter((value) => value !== tag))} style={styles.removeTagButton}>
+                          <Ionicons name="close" size={14} color={Colors.textMuted} />
+                        </Pressable>
+                      </View>
+                    ))}
+                    <TextInput
+                      accessibilityLabel="Add poll topic"
+                      value={tagDraft}
+                      onChangeText={handleTagInput}
+                      onSubmitEditing={commitTag}
+                      placeholder={tags.length ? 'Add topic' : 'Type a topic'}
+                      placeholderTextColor={Colors.textMuted}
+                      autoCapitalize="words"
+                      maxLength={48}
+                      returnKeyType="done"
+                      blurOnSubmit={false}
+                      style={styles.tagDraft}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Add poll topic"
+                    accessibilityState={{ disabled: !canAddTag }}
+                    disabled={!canAddTag}
+                    onPress={commitTag}
+                    style={({ pressed }) => [styles.addTagButton, !canAddTag && styles.addTagButtonDisabled, pressed && styles.pressed]}
+                  >
+                    <Ionicons name="add" size={19} color={Colors.primary} />
+                  </Pressable>
+                </View>
+                <SuggestedChips label="Suggested tags" itemType="tag" options={tags.length < MAX_POLL_TAGS ? SUGGESTED_POLL_TAGS : []} selected={tags} onSelect={(tag) => addTags([tag])} />
+                {tags.length >= MAX_POLL_TAGS ? <Text style={styles.helperText}>You can add up to {MAX_POLL_TAGS} topics.</Text> : null}
+              </View>
+
               {!hasExternalSurvey ? (
                 <View style={styles.field}>
                   <View style={styles.sectionHeading}>
-                    <Text style={styles.label}>Options</Text>
+                    <Text style={styles.label}>Response options</Text>
                     <Text style={styles.optionCount}>{options.length}/{MAX_POLL_OPTIONS}</Text>
                   </View>
                   <View style={styles.optionList}>
                     {options.map((option, index) => (
                       <View key={`poll-option-${index}`} style={styles.optionRow}>
+                        <View style={styles.optionNumber}>
+                          <Text style={styles.optionNumberText}>{index + 1}</Text>
+                        </View>
                         <TextInput
                           accessibilityLabel={`Option ${index + 1}`}
                           value={option}
@@ -349,7 +411,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 660,
     maxHeight: '90%',
-    flexGrow: 1,
     flexShrink: 1,
     overflow: 'hidden',
     backgroundColor: Colors.card,
@@ -369,11 +430,11 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: '700' },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full },
-  scroll: { flex: 1, minHeight: 0 },
-  content: { padding: Spacing.lg, gap: Spacing.lg },
+  scroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  content: { padding: Spacing.lg, gap: Spacing.md },
   field: { gap: Spacing.sm },
   questionLabel: { color: Colors.textPrimary, fontSize: Typography.body, fontWeight: '600' },
-  label: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: '600' },
+  label: { color: Colors.textPrimary, fontSize: Typography.subhead, fontWeight: '600' },
   optional: { color: Colors.textMuted, fontWeight: '400' },
   questionInput: {
     minHeight: 54,
@@ -415,9 +476,30 @@ const styles = StyleSheet.create({
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   optionCount: { color: Colors.textMuted, fontSize: Typography.caption },
   optionList: { gap: Spacing.sm },
-  optionRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
-  optionInput: { flex: 1 },
+  optionRow: {
+    minHeight: 50,
+    paddingHorizontal: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.surfaceSubtle,
+  },
+  optionNumber: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.full, backgroundColor: Colors.surfaceHighlight },
+  optionNumberText: { color: Colors.textMuted, fontSize: Typography.caption, fontWeight: '600' },
+  optionInput: { flex: 1, minWidth: 0, borderWidth: 0, borderBottomWidth: 0, backgroundColor: 'transparent' },
   removeOptionButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tagEntryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  tagInput: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 5, paddingHorizontal: Spacing.sm, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.xs, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceSubtle },
+  tagChip: { minHeight: 32, paddingLeft: 10, paddingRight: 3, flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: BorderRadius.full, backgroundColor: Colors.surfaceElevated },
+  tagText: { color: Colors.textSecondary, fontSize: Typography.caption },
+  removeTagButton: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  tagDraft: { flex: 1, minWidth: 100, minHeight: 40, paddingHorizontal: Spacing.xs, color: Colors.textPrimary, fontSize: Typography.body },
+  addTagButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.primaryBorder, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle },
+  addTagButtonDisabled: { opacity: 0.45 },
+  helperText: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: Spacing.xs },
   settingsToggle: {
     minHeight: 46,
     flexDirection: 'row',

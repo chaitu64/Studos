@@ -95,7 +95,7 @@ export interface IdeaComment {
   likes: number;
 }
 
-export interface IdeaRoadmapItem {
+interface IdeaRoadmapItem {
   phase: string;
   title: string;
   completed: boolean;
@@ -108,9 +108,9 @@ export interface Idea {
   problemStatement: string;
   proposedSolution: string;
   targetAudience: string;
-  category: 'AI / GenAI' | 'HealthTech' | 'Climate / CleanTech' | 'EdTech' | 'Web3 / FinTech' | 'Robotics & IoT' | 'Developer Tools';
+  category: string;
   requiredSkills: string[];
-  stage: ProjectStage;
+  stage: string;
   teamSizeNeeded: number;
   currentTeamSize: number;
   rolesNeeded: string[];
@@ -140,7 +140,7 @@ export interface Idea {
   collaboratorNames?: string[];
 }
 
-export interface TeamMember {
+interface TeamMember {
   id: string;
   identity?: StudentIdentity;
   name: string;
@@ -263,20 +263,6 @@ export interface NotificationItem {
   isDemo?: boolean;
 }
 
-export interface LeaderboardUser {
-  id: string;
-  rank: number;
-  name: string;
-  avatar: string;
-  college: string;
-  role: string;
-  points: number;
-  categoryRank?: string;
-  badges?: string[];
-  weeklyGain?: number;
-  verifiedContributions?: number;
-}
-
 export type CommunityPostType =
   | 'idea'
   | 'service'
@@ -369,7 +355,7 @@ export type StudyResourceType =
   | 'lab_manual'
   | 'study_guide';
 
-export type AcademicPdfCategory =
+type AcademicPdfCategory =
   | 'important_questions'
   | 'previous_question_paper'
   | 'lecture_notes'

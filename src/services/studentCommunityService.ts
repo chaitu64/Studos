@@ -6,7 +6,7 @@ import { formatStudentName } from '../utils/studentName';
 import { problemInteractionService, type ProblemEngagement } from './problemInteractionService';
 import { notifySavedContentChanged } from './savedContentEvents';
 
-export type StudentCommunityAuthor = {
+type StudentCommunityAuthor = {
   id: string;
   identity: StudentIdentity;
   name: string;
@@ -20,7 +20,7 @@ export type StudentCommunityAuthor = {
 export type StudentProblem = {
   id: string; authorId: string;
   visibility: 'public' | 'private';
-  title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; status: string;
+  title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; status: string;
   createdAt: string; updatedAt: string; author: StudentCommunityAuthor;
   engagement?: ProblemEngagement;
 };
@@ -114,11 +114,11 @@ function helpRequestCommentError(error: { code?: string; message?: string }) {
 
 export const studentCommunityService = {
   async problem(id: string): Promise<StudentProblem> {
-    const { data, error } = await requireSupabase().from('problems').select('id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at').eq('id', id).single();
+    const { data, error } = await requireSupabase().from('problems').select('id,author_id,title,description,context,expected_solution,attachments,category,tags,skills_needed,status,visibility,created_at,updated_at').eq('id', id).single();
     if (error) throw error;
     const identities = await resolveAuthors([data]);
     const engagement = (await problemInteractionService.engagement([data.id])).get(data.id);
-    return { id: data.id, authorId: data.author_id, title: data.title, description: data.description, context: data.context || '', expectedSolution: data.expected_solution || '', attachments: data.attachments || [], category: data.category || '', tags: Array.isArray(data.tags) ? data.tags : [], status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth), engagement };
+    return { id: data.id, authorId: data.author_id, title: data.title, description: data.description, context: data.context || '', expectedSolution: data.expected_solution || '', attachments: data.attachments || [], category: data.category || '', tags: Array.isArray(data.tags) ? data.tags : [], skillsNeeded: Array.isArray(data.skills_needed) ? data.skills_needed : [], status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth), engagement };
   },
 
   async helpRequest(id: string): Promise<StudentHelpRequest> {
@@ -130,30 +130,30 @@ export const studentCommunityService = {
   },
 
   async problems(offset = 0, limit = 60): Promise<StudentProblem[]> {
-    const rows = await readRows('problems', 'id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at', limit, offset);
+    const rows = await readRows('problems', 'id,author_id,title,description,context,expected_solution,attachments,category,tags,skills_needed,status,visibility,created_at,updated_at', limit, offset);
     const identities = await resolveAuthors(rows);
     const engagement = await problemInteractionService.engagement(rows.map((row: any) => row.id));
     return rows.map((row: any) => ({
       id: row.id, authorId: row.author_id,
-      title: row.title, description: row.description, context: row.context || '', expectedSolution: row.expected_solution || '', attachments: row.attachments || [], category: row.category || '', tags: Array.isArray(row.tags) ? row.tags : [],
+      title: row.title, description: row.description, context: row.context || '', expectedSolution: row.expected_solution || '', attachments: row.attachments || [], category: row.category || '', tags: Array.isArray(row.tags) ? row.tags : [], skillsNeeded: Array.isArray(row.skills_needed) ? row.skills_needed : [],
       status: row.status || '', visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at, updatedAt: row.updated_at, author: authorFrom(row, identities.auth), engagement: engagement.get(row.id),
     }));
   },
 
   async problemsByAuthor(authorId: string): Promise<StudentProblem[]> {
-    const rows = await readAuthorRows('problems', 'id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at', authorId);
+    const rows = await readAuthorRows('problems', 'id,author_id,title,description,context,expected_solution,attachments,category,tags,skills_needed,status,visibility,created_at,updated_at', authorId);
     const identities = await resolveAuthors(rows);
     const engagement = await problemInteractionService.engagement(rows.map((row: any) => row.id));
-    return rows.map((row: any) => ({ id: row.id, authorId: row.author_id, title: row.title, description: row.description, context: row.context || '', expectedSolution: row.expected_solution || '', attachments: row.attachments || [], category: row.category || '', tags: Array.isArray(row.tags) ? row.tags : [], status: row.status || '', visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at, updatedAt: row.updated_at, author: authorFrom(row, identities.auth), engagement: engagement.get(row.id) }));
+    return rows.map((row: any) => ({ id: row.id, authorId: row.author_id, title: row.title, description: row.description, context: row.context || '', expectedSolution: row.expected_solution || '', attachments: row.attachments || [], category: row.category || '', tags: Array.isArray(row.tags) ? row.tags : [], skillsNeeded: Array.isArray(row.skills_needed) ? row.skills_needed : [], status: row.status || '', visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at, updatedAt: row.updated_at, author: authorFrom(row, identities.auth), engagement: engagement.get(row.id) }));
   },
 
   async problemsByIds(ids: string[]): Promise<StudentProblem[]> {
     if (!ids.length) return [];
-    const { data, error } = await requireSupabase().from('problems').select('id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at').in('id', ids);
+    const { data, error } = await requireSupabase().from('problems').select('id,author_id,title,description,context,expected_solution,attachments,category,tags,skills_needed,status,visibility,created_at,updated_at').in('id', ids);
     if (error) throw error;
     const identities = await resolveAuthors(data || []);
     const engagement = await problemInteractionService.engagement((data || []).map((row: any) => row.id));
-    return (data || []).map((row: any) => ({ id: row.id, authorId: row.author_id, title: row.title, description: row.description, context: row.context || '', expectedSolution: row.expected_solution || '', attachments: row.attachments || [], category: row.category || '', tags: Array.isArray(row.tags) ? row.tags : [], status: row.status || '', visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at, updatedAt: row.updated_at, author: authorFrom(row, identities.auth), engagement: engagement.get(row.id) }));
+    return (data || []).map((row: any) => ({ id: row.id, authorId: row.author_id, title: row.title, description: row.description, context: row.context || '', expectedSolution: row.expected_solution || '', attachments: row.attachments || [], category: row.category || '', tags: Array.isArray(row.tags) ? row.tags : [], skillsNeeded: Array.isArray(row.skills_needed) ? row.skills_needed : [], status: row.status || '', visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at, updatedAt: row.updated_at, author: authorFrom(row, identities.auth), engagement: engagement.get(row.id) }));
   },
 
   async helpRequests(offset = 0, limit = 60): Promise<StudentHelpRequest[]> {
@@ -361,7 +361,7 @@ export const studentCommunityService = {
       author: authorFrom(data, identities.auth) };
   },
 
-  async createProblem(input: { title: string; description: string; context?: string; expectedSolution?: string; attachments?: string[]; category: string; tags: string[]; visibility?: 'public' | 'private' }): Promise<StudentProblem> {
+  async createProblem(input: { title: string; description: string; context?: string; expectedSolution?: string; attachments?: string[]; category: string; tags: string[]; skillsNeeded?: string[]; visibility?: 'public' | 'private' }): Promise<StudentProblem> {
     const db = requireSupabase(); const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError; if (!user) throw new Error('Sign in to post a problem.');
     const title = input.title.trim(); const description = input.description.trim();
@@ -370,11 +370,11 @@ export const studentCommunityService = {
     if (!input.category.trim()) throw new Error('Choose a category.');
     const { data, error } = await db.from('problems').insert({
       author_id: user.id, title, description,
-      category: input.category.trim(), context: input.context?.trim() || '', expected_solution: input.expectedSolution?.trim() || '', attachments: input.attachments || [], tags: input.tags.map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean), visibility: input.visibility || 'public',
-    }).select('id,author_id,title,description,context,expected_solution,attachments,category,tags,status,visibility,created_at,updated_at').single();
+      category: input.category.trim(), context: input.context?.trim() || '', expected_solution: input.expectedSolution?.trim() || '', attachments: input.attachments || [], tags: input.tags.map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean), skills_needed: (input.skillsNeeded || []).map((skill) => skill.trim()).filter(Boolean), visibility: input.visibility || 'public',
+    }).select('id,author_id,title,description,context,expected_solution,attachments,category,tags,skills_needed,status,visibility,created_at,updated_at').single();
     if (error) throw error;
     const identities = await resolveAuthors([data]);
-    return { ...data, authorId: data.author_id, context: data.context || '', expectedSolution: data.expected_solution || '', attachments: data.attachments || [], category: data.category || '', tags: data.tags || [], status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth) };
+    return { ...data, authorId: data.author_id, context: data.context || '', expectedSolution: data.expected_solution || '', attachments: data.attachments || [], category: data.category || '', tags: data.tags || [], skillsNeeded: data.skills_needed || [], status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth) };
   },
 
   async createHelpRequest(input: { title: string; description: string; attachments?: string[]; category: string; skillsNeeded: string[]; helpType: string; visibility?: 'public' | 'private' }): Promise<StudentHelpRequest> {
@@ -393,10 +393,10 @@ export const studentCommunityService = {
     return { id: data.id, authorId: data.author_id, title: data.title, description: data.description, attachments: data.attachments || [], category: data.category || '', skillsNeeded: data.skills_needed || [], helpType: data.help_type || '', status: data.status || '', visibility: data.visibility === 'private' ? 'private' : 'public', createdAt: data.created_at, updatedAt: data.updated_at, author: authorFrom(data, identities.auth) };
   },
 
-  async updateProblem(id: string, patch: { title: string; description: string; context?: string; expectedSolution?: string; attachments?: string[]; category: string; tags: string[]; visibility?: 'public' | 'private' }) {
+  async updateProblem(id: string, patch: { title: string; description: string; context?: string; expectedSolution?: string; attachments?: string[]; category: string; tags: string[]; skillsNeeded?: string[]; visibility?: 'public' | 'private' }) {
     const db = requireSupabase(); const { data: { user } } = await db.auth.getUser(); if (!user) throw new Error('Sign in to edit this problem.');
     if (patch.title.trim().length < 8 || patch.title.trim().length > 180 || patch.description.trim().length < 80 || patch.description.trim().length > 6000 || !patch.category.trim()) throw new Error('Use a title of 8–180 characters, description of 80–6000 characters, and a category.');
-    const { data, error } = await db.from('problems').update({ title: patch.title.trim(), description: patch.description.trim(), context: patch.context?.trim() || '', expected_solution: patch.expectedSolution?.trim() || '', attachments: patch.attachments || [], category: patch.category.trim(), tags: patch.tags, visibility: patch.visibility || 'public' }).eq('id', id).eq('author_id', user.id).select('id').maybeSingle();
+    const { data, error } = await db.from('problems').update({ title: patch.title.trim(), description: patch.description.trim(), context: patch.context?.trim() || '', expected_solution: patch.expectedSolution?.trim() || '', attachments: patch.attachments || [], category: patch.category.trim(), tags: patch.tags, skills_needed: (patch.skillsNeeded || []).map((skill) => skill.trim()).filter(Boolean), visibility: patch.visibility || 'public' }).eq('id', id).eq('author_id', user.id).select('id').maybeSingle();
     if (error) throw error;
     if (!data) throw new Error('This problem could not be updated. You may not own it.');
   },

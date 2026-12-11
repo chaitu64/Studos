@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, ViewStyle, StyleProp, TouchableOpacity, TouchableOpacityProps } from 'react-native';
 import { Colors, BorderRadius, Shadows } from '../../constants/theme';
 
-export interface CardProps extends TouchableOpacityProps {
+interface CardProps extends TouchableOpacityProps {
   children: React.ReactNode;
   variant?: 'default' | 'elevated' | 'interactive' | 'outline';
   style?: StyleProp<ViewStyle>;

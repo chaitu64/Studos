@@ -16,7 +16,7 @@ import { studentServicesService } from '../../services/studentServicesService';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
 import { studentCommunityService, StudentTeamOpening } from '../../services/studentCommunityService';
-import { DiscoveryItem } from '../cards/DiscoverySwipeCard';
+import { DiscoveryItem, SwipeableCardFrame } from '../cards/DiscoverySwipeCard';
 import { matchesConnectSearch } from '../../utils/connectSearch';
 
 type Section = 'services' | 'teammates';
@@ -332,15 +332,18 @@ export default function ConnectExperience() {
       const isOwner = service.provider.id === user.id;
       const saved = savedServiceIds.has(id);
       const providerMeta = [service.provider.college, service.provider.branchYear || service.provider.role].filter(Boolean).join(' · ');
-      return <View style={[styles.listItem, stretchedListItemStyle]}>
+      return <SwipeableCardFrame style={[styles.listItem, stretchedListItemStyle]} onSkip={() => pass(item)} onInterest={() => beginRequest(item)} canSwipeRight={!isOwner} rightLabel="Message">
         <View style={[styles.discoveryCard, styles.serviceCard]}>
           <View style={styles.serviceKindRow}>
             <View style={styles.serviceIconTile}><Ionicons name="construct-outline" size={21} color={Colors.textMuted}/></View>
-            <View style={styles.serviceKindCopy}><Text style={styles.serviceTitle}>{service.title}</Text><Text style={styles.serviceCategory} numberOfLines={2}>{service.category || 'Student service'}</Text></View>
+            <View style={styles.serviceKindCopy}>
+              <Text style={styles.serviceTitle} numberOfLines={2}>{service.title}</Text>
+              <Text style={styles.serviceCategory} numberOfLines={2}>{service.category || 'Student service'}</Text>
+            </View>
           </View>
           <View style={styles.serviceDescriptionBlock}>
             <Text style={styles.serviceSectionLabel}>What&apos;s offered</Text>
-            <Text style={styles.serviceDescription}>{service.description || 'No description provided.'}</Text>
+            <Text style={styles.serviceDescription} numberOfLines={4}>{service.description || 'No description provided.'}</Text>
           </View>
           {service.startingPrice != null ? <View style={styles.servicePriceRow}><Ionicons name="pricetag-outline" size={17} color={Colors.textMuted}/><Text style={styles.servicePrice}>{service.startingPrice === 0 ? 'Free' : `Starting at ₹${service.startingPrice.toLocaleString('en-IN')}`}</Text></View> : null}
           <View style={styles.serviceDivider}/>
@@ -348,7 +351,7 @@ export default function ConnectExperience() {
             <Avatar uri={service.provider.avatar} name={service.provider.name} size={46}/>
             <View style={styles.serviceProviderCopy}>
               <Text style={styles.serviceProviderName}>{service.provider.name}</Text>
-              {providerMeta ? <Text style={styles.serviceProviderMeta}>{providerMeta}</Text> : null}
+              {providerMeta ? <Text style={styles.serviceProviderMeta} numberOfLines={2}>{providerMeta}</Text> : null}
             </View>
           </Pressable>
         </View>
@@ -357,17 +360,17 @@ export default function ConnectExperience() {
           {isOwner ? <>
             <Pressable accessibilityRole="button" onPress={() => editService(service)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="create-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Edit</Text></Pressable>
             <Pressable accessibilityRole="button" onPress={() => deleteService(service)} style={[styles.cardAction, styles.serviceCardAction, styles.deleteCardAction]}><Ionicons name="trash-outline" size={17} color={Colors.error}/><Text style={[styles.serviceCardActionText, styles.deleteText]}>Delete</Text></Pressable>
-          </> : <Pressable accessibilityRole="button" accessibilityLabel="Contact service provider" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Contact</Text></Pressable>}
+          </> : <Pressable accessibilityRole="button" accessibilityLabel="Contact service provider" accessibilityHint="Swipe right on this card to open an in-app message." disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Contact</Text></Pressable>}
           <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="arrow-forward" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>View details</Text></Pressable>
         </View>
-      </View>;
+      </SwipeableCardFrame>;
     }
     if (item.kind === 'person') {
       const profile = item.person.profile;
       const skills = unique(item.person.skills.length ? item.person.skills : profile?.skills || []).slice(0, 5);
       const interests = unique(profile?.interests || []).join(' · ');
       const studyDetails = [profile?.degree, profile?.studyYear ? `Year ${profile.studyYear}` : '', profile?.gradYear ? `Class of ${profile.gradYear}` : ''].filter(Boolean).join(' · ');
-      return <View style={[styles.listItem, stretchedListItemStyle]}>
+      return <SwipeableCardFrame style={[styles.listItem, stretchedListItemStyle]} onSkip={() => pass(item)} onInterest={() => beginRequest(item)} rightLabel="Message">
         <View style={[styles.discoveryCard, styles.profileCard]}>
           <View style={styles.profileHero}>
             <Avatar uri={item.person.author.avatar} name={item.person.author.name} size={52}/>
@@ -401,11 +404,11 @@ export default function ConnectExperience() {
           <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="person-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View profile</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable>
         </View>
-      </View>;
+      </SwipeableCardFrame>;
     }
     const isOwner = item.post.author.identity?.type === 'real' && item.post.author.identity.id === user.id;
     const openingSkills = unique(item.post.skills || []).slice(0, 5);
-    return <View style={[styles.listItem, stretchedListItemStyle]}>
+    return <SwipeableCardFrame style={[styles.listItem, stretchedListItemStyle]} onSkip={() => pass(item)} onInterest={() => beginRequest(item)} canSwipeRight={!isOwner} rightLabel="Message">
       <View style={[styles.discoveryCard, styles.teamOpeningCard]}>
         <View style={styles.teamOpeningHeader}>
           <Avatar uri={item.post.author.avatar} name={item.post.author.name} size={48}/>
@@ -434,7 +437,7 @@ export default function ConnectExperience() {
         <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="document-text-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View details</Text></Pressable>
         {!isOwner ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable> : null}
       </View>
-    </View>;
+    </SwipeableCardFrame>;
   };
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
@@ -450,8 +453,20 @@ export default function ConnectExperience() {
     <View testID="connect-results-area" style={styles.resultsArea}>
       {loading ? <View style={styles.loadingResults}><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View></View>
         : error ? <View style={styles.emptyResults}><EmptyState icon="cloud-offline-outline" title={`Couldn't load ${sectionTitle.toLowerCase()}`} description={error} actionTitle="Retry" onAction={retryCurrent} style={styles.empty}/></View>
-          : candidates.length === 0 ? <View style={styles.emptyResults}><EmptyState icon={section === 'services' ? 'construct-outline' : 'people-outline'} title={allItems.length ? 'No matching results' : section === 'services' ? 'No services yet' : teammateView === 'students' ? 'No teammates available' : 'No open roles'} description={allItems.length ? 'Try a different search or adjust your filters.' : section === 'services' ? 'Student services will appear here when they are shared.' : teammateView === 'students' ? 'Students who enable Open to Teams appear here.' : 'Team openings will appear here when students share them.'} actionTitle={allItems.length ? 'Clear search and filters' : section === 'services' ? 'Add Service' : 'Refresh'} onAction={() => { if (allItems.length) { setSearch(''); setServiceCategory('All'); setServiceFilters(emptyServiceFilters); setTeammateFilters(emptyTeammateFilters); } else if (section === 'services') openCreate('service'); else retryCurrent(); }} style={styles.empty}/></View>
-            : <FlatList testID="connect-results-list" data={candidates} keyExtractor={(item) => item.id} renderItem={renderCandidate} style={styles.resultsList} contentContainerStyle={styles.resultsContent} onLayout={(event) => setResultsViewportHeight(Math.max(0, Math.round(event.nativeEvent.layout.height)))} pagingEnabled={true} snapToInterval={resultsViewportHeight > 0 ? resultsViewportHeight + 11 : undefined} snapToAlignment="start" decelerationRate="fast" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={Colors.primary} colors={[Colors.primary]} />} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} bounces={true} alwaysBounceVertical={true} overScrollMode="always" nestedScrollEnabled={true} scrollEventThrottle={16} ListFooterComponent={skipped.length ? <Pressable accessibilityRole="button" onPress={() => setSkipped([])} style={styles.undo}><Ionicons name="arrow-undo-outline" size={15} color={Colors.primary}/><Text style={styles.undoText}>Undo passed suggestions</Text></Pressable> : undefined} />}
+          : candidates.length === 0 ? <View style={styles.emptyResults}><EmptyState
+            icon={section === 'services' ? 'construct-outline' : 'people-outline'}
+            title={allItems.length ? 'No matching results' : section === 'services' ? 'No services yet' : teammateView === 'students' ? 'No teammates available' : 'No open roles'}
+            description={skipped.length ? 'You have passed all current suggestions.' : allItems.length ? 'Try a different search or adjust your filters.' : section === 'services' ? 'Student services will appear here when they are shared.' : teammateView === 'students' ? 'Students who enable Open to Teams appear here.' : 'Team openings will appear here when students share them.'}
+            actionTitle={skipped.length ? 'Undo passes' : allItems.length ? 'Clear search and filters' : section === 'services' ? 'Add Service' : 'Refresh'}
+            onAction={() => {
+              if (skipped.length) setSkipped([]);
+              else if (allItems.length) { setSearch(''); setServiceCategory('All'); setServiceFilters(emptyServiceFilters); setTeammateFilters(emptyTeammateFilters); }
+              else if (section === 'services') openCreate('service');
+              else retryCurrent();
+            }}
+            style={styles.empty}
+          /></View>
+            : <FlatList testID="connect-results-list" data={candidates} keyExtractor={(item) => item.id} renderItem={renderCandidate} style={styles.resultsList} contentContainerStyle={styles.resultsContent} onLayout={(event) => setResultsViewportHeight(Math.max(0, Math.round(event.nativeEvent.layout.height)))} pagingEnabled={true} snapToInterval={resultsViewportHeight > 0 ? resultsViewportHeight : undefined} snapToAlignment="start" decelerationRate="fast" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={Colors.primary} colors={[Colors.primary]} />} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} bounces={true} alwaysBounceVertical={true} overScrollMode="always" nestedScrollEnabled={true} scrollEventThrottle={16} ListFooterComponent={skipped.length ? <Pressable accessibilityRole="button" onPress={() => setSkipped([])} style={styles.undo}><Ionicons name="arrow-undo-outline" size={15} color={Colors.primary}/><Text style={styles.undoText}>Undo passed suggestions</Text></Pressable> : undefined} />}
     </View>
     </View>
     <Modal visible={filtersOpen} transparent animationType="slide" onRequestClose={() => setFiltersOpen(false)}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.filterSheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Filter services' : 'Filter teammates'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterFields}>{section === 'services' ? <><Text style={styles.inputLabel}>Price range (â‚¹)</Text><View style={styles.priceFields}><TextInput accessibilityLabel="Minimum price" value={(filterDraft as ServiceFilters).minimumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), minimumPrice: value }))} keyboardType="decimal-pad" placeholder="Minimum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/><TextInput accessibilityLabel="Maximum price" value={(filterDraft as ServiceFilters).maximumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), maximumPrice: value }))} keyboardType="decimal-pad" placeholder="Maximum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/></View><Text style={styles.sheetMuted}>Category is selected from the chips above the results.</Text></> : <>{([['college', 'College'], ['branch', 'Branch or major'], ['studyYear', 'Study year'], ['skill', 'Skill']] as const).map(([key, label]) => <View key={key}><Text style={styles.inputLabel}>{label}</Text><TextInput accessibilityLabel={label} value={(filterDraft as TeammateFilters)[key]} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as TeammateFilters), [key]: value }))} placeholder={`Any ${label.toLowerCase()}`} placeholderTextColor={Colors.textMuted} style={styles.formInput}/></View>)}</>}</ScrollView><View style={styles.filterFooter}><Pressable accessibilityRole="button" onPress={clearFilters} style={styles.clearFilters}><Text style={styles.clearFiltersText}>Clear</Text></Pressable><Pressable accessibilityRole="button" onPress={applyFilters} style={styles.applyFilters}><Text style={styles.applyFiltersText}>Apply filters</Text></Pressable></View></KeyboardAvoidingView></View></Modal>
@@ -501,7 +516,7 @@ const styles = StyleSheet.create({
   loadingResults: { flex: 1, minHeight: 0, width: '100%', gap: 10 },
   emptyResults: { flex: 1, minHeight: 0, width: '100%', alignItems: 'center', justifyContent: 'center' },
   resultsList: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch' },
-  resultsContent: { width: '100%', alignSelf: 'stretch', alignItems: 'stretch', flexGrow: 1, paddingTop: 0, paddingBottom: 20, gap: 11 },
+  resultsContent: { width: '100%', alignSelf: 'stretch', alignItems: 'stretch', flexGrow: 1, paddingTop: 0 },
   listItem: { width: '100%', alignSelf: 'stretch', flexShrink: 0 },
   discoveryCard: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'stretch', padding: 14, borderRadius: 16, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, gap: 9 },
   serviceCard: { gap: 0 },

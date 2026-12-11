@@ -1,5 +1,5 @@
-export type AuthCallbackRoute = 'auth-callback' | 'reset-password';
-export type AuthCallbackUrl = {
+type AuthCallbackRoute = 'auth-callback' | 'reset-password';
+type AuthCallbackUrl = {
   route: AuthCallbackRoute;
   code: string;
   accessToken: string;

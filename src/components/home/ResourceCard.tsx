@@ -2,15 +2,15 @@ import React, { useState } from 'react';
 import { Alert, Modal, Pressable, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { BorderRadius, Colors, Typography } from '../../constants/theme';
+import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
 import { StudyResource } from '../../types';
 import { studyResourceCategoryLabel } from '../../utils/studyResourceCategories';
 import { useAuth } from '../../context/AuthContext';
 import { removeStudyResource } from '../../services/resourceApi';
 
-type Props = { resource: StudyResource; onOpen: () => void; onBookmark?: () => void; onEdit?: () => void; onDelete?: () => void; compact?: boolean };
+type Props = { resource: StudyResource; onOpen: () => void; onBookmark?: () => void; onEdit?: () => void; onDelete?: () => void; compact?: boolean; feedRow?: boolean };
 
-export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen, onBookmark, onEdit, onDelete, compact = false }: Props) {
+export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen, onBookmark, onEdit, onDelete, compact = false, feedRow = false }: Props) {
   const { session } = useAuth();
   const owner = Boolean(session?.user.id && session.user.id === resource.uploader.id);
   const [isHovered, setIsHovered] = useState(false);
@@ -24,7 +24,7 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
     resource.semester ? `Semester ${resource.semester}` : null,
   ].filter(Boolean);
   if (compact) return (
-    <View style={styles.feedRow}>
+    <View style={[styles.compactRow, feedRow && styles.feedRow]}>
       <View style={styles.feedTopRow}>
       <Pressable
         accessibilityRole="button"
@@ -101,7 +101,8 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
 
 const styles = StyleSheet.create({
   card: { width: 292, backgroundColor: Colors.surface, borderRadius: BorderRadius.xl, borderWidth: 1, borderColor: Colors.cardBorder, padding: 16, marginRight: 12 },
-  feedRow: { width: '100%', minWidth: 0, padding: 10, marginBottom: 7, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface },
+  compactRow: { width: '100%', minWidth: 0, padding: 10, marginBottom: 7, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface },
+  feedRow: { maxWidth: 840, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingVertical: 10, marginBottom: 0, borderWidth: 0, borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.divider, backgroundColor: Colors.background },
   feedTopRow: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
   feedOpen: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 2, flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   feedPressed: { opacity: 0.78 }, feedHovered: { backgroundColor: Colors.surface },

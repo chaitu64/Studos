@@ -196,10 +196,10 @@ export default function AcademicLibraryScreen() {
     <FlatList
       data={items}
       keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <ResourceCard compact resource={item} onOpen={() => router.push(resourceReaderRoute(item))} onBookmark={() => { void toggleBookmark(item); }} onEdit={item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined} onDelete={item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined} />}
+      renderItem={({ item }) => <ResourceCard compact feedRow resource={item} onOpen={() => router.push(resourceReaderRoute(item))} onBookmark={() => { void toggleBookmark(item); }} onEdit={item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined} onDelete={item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined} />}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
-      ListHeaderComponent={<View>
+      ListHeaderComponent={<View style={styles.listHeader}>
         {successNotice ? <View accessibilityRole="status" style={styles.successNotice}><Ionicons name="checkmark-circle" size={16} color={Colors.primary}/><Text style={styles.successNoticeText}>{successNotice}</Text></View> : null}
         <View style={styles.toolbar}>
           {pathname.includes('academic-library') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color="#FFF" /></TouchableOpacity> : null}
@@ -254,7 +254,8 @@ export default function AcademicLibraryScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  content: { paddingHorizontal: Spacing.screenPadding, paddingBottom: 24 },
+  content: { paddingBottom: 24 },
+  listHeader: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding },
   toolbar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2, marginBottom: 4 },
   categoryScroll: { flex: 1, minWidth: 0 },
   actionGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -263,9 +264,9 @@ const styles = StyleSheet.create({
   pageTitle: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold },
   addButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
   back: { width: 44, height: 44, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
-  categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12, paddingVertical: 2 },
-  category: { flexShrink: 0, minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.full, paddingHorizontal: 12, backgroundColor: Colors.surface },
-  categorySelected: { backgroundColor: Colors.primarySubtle, borderColor: Colors.primaryBorder },
+  categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 12, paddingVertical: 8 },
+  category: { flexShrink: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8 },
+  categorySelected: { backgroundColor: Colors.primarySubtle, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.primaryBorder },
   categoryText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.medium },
   categoryTextSelected: { color: Colors.primary },
   filterButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surface },

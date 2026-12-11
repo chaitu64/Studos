@@ -1,7 +1,7 @@
 import type { ChatConversation } from '../types';
 
 export type InboxFilter = 'all' | 'unread' | 'direct' | 'groups' | 'requests';
-export type RequestSide = 'received' | 'sent';
+type RequestSide = 'received' | 'sent';
 
 export function filterInboxConversations(conversations: ChatConversation[], filter: InboxFilter, search: string): ChatConversation[] {
   const query = search.trim().toLocaleLowerCase();

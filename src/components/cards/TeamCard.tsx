@@ -9,7 +9,7 @@ import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
 
-export interface TeamCardProps {
+interface TeamCardProps {
   team: TeamListing;
 }
 

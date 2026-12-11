@@ -33,6 +33,7 @@ export function CommunityPollCard({ pollId, duplicateDescription, onInteraction,
   const showResults = poll.has_voted || poll.closed;
   return <View style={[styles.card, isDetail && styles.detailCard]}>
     {poll.description && poll.description.trim() !== duplicateDescription?.trim() ? <Text style={[styles.description, isDetail && styles.detailDescription]}>{poll.description}</Text> : null}
+    {isDetail && poll.tags.length ? <View style={styles.tags}>{poll.tags.map((tag) => <Text key={tag} style={styles.tag}>#{tag.replace(/^#/, '')}</Text>)}</View> : null}
     {poll.external_url ? <Pressable accessibilityRole="link" onPress={(event) => { onInteraction?.(event); void Linking.openURL(poll.external_url!); }} style={[styles.external, isDetail && styles.detailExternal]}><Text style={[styles.externalText, isDetail && styles.detailExternalText]}>Open survey</Text></Pressable> : poll.options.map((option) => {
       const percent = totalVotes ? Math.round(option.votes / totalVotes * 100) : 0;
       return <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`${option.text}${showResults ? `, ${percent} percent, ${option.votes} votes` : ''}`} accessibilityState={{ disabled: busy || showResults }} disabled={busy || showResults} onPress={(event) => { onInteraction?.(event); void vote(option.id); }} style={({ pressed }) => [styles.option, isDetail && styles.detailOption, pressed && !showResults && styles.optionPressed]}>
@@ -60,6 +61,8 @@ function PollResultBar({ percent }: { percent: number }) {
 
 const styles = StyleSheet.create({
   card: { gap: 5, padding: 7, borderWidth: 0, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, marginTop: 5 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 4 },
+  tag: { color: Colors.primary, fontSize: Typography.caption, lineHeight: 18 },
   description: { color: Colors.textSecondary, fontSize: Typography.footnote, lineHeight: 19 },
   option: { minHeight: 44, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 10, borderRadius: 7, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
   resultBar: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: Colors.primarySubtle },

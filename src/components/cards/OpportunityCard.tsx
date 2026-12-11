@@ -9,7 +9,7 @@ import { formatDaysRemaining } from '../../services/unstopService';
 import { getOpportunityReward } from '../../services/opportunityUtils';
 import { decodeOpportunityText } from '../../utils/opportunityText';
 
-export interface OpportunityCardProps { opportunity: Opportunity }
+interface OpportunityCardProps { opportunity: Opportunity }
 
 export const OpportunityCard: React.FC<OpportunityCardProps> = ({ opportunity }) => {
   const { user, toggleSaveOpportunity } = useApp();

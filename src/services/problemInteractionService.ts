@@ -6,9 +6,12 @@ export type ProblemSuggestion = { id: string; problemId: string; authorId: strin
 export type ProblemEngagement = { voteCount: number; hasUpvoted: boolean; isSaved: boolean; suggestionCount: number };
 
 function missingMigration(error: any) {
-  return error?.code === '42P01' || error?.code === 'PGRST205' || error?.code === '42883' || error?.code === 'PGRST202';
+  return error?.code === '42P01' || error?.code === '42883' || error?.code === 'PGRST202';
 }
 function interactionError(error: any): Error {
+  if (error?.code === 'PGRST205') {
+    return new Error("Problem interactions are unavailable in the Supabase API schema cache (PGRST205). Run `NOTIFY pgrst, 'reload schema';` in the SQL Editor. If the error remains, verify migration 027 was applied to the same project used by the app.");
+  }
   if (missingMigration(error)) return new Error('Problem interactions require database migration 027_problem_interactions.sql. Ask your project administrator to apply the reviewed migration.');
   return error instanceof Error ? error : new Error('The problem action could not be saved.');
 }

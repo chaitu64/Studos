@@ -8,7 +8,7 @@ import { ReportIssueModal } from '../feedback/ReportIssueModal';
 
 const HEADER_HORIZONTAL_PADDING = Math.max(10, Spacing.screenPadding - 4);
 
-export interface HeaderProps {
+interface HeaderProps {
   showSearch?: boolean;
   showChats?: boolean;
   searchPosition?: 'left' | 'right';

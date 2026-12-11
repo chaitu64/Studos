@@ -11,7 +11,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Colors, BorderRadius, Typography } from '../../constants/theme';
 
-export interface ButtonProps extends TouchableOpacityProps {
+interface ButtonProps extends TouchableOpacityProps {
   title: string;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';

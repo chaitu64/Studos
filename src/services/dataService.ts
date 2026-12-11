@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { ChatConversation, ChatMessage, LeaderboardUser, Opportunity, UserProfile } from '../types';
+import type { ChatConversation, ChatMessage, Opportunity, UserProfile } from '../types';
 import { calculateDaysRemaining, fetchLiveOpportunities } from './unstopService';
 import { sharedContentService } from './sharedContentService';
 import { chatService } from './chatService';
@@ -78,7 +78,6 @@ class DataService {
   async getConversations(): Promise<ChatConversation[]> { return chatService.conversations(); }
   async getMessages(conversationId: string): Promise<ChatMessage[]> { return chatService.messages(conversationId); }
   async sendMessage(conversationId: string, content: string): Promise<void> { await chatService.sendMessage(conversationId, content); }
-  async getLeaderboard(): Promise<LeaderboardUser[]> { return sharedContentService.leaderboard(); }
   async getChatRooms() { return sharedContentService.chatRooms(); }
 }
 
