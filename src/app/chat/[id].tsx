@@ -177,13 +177,6 @@ function Thread({ id }: { id: string }) {
     return () => { active = false; unsubscribe?.(); };
   }, [id, reloadKey, focused, foreground]);
 
-  const latestReceived = messages.filter((msg) => !msg.isCurrentUser).at(-1)?.id;
-  useEffect(() => {
-    if (focused && foreground && latestReceived) {
-      void chatService.markRead(id, latestReceived).catch(() => setLoadError('Read status could not be saved. Retry to sync.'));
-    }
-  }, [id, focused, foreground, latestReceived, reloadKey]);
-
   const loadOlder = async () => {
     const oldest = messages[0];
     if (!oldest || isOlderLoading || !hasOlder) return;

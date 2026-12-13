@@ -45,7 +45,9 @@ export const sharedContentService = {
     const byId = new Map((profiles.data || []).map((profile: any) => [profile.id, profile]));
     const engagement = new Map<string, any>();
     for (const application of teamApplicationResult.data || []) if ((application as any).applicant_id === user?.id) engagement.set((application as any).team_id, { myApplicationStatus: (application as any).status, myApplicationRole: (application as any).requested_role });
-    const visibleRows = entity === 'teams' ? rows.filter((row) => Boolean((byId.get(row[ownerColumn]) as any)?.open_to_teams)) : rows;
+    // A team remains visible to its owner even when the owner's personal
+    // "Open to Teams" discovery preference is off.
+    const visibleRows = entity === 'teams' ? rows.filter((row) => row[ownerColumn] === user?.id || Boolean((byId.get(row[ownerColumn]) as any)?.open_to_teams)) : rows;
     return visibleRows.map((row) => {
       const profile: any = byId.get(row[ownerColumn]) || {};
       const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Student';

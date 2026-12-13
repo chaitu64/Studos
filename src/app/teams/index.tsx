@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
+  Text,
   StyleSheet,
   ScrollView,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing } from '../../constants/theme';
@@ -16,6 +17,7 @@ import { SearchField } from '../../components/ui/SearchField';
 import { useApp } from '../../context/AppContext';
 import { StudentRole } from '../../types/index';
 import { V2TeamSummary } from '../../components/collaboration/V2TeamSummary';
+import { v2TeamRepository, type V2TeamOpening } from '../../services/v2/teams/v2TeamRepository';
 
 const ROLES: (StudentRole | 'All')[] = [
   'All',
@@ -31,11 +33,27 @@ export default function TeamsScreen() {
   const { teams } = useApp();
   const [selectedRole, setSelectedRole] = useState<StudentRole | 'All'>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [v2Openings, setV2Openings] = useState<V2TeamOpening[]>([]);
+  const [v2OpeningsError, setV2OpeningsError] = useState('');
+  const teamIds = teams.map((team) => team.id).sort().join(',');
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const ids = teamIds ? teamIds.split(',') : [];
+    setV2OpeningsError('');
+    void v2TeamRepository.openings(ids).then((rows) => {
+      if (active) setV2Openings(rows);
+    }).catch((cause) => {
+      if (active) setV2OpeningsError(cause instanceof Error ? cause.message : 'Team roles could not be loaded.');
+    });
+    return () => { active = false; };
+  }, [teamIds]));
 
   const filteredTeams = teams.filter((team) => {
     // Role filter
     if (selectedRole !== 'All') {
-      const hasRole = team.openRoles.some((r) => r.role === selectedRole && !r.filled);
+      const hasRole = team.openRoles.some((r) => r.role === selectedRole && !r.filled)
+        || v2Openings.some((opening) => opening.teamId === team.id && opening.openingTitle === selectedRole);
       if (!hasRole) return false;
     }
     // Search query
@@ -94,8 +112,9 @@ export default function TeamsScreen() {
         keyboardDismissMode="on-drag"
       >
         <V2TeamSummary />
+        {v2OpeningsError ? <Text accessibilityRole="alert" style={{ color: Colors.textSecondary, marginBottom: 12 }}>{v2OpeningsError}</Text> : null}
         {filteredTeams.length > 0 ? (
-          filteredTeams.map((team) => <TeamCard key={team.id} team={team} />)
+          filteredTeams.map((team) => <TeamCard key={team.id} team={team} v2Openings={v2Openings.filter((opening) => opening.teamId === team.id)} />)
         ) : (
           <EmptyState
             icon="people-outline"

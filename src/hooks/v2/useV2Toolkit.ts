@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
-import { v2ToolkitRepository, type ToolkitBookmarkCursor, type ToolkitCategory, type ToolkitCursor, type ToolkitSearch, type ToolkitTool } from '../../services/v2/toolkit/v2ToolkitRepository';
+import { v2ToolkitRepository, type ToolkitBookmarkCursor, type ToolkitCategory, type ToolkitCursor, type ToolkitReviewSummary, type ToolkitSearch, type ToolkitTool } from '../../services/v2/toolkit/v2ToolkitRepository';
 
 type ToolkitFilters = Pick<ToolkitSearch, 'search' | 'categoryId' | 'pricingModel' | 'freeOnly' | 'activeOfferOnly'>;
 
@@ -99,6 +99,7 @@ export function useV2ToolDetails(toolId: string | null) {
   const [reviewCursor, setReviewCursor] = useState<ToolkitCursor | null>(null);
   const [reviewHasMore, setReviewHasMore] = useState(false);
   const [myReview, setMyReview] = useState<Awaited<ReturnType<typeof v2ToolkitRepository.myReview>>>(null);
+  const [reviewSummary, setReviewSummary] = useState<ToolkitReviewSummary | null>(null);
   const [bookmarked, setBookmarked] = useState(false);
   const [bookmarkError, setBookmarkError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -112,7 +113,7 @@ export function useV2ToolDetails(toolId: string | null) {
   const load = useCallback(async () => {
     const id = ++requestId.current;
     setLoadedKey(stateKey);
-    setLoading(true); setError(''); setBookmarkError(''); setReviews([]); setMyReview(null); setBookmarked(false);
+    setLoading(true); setError(''); setBookmarkError(''); setReviews([]); setMyReview(null); setReviewSummary(null); setBookmarked(false);
     try {
       if (!accountId) throw new Error('Sign in to view Toolkit details.');
       if (!isV2Enabled('V2_TOOLKIT')) throw new Error('The V2 Student Toolkit preview is disabled.');
@@ -122,6 +123,9 @@ export function useV2ToolDetails(toolId: string | null) {
       ]);
       if (id !== requestId.current) return;
       setTool(toolResult); setReviews(reviewResult.items); setReviewCursor(reviewResult.nextCursor); setReviewHasMore(reviewResult.hasMore); setMyReview(ownReview);
+      const summaries = await v2ToolkitRepository.reviewSummaries([toolId]);
+      if (id !== requestId.current) return;
+      setReviewSummary(summaries[0] || null);
       try {
         const bookmarkedIds = await v2ToolkitRepository.bookmarkedToolIds([toolId]);
         if (id === requestId.current) setBookmarked(bookmarkedIds.includes(toolId));
@@ -153,6 +157,7 @@ export function useV2ToolDetails(toolId: string | null) {
   const current = loadedKey === stateKey;
   return {
     tool: current ? tool : null, reviews: current ? reviews : [], myReview: current ? myReview : null,
+    reviewSummary: current ? reviewSummary : null,
     bookmarked: current && bookmarked, bookmarkError: current ? bookmarkError : '',
     loading: current ? loading : true, loadingMoreReviews: current && loadingMoreReviews,
     reviewHasMore: current && reviewHasMore, error: current ? error : '', refresh: load, loadMoreReviews,

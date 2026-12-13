@@ -51,6 +51,7 @@ export default function CreateTeamScreen() {
   };
 
   const handleCreate = async () => {
+    if (isSubmitting) return;
     if (!name.trim() || !tagline.trim() || !description.trim()) {
       Alert.alert('Required Fields', 'Please complete all team information.');
       return;
@@ -82,8 +83,8 @@ export default function CreateTeamScreen() {
           onPress: () => router.replace(`/teams/${created.id}` as any),
         },
       ]);
-    } catch {
-      Alert.alert('Error', 'Failed to create team. Try again.');
+    } catch (cause) {
+      Alert.alert('Could not create team', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       setIsSubmitting(false);
     }

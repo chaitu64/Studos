@@ -8,12 +8,14 @@ import { Badge } from '../ui/Badge';
 import { Avatar } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
+import type { V2TeamOpening } from '../../services/v2/teams/v2TeamRepository';
 
 interface TeamCardProps {
   team: TeamListing;
+  v2Openings?: V2TeamOpening[];
 }
 
-export const TeamCard: React.FC<TeamCardProps> = ({ team }) => {
+export const TeamCard: React.FC<TeamCardProps> = ({ team, v2Openings = [] }) => {
   const handlePress = () => {
     router.push(`/teams/${team.id}` as any);
   };
@@ -53,6 +55,13 @@ export const TeamCard: React.FC<TeamCardProps> = ({ team }) => {
               <Ionicons name="person-add-outline" size={12} color={Colors.primary} />
             <Text style={styles.roleChipText} numberOfLines={1}>{r.role}</Text>
             <Text style={styles.roleCommitment} numberOfLines={1}>· {r.commitment}</Text>
+            </View>
+          ))}
+          {v2Openings.map((opening) => (
+            <View key={opening.contentId} style={styles.roleChip}>
+              <Ionicons name="person-add-outline" size={12} color={Colors.primary} />
+              <Text style={styles.roleChipText} numberOfLines={1}>{opening.openingTitle}</Text>
+              <Text style={styles.roleCommitment} numberOfLines={1}>· {opening.positionsAvailable} open</Text>
             </View>
           ))}
         </View>

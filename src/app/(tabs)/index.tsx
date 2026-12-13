@@ -435,9 +435,28 @@ export default function HomeScreen() {
   };
 
   const submitPost = async (draft: Parameters<typeof addCommunityPost>[0]) => {
+    // Services use the same V2 directory and lifecycle from Home and Connect.
+    // The composer picker returns a canonical categories.id UUID; do not turn it
+    // into a free-text tag or pass it through the generic content path.
+    if (draft.type === 'service') {
+      const priceText = draft.servicePricing?.trim() || '';
+      const created = await studentServicesService.create({
+        title: draft.title.trim(),
+        description: [
+          draft.content.trim(),
+          draft.serviceAvailability?.trim() ? `Availability: ${draft.serviceAvailability.trim()}` : '',
+        ].filter(Boolean).join('\n\n'),
+        categoryId: draft.category?.trim() || '',
+        priceFrom: parseServicePrice(priceText),
+        visibility: draft.visibility || 'public',
+      });
+      if (created.visibility === 'public') setServices((rows) => mergeUnique(rows, [created], false));
+      return;
+    }
+
     if (v2Home) {
       const kind = draft.type;
-      if (!['story', 'achievement', 'project', 'idea', 'service'].includes(kind)) {
+      if (!['story', 'achievement', 'project', 'idea'].includes(kind)) {
         throw new Error('This content type needs its dedicated creation form.');
       }
       if ((kind === 'idea' || kind === 'project') && draft.rolesNeeded?.length) {
@@ -447,16 +466,12 @@ export default function HomeScreen() {
         ? { problem_statement: draft.problemStatement || null, proposed_solution: draft.proposedSolution || null, stage: draft.stage || 'concept', collaboration_open: true }
         : kind === 'project'
           ? { github_url: draft.githubUrl || null, demo_url: draft.demoUrl || null, collaboration_open: Boolean(draft.rolesNeeded?.length) }
-          : kind === 'service'
-            ? { pricing_type: draft.servicePricing?.trim().toLowerCase() === 'free' ? 'free' : draft.servicePricing ? 'fixed' : 'negotiable',
-                price_amount: draft.servicePricing ? parseServicePrice(draft.servicePricing) : null, currency: 'INR' }
-            : {};
+          : {};
       await publishV2({
         kind: kind as V2CreateInput['kind'], title: draft.title || draft.content.trim().slice(0, 80),
-        description: kind === 'service' && draft.serviceAvailability?.trim()
-          ? `${draft.content}\n\nAvailability: ${draft.serviceAvailability.trim()}` : draft.content,
+        description: draft.content,
         visibility: draft.visibility === 'private' ? 'private' : 'public',
-        details, tags: kind === 'service' && draft.category ? [...(draft.tags || []), draft.category] : draft.tags,
+        details, tags: draft.tags,
         skills: draft.skills,
         skillRelationship: kind === 'idea' || kind === 'project' ? 'required' : 'used',
         links: draft.links,
@@ -479,26 +494,6 @@ export default function HomeScreen() {
         visibility: draft.visibility || 'public',
       });
       if (created.visibility === 'public') setIdeas((rows) => mergeUnique(rows, [created], false));
-      return;
-    }
-    if (draft.type === 'service') {
-      const priceText = draft.servicePricing?.trim();
-      const numericPrice = parseServicePrice(priceText || '');
-      const details = [
-        draft.content.trim(),
-        draft.serviceAvailability?.trim() ? `Availability: ${draft.serviceAvailability.trim()}` : '',
-        draft.skills?.length ? `Skills: ${draft.skills.join(', ')}` : '',
-        draft.links?.length ? `Links: ${draft.links.join(', ')}` : '',
-        priceText ? `Pricing: ${priceText}` : '',
-      ].filter(Boolean).join('\n\n');
-      const created = await studentServicesService.create({
-        title: draft.title.trim(),
-        description: details,
-        categoryId: draft.category?.trim() || '',
-        priceFrom: numericPrice,
-        visibility: draft.visibility || 'public',
-      });
-      if (created.visibility === 'public') setServices((rows) => mergeUnique(rows, [created], false));
       return;
     }
     const created = await addCommunityPost(draft);

@@ -8,14 +8,24 @@ import { Colors, Spacing, Typography } from '../../constants/theme';
 import { safeExternalUrl, toolkitOfferStatus } from '../../services/v2/toolkit/v2ToolkitAdapter';
 import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
 import { useV2ToolDetails } from '../../hooks/v2/useV2Toolkit';
-import type { ToolkitOffer } from '../../services/v2/toolkit/v2ToolkitRepository';
+import { v2ToolkitRepository, type ToolkitOffer } from '../../services/v2/toolkit/v2ToolkitRepository';
+import { V2_TOOL_OFFER_DATABASE_WRITES_APPROVED } from '../../services/v2/toolkit/v2ToolkitFlags';
 
 export default function ToolkitToolDetailScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { tool, reviews, myReview, bookmarked, bookmarkError, loading, loadingMoreReviews, reviewHasMore, error, refresh, loadMoreReviews } = useV2ToolDetails(rawId || null);
+  const { tool, reviews, myReview, reviewSummary, bookmarked, bookmarkError, loading, loadingMoreReviews, reviewHasMore, error, refresh, loadMoreReviews } = useV2ToolDetails(rawId || null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
+  const [offerTitle, setOfferTitle] = useState('');
+  const [offerDescription, setOfferDescription] = useState('');
+  const [offerEligibility, setOfferEligibility] = useState('');
+  const [offerUrl, setOfferUrl] = useState('');
+  const [offerExpiry, setOfferExpiry] = useState('');
+  const [offerSubmitting, setOfferSubmitting] = useState(false);
+  const offerSubmittingRef = React.useRef(false);
   const [rating, setRating] = useState(5);
   const [useCase, setUseCase] = useState('');
   const [reviewText, setReviewText] = useState('');
@@ -31,6 +41,22 @@ export default function ToolkitToolDetailScreen() {
     setUseCase(myReview?.use_case || '');
     setReviewText(myReview?.review_text || '');
     setReviewOpen(true);
+  };
+  const openOfferForm = (offer?: ToolkitOffer) => {
+    setEditingOfferId(offer?.id || null); setOfferTitle(offer?.title || ''); setOfferDescription(offer?.description || '');
+    setOfferEligibility(offer?.eligibility || ''); setOfferUrl(offer?.redemption_url || ''); setOfferExpiry(offer?.expires_at || ''); setOfferOpen(true);
+  };
+  const saveOffer = async () => {
+    if (!tool || offerSubmittingRef.current) return;
+    offerSubmittingRef.current = true; setOfferSubmitting(true);
+    try {
+      const values = { title: offerTitle, description: offerDescription || null, eligibility: offerEligibility || null, redemptionUrl: offerUrl || null, expiresAt: offerExpiry || null };
+      if (editingOfferId) await v2ToolkitRepository.updateOffer({ offerId: editingOfferId, ...values });
+      else await v2ToolkitRepository.submitOffer({ toolId: tool.id, ...values });
+      await refresh(); setOfferOpen(false);
+      Alert.alert(editingOfferId ? 'Offer updated' : 'Offer submitted', 'The V2 database confirmed the offer. Its current moderation status is shown in your submissions.');
+    } catch (cause) { Alert.alert('Could not save offer', cause instanceof Error ? cause.message : 'The offer was not confirmed. Your entries are still available to retry.'); }
+    finally { offerSubmittingRef.current = false; setOfferSubmitting(false); }
   };
   const openExternal = async (value: string | null) => {
     if (!value) { Alert.alert('Link unavailable', 'This record does not contain a safe HTTP(S) destination.'); return; }
@@ -55,12 +81,16 @@ export default function ToolkitToolDetailScreen() {
       {tool.categories.length ? <View style={styles.block}><Text style={styles.sectionTitle}>Categories</Text><View style={styles.chips}>{tool.categories.map((category) => <Text key={category.id} style={styles.chip}>{category.name}</Text>)}</View></View> : null}
       <View style={styles.actions}><Pressable accessibilityRole="link" accessibilityState={{ disabled: !websiteUrl }} disabled={!websiteUrl} onPress={() => void openExternal(websiteUrl)} style={[styles.primaryButton, !websiteUrl && styles.disabled]}><Ionicons name="open-outline" size={16} color={Colors.textOnPrimary}/><Text style={styles.primaryText}>Official website</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setReportOpen(true)} style={styles.secondaryButton}><Ionicons name="flag-outline" size={16} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Report issue</Text></Pressable></View>
 
-      <View style={styles.block}><Text style={styles.sectionTitle}>Student offers</Text>{tool.activeOffers.length ? tool.activeOffers.map((offer) => <OfferCard key={offer.id} offer={offer} openExternal={openExternal}/>) : <Text style={styles.muted}>No verified active offers are visible for this tool.</Text>}</View>
+      <View style={styles.block}><View style={styles.reviewHeading}><Text style={styles.sectionTitle}>Student offers</Text><Pressable accessibilityRole="button" onPress={() => openOfferForm()} style={styles.smallButton}><Text style={styles.smallButtonText}>Prepare offer</Text></Pressable></View>{tool.activeOffers.length ? tool.activeOffers.map((offer) => <OfferCard key={offer.id} offer={offer} openExternal={openExternal}/>) : <Text style={styles.muted}>No verified active offers are visible for this tool.</Text>}{!V2_TOOL_OFFER_DATABASE_WRITES_APPROVED ? <Text style={styles.muted}>Offer submit/edit is connected to V2 but locked pending authenticated ownership and cross-account tests. Pending offers are not queried here because the available schema contract does not identify an offer owner; private submissions are not exposed without an owner-scoped RLS read.</Text> : null}</View>
 
       <View style={styles.block}>
         <View style={styles.reviewHeading}><View style={{ flex: 1 }}><Text style={styles.sectionTitle}>Reviews</Text><Text style={styles.muted}>Only approved reviews for verified tools appear here.</Text></View><Pressable accessibilityRole="button" onPress={openReviewForm} style={styles.smallButton}><Text style={styles.smallButtonText}>{myReview ? 'Edit review' : 'Write review'}</Text></Pressable></View>
         {myReview ? <View style={styles.statusCard}><Text style={styles.statusTitle}>Your review: {myReview.status === 'pending' ? 'Pending moderation' : myReview.status === 'approved' ? 'Approved' : 'Removed'}</Text><Text style={styles.muted}>Edits return the review to moderation. Review submission is disabled in this preview.</Text></View> : null}
-        <View style={styles.summaryUnavailable}><Text style={styles.muted}>Overall rating summary is unavailable: no approved aggregate function is exported.</Text></View>
+        <View style={styles.summaryUnavailable}><Text style={styles.muted}>{reviewSummary
+          ? reviewSummary.review_count === 0
+            ? 'No approved reviews yet.'
+            : `${reviewSummary.average_rating ?? '—'} out of 5 · ${reviewSummary.review_count} approved ${reviewSummary.review_count === 1 ? 'review' : 'reviews'}`
+          : 'No authorized rating summary is available for this tool.'}</Text></View>
         {reviews.length ? reviews.map((review) => <View key={review.id} style={styles.reviewCard}>
           <View style={styles.reviewTop}><Text style={styles.rating}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</Text><Text style={styles.date}>{new Date(review.created_at).toLocaleDateString()}</Text></View>
           {review.use_case ? <Text style={styles.useCase}>{review.use_case}</Text> : null}
@@ -81,6 +111,19 @@ export default function ToolkitToolDetailScreen() {
       <TextInput accessibilityLabel="Review" placeholder="Your review" placeholderTextColor={Colors.textMuted} value={reviewText} onChangeText={setReviewText} multiline style={[styles.input, styles.multiline]}/>
       <Text style={styles.muted}>This is a local draft. Review submission is unavailable until the V2 write gate is approved.</Text>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: true }} disabled onPress={() => undefined} style={[styles.primaryButton, styles.disabled]}><Text style={styles.primaryText}>Submit review (disabled)</Text></Pressable>
+    </View></View></Modal>
+
+    <Modal visible={offerOpen} transparent animationType="slide" onRequestClose={() => setOfferOpen(false)}><View style={styles.scrim}><View style={styles.modal}>
+      <View style={styles.modalHeader}><Text style={styles.modalTitle}>{editingOfferId ? 'Edit your offer' : 'Submit a student offer'}</Text><Pressable accessibilityRole="button" onPress={() => setOfferOpen(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingBottom: 8 }}>
+        <TextInput accessibilityLabel="Offer title" placeholder="Offer title" placeholderTextColor={Colors.textMuted} value={offerTitle} onChangeText={setOfferTitle} style={styles.input}/>
+        <TextInput accessibilityLabel="Offer description" placeholder="Description" placeholderTextColor={Colors.textMuted} value={offerDescription} onChangeText={setOfferDescription} multiline style={[styles.input, styles.multiline]}/>
+        <TextInput accessibilityLabel="Offer eligibility" placeholder="Eligibility (optional)" placeholderTextColor={Colors.textMuted} value={offerEligibility} onChangeText={setOfferEligibility} multiline style={styles.input}/>
+        <TextInput accessibilityLabel="Offer redemption URL" placeholder="Redemption URL (HTTPS)" placeholderTextColor={Colors.textMuted} value={offerUrl} onChangeText={setOfferUrl} autoCapitalize="none" keyboardType="url" style={styles.input}/>
+        <TextInput accessibilityLabel="Offer expiration timestamp" placeholder="Expiration ISO date/time (optional)" placeholderTextColor={Colors.textMuted} value={offerExpiry} onChangeText={setOfferExpiry} autoCapitalize="none" style={styles.input}/>
+        <Text style={styles.muted}>Submitted offers are not treated as verified until the database moderation status confirms it.</Text>
+        <Pressable accessibilityRole="button" disabled={!V2_TOOL_OFFER_DATABASE_WRITES_APPROVED || offerSubmitting} onPress={() => void saveOffer()} style={[styles.primaryButton, (!V2_TOOL_OFFER_DATABASE_WRITES_APPROVED || offerSubmitting) && styles.disabled]}>{offerSubmitting ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.primaryText}>{V2_TOOL_OFFER_DATABASE_WRITES_APPROVED ? (editingOfferId ? 'Save offer' : 'Submit offer') : 'Offer writes awaiting authorization tests'}</Text>}</Pressable>
+      </ScrollView>
     </View></View></Modal>
 
     <Modal visible={reportOpen} transparent animationType="slide" onRequestClose={() => setReportOpen(false)}><View style={styles.scrim}><View style={styles.modal}>
@@ -114,7 +157,7 @@ const styles = StyleSheet.create({
   verified: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4 }, verifiedText: { color: Colors.textSecondary, fontSize: 10 }, iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: Colors.border }, description: { color: Colors.textSecondary, fontSize: 13, lineHeight: 20 }, fact: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border }, factLabel: { color: Colors.textMuted, fontSize: 12 }, factValue: { color: Colors.textPrimary, fontSize: 12 },
   block: { gap: 9, marginTop: 4 }, sectionTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.bold }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, chip: { color: Colors.textSecondary, fontSize: 11, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 16, backgroundColor: Colors.surface },
   actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' }, primaryButton: { minHeight: 42, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 13, borderRadius: 10, backgroundColor: Colors.primary }, primaryText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold }, secondaryButton: { minHeight: 42, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 10 }, secondaryText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold }, disabled: { opacity: 0.55 }, button: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 10, backgroundColor: Colors.primary }, buttonText: { color: Colors.textOnPrimary, fontWeight: Typography.semiBold },
-  offerCard: { gap: 7, padding: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 12, backgroundColor: Colors.surface }, offerHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, offerTitle: { flex: 1, color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold }, offerVerified: { color: Colors.success, fontSize: 10, fontWeight: Typography.semiBold }, eligibility: { color: Colors.textSecondary, fontSize: 11, lineHeight: 16 }, redeem: { minHeight: 35, flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' },
+  offerCard: { gap: 7, padding: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 12, backgroundColor: Colors.surface }, offerHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, offerTitle: { flex: 1, color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold }, offerVerified: { color: Colors.success, fontSize: 10, fontWeight: Typography.semiBold }, eligibility: { color: Colors.textSecondary, fontSize: 11, lineHeight: 16 }, redeem: { minHeight: 35, flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' }, editButton: { minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center' }, disabledText: { opacity: 0.6 },
   reviewHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 }, smallButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: Colors.border, borderRadius: 9 }, smallButtonText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold }, summaryUnavailable: { padding: 9, borderRadius: 8, backgroundColor: Colors.surface }, reviewCard: { gap: 6, padding: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 11, backgroundColor: Colors.surface }, reviewTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 }, rating: { color: Colors.warning, fontSize: 13 }, date: { color: Colors.textMuted, fontSize: 10 }, useCase: { color: Colors.primary, fontSize: 11, fontWeight: Typography.medium }, reviewText: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18 }, reportReview: { alignSelf: 'flex-start', minHeight: 30, justifyContent: 'center' }, reportReviewText: { color: Colors.textMuted, fontSize: 10 }, statusCard: { gap: 4, padding: 10, backgroundColor: Colors.surface, borderRadius: 9 }, statusTitle: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, loadMore: { minHeight: 42, alignItems: 'center', justifyContent: 'center' }, error: { color: Colors.warning, fontSize: 11 }, readOnly: { color: Colors.textMuted, fontSize: 11, lineHeight: 16, padding: 10, backgroundColor: Colors.surface, borderRadius: 9 },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, modal: { width: '100%', maxWidth: 620, alignSelf: 'center', gap: 10, padding: 18, paddingBottom: 28, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: Colors.surfaceElevated }, modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, modalTitle: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.bold }, label: { color: Colors.textSecondary, fontSize: 12 }, ratingChoices: { flexDirection: 'row', gap: 12 }, star: { color: Colors.warning, fontSize: 24 }, input: { minHeight: 42, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: Colors.border, borderRadius: 9, color: Colors.textPrimary, fontSize: 12 }, multiline: { minHeight: 95, textAlignVertical: 'top' },
 });

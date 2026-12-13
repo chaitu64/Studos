@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,7 @@ import {
   Modal,
   Alert,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +21,7 @@ import { Input } from '../../components/ui/Input';
 import { useApp } from '../../context/AppContext';
 import { chatService, chatRequestsEnabled } from '../../services/shared/messaging/chatService';
 import { StudentRole } from '../../types/index';
+import { v2TeamRepository, type V2TeamOpening } from '../../services/v2/teams/v2TeamRepository';
 
 export default function TeamDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,6 +35,20 @@ export default function TeamDetailScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [messagingLead, setMessagingLead] = useState(false);
   const [managingApplicant, setManagingApplicant] = useState('');
+  const [v2Openings, setV2Openings] = useState<V2TeamOpening[]>([]);
+  const [v2OpeningsError, setV2OpeningsError] = useState('');
+
+  useFocusEffect(useCallback(() => {
+    if (!id) return;
+    let active = true;
+    setV2OpeningsError('');
+    void v2TeamRepository.openings([id]).then((rows) => {
+      if (active) setV2Openings(rows);
+    }).catch((cause) => {
+      if (active) setV2OpeningsError(cause instanceof Error ? cause.message : 'Team roles could not be loaded.');
+    });
+    return () => { active = false; };
+  }, [id]));
 
   if (!team) {
     return (
@@ -155,6 +170,20 @@ export default function TeamDetailScreen() {
         {/* Open Roles Needed */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>RECRUITING FOR THESE ROLES</Text>
+          {v2OpeningsError ? <Text accessibilityRole="alert" style={styles.bodyText}>{v2OpeningsError}</Text> : null}
+          {v2Openings.map((opening) => (
+            <Card key={opening.contentId} variant="default" style={styles.roleCard}>
+              <View style={styles.roleHeaderRow}>
+                <View style={styles.roleTitleGroup}>
+                  <Ionicons name="person-add" size={16} color={Colors.primary} />
+                  <Text style={styles.roleTitle}>{opening.openingTitle}</Text>
+                </View>
+                <Badge label={`${opening.positionsAvailable} open`} variant="outline" size="sm" />
+              </View>
+              {opening.description ? <Text style={styles.bodyText}>{opening.description}</Text> : null}
+              <Button title="View role" variant="outline" size="sm" onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: opening.contentId } } as never)} style={{ marginTop: 12 }} />
+            </Card>
+          ))}
           <View style={styles.rolesList}>
             {team.openRoles.map((r, idx) => (
               <Card key={idx} variant="default" style={styles.roleCard}>

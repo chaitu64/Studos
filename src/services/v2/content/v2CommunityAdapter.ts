@@ -6,6 +6,7 @@ import { v2FeedRepository, type V2FeedItem } from './v2FeedRepository';
 import { v2ContentWriteRepository, V2ContentDraft } from './v2ContentWriteRepository';
 import { v2InteractionRepository } from '../interactions/v2InteractionRepository';
 import type { ProblemEngagement } from '../interactions/v2ProblemInteractionAdapter';
+import { v2TeamOpeningRepository } from './v2TeamOpeningRepository';
 
 type Author = { id: string; identity: StudentIdentity; name: string; avatar: string; college: string; degree: string; branch: string; studyYear: string };
 export type StudentProblem = { id: string; authorId: string; visibility: 'public' | 'private'; title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; status: string; createdAt: string; updatedAt: string; author: Author; engagement?: ProblemEngagement };
@@ -44,7 +45,30 @@ export const studentCommunityService = {
   async reportHelpRequest(id: string, reason: 'spam' | 'misleading' | 'inappropriate' | 'other') { await detail(id, 'help_request'); const { requireV2WriteAuthority } = await import('../core/v2WriteAuthority'); requireV2WriteAuthority('content'); const { error } = await v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'content', p_target_id: id, p_reason: reason }); if (error) throw error; },
   async createProblem(input: { title: string; description: string; context?: string; expectedSolution?: string; attachments?: string[]; category: string; tags: string[]; skillsNeeded?: string[]; visibility?: 'public' | 'private' }) { const id = await drafts.problem.submit({ kind: 'problem', title: input.title, description: input.description, visibility: input.visibility || 'public', details: { context: input.context || null, expected_outcome: input.expectedSolution || null, domain: input.category }, tags: input.tags, skills: input.skillsNeeded, skillRelationship: 'required', links: input.attachments }); return this.problem(id); },
   async createHelpRequest(input: { title: string; description: string; attachments?: string[]; category: string; skillsNeeded: string[]; helpType: string; visibility?: 'public' | 'private' }) { const id = await drafts.help.submit({ kind: 'help_request', title: input.title, description: input.description, visibility: input.visibility || 'public', details: { help_type: input.helpType }, skills: input.skillsNeeded, skillRelationship: 'required', links: input.attachments }); return this.helpRequest(id); },
-  async createTeamOpening(input: { eventName: string; roleTitle: string; description: string; skillsNeeded: string[]; openings: number; visibility?: 'public' | 'private' }) { const id = await drafts.opening.submit({ kind: 'team_opening', title: input.roleTitle, description: input.description, visibility: input.visibility || 'public', details: { event_name: input.eventName, role_title: input.roleTitle, positions_available: input.openings }, skills: input.skillsNeeded, skillRelationship: 'required' }); return opening(await detail(id, 'team_opening')); },
+  async createTeamOpening(input: { teamId: string; eventName: string; roleTitle: string; description: string; skillsNeeded: string[]; openings: number; visibility?: 'public' | 'private' }) {
+    const eventName = input.eventName.trim();
+    const roleTitle = input.roleTitle.trim();
+    const description = input.description.trim();
+    const skills = [...new Set(input.skillsNeeded.map((skill) => skill.trim()).filter(Boolean))];
+    if (eventName.length < 2 || eventName.length > 120) throw new Error('Enter a project or team name between 2 and 120 characters.');
+    if (roleTitle.length < 2 || roleTitle.length > 120) throw new Error('Enter a teammate role between 2 and 120 characters.');
+    if (description.length < 10 || description.length > 2000) throw new Error('Describe the role in 10 to 2,000 characters.');
+    if (!Number.isInteger(input.openings) || input.openings < 1 || input.openings > 50) throw new Error('Openings must be a whole number between 1 and 50.');
+    if (skills.length > 30 || skills.some((skill) => skill.length > 80)) throw new Error('Use up to 30 skills of 80 characters each.');
+    if (input.visibility && input.visibility !== 'public' && input.visibility !== 'private') throw new Error('Choose public or private visibility.');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.teamId)) throw new Error('Select a team you own.');
+    let confirmed: V2FeedItem | null = null;
+    await drafts.opening.submit({ kind: 'team_opening', title: roleTitle, description,
+      visibility: input.visibility || 'public', details: { event_name: eventName, role_title: roleTitle, positions_available: input.openings },
+      skills, skillRelationship: 'required' }, 'team_opening', async (id) => {
+        const published = await detail(id, 'team_opening');
+        const persistedSkills = new Set(published.skills.map((skill) => skill.toLowerCase()));
+        if (!published.teamOpening || published.teamOpening.team_id !== input.teamId || published.teamOpening.event_name !== eventName || published.teamOpening.role_title !== roleTitle || published.teamOpening.positions_available !== input.openings || published.content.visibility !== (input.visibility || 'public') || skills.some((skill) => !persistedSkills.has(skill.toLowerCase()))) throw new Error('The published teammate role did not match the submitted details. Retry to confirm the saved draft.');
+        confirmed = published;
+      }, (id) => v2TeamOpeningRepository.bindDraft(id, input.teamId, input.visibility || 'public'));
+    if (!confirmed) throw new Error('The published teammate role could not be confirmed.');
+    return opening(confirmed);
+  },
   async updateProblem(id: string, patch: { title: string; description: string; context?: string; expectedSolution?: string; attachments?: string[]; category: string; tags: string[]; skillsNeeded?: string[]; visibility?: 'public' | 'private' }) { await detail(id, 'problem'); if (patch.context || patch.expectedSolution || patch.attachments?.length || patch.tags.length || patch.skillsNeeded?.length || patch.visibility) throw new Error('Changing problem metadata requires an approved V2 subtype edit contract.'); await v2ContentWriteRepository.editContent(id, patch.title, patch.description); },
   async deleteProblem(id: string) { await detail(id, 'problem'); await v2ContentWriteRepository.removeContent(id); },
   async updateHelpRequest(id: string, patch: { title: string; description: string; attachments?: string[]; category: string; skillsNeeded: string[]; helpType: string; visibility?: 'public' | 'private' }) { await detail(id, 'help_request'); if (patch.attachments?.length || patch.skillsNeeded.length || patch.helpType || patch.visibility) throw new Error('Changing help request metadata requires an approved V2 subtype edit contract.'); await v2ContentWriteRepository.editContent(id, patch.title, patch.description); },

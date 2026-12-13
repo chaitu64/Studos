@@ -33,9 +33,18 @@ async function requireAccount(domain: V2WriteDomain = 'content') {
   return user.id;
 }
 
+async function requireScopedContent(id: string, domain: V2WriteDomain) {
+  if (domain !== 'team_opening') return;
+  const { data, error } = await v2ReadRepository.schema().from('contents').select('id')
+    .eq('id', id).eq('content_type', 'team_opening').is('deleted_at', null).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('This approval only permits V2 teammate roles.');
+}
+
 export const v2ContentWriteRepository = {
   async createContent(input: V2CreateInput, domain: V2WriteDomain = 'content'): Promise<string> {
     await requireAccount(domain);
+    if (domain === 'team_opening' && input.kind !== 'team_opening') throw new Error('The teammate role approval cannot publish other content types.');
     if (!input.title.trim() || (input.kind !== 'resource' && !input.description.trim())) throw new Error('Add a title and description.');
     if (input.visibility === 'institution' && !input.institutionId) throw new Error('Choose a verified institution.');
     const { data, error } = await v2ReadRepository.schema().rpc('create_content', {
@@ -55,6 +64,7 @@ export const v2ContentWriteRepository = {
   async setContentMetadata(id: string, tags: string[], skills: string[], relationship: V2CreateInput['skillRelationship'] = 'used', domain: V2WriteDomain = 'content') {
     await requireAccount(domain);
     if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    await requireScopedContent(id, domain);
     const { error } = await v2ReadRepository.schema().rpc('set_content_metadata', {
       p_id: id, p_tags: tags, p_skills: skills, p_relationship: relationship,
     });
@@ -63,6 +73,7 @@ export const v2ContentWriteRepository = {
   async addExternalAttachment(id: string, url: string, name?: string, domain: V2WriteDomain = 'content') {
     await requireAccount(domain);
     if (!uuid.test(id) || !/^https:\/\/[^\s]+$/i.test(url)) throw new Error('Use a valid HTTPS attachment URL.');
+    await requireScopedContent(id, domain);
     const { data, error } = await v2ReadRepository.schema().rpc('add_external_attachment', { p_id: id, p_url: url, p_name: name });
     if (error) throw error;
     return data;
@@ -70,6 +81,7 @@ export const v2ContentWriteRepository = {
   async externalAttachmentUrls(id: string, domain: V2WriteDomain = 'content'): Promise<Set<string>> {
     await requireAccount(domain);
     if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    await requireScopedContent(id, domain);
     const { data, error } = await v2ReadRepository.schema().from('attachments')
       .select('external_url').eq('content_id', id).not('external_url', 'is', null);
     if (error) throw error;
@@ -78,6 +90,7 @@ export const v2ContentWriteRepository = {
   async publishContent(id: string, domain: V2WriteDomain = 'content') {
     await requireAccount(domain);
     if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    await requireScopedContent(id, domain);
     const { data, error } = await v2ReadRepository.schema().rpc('publish_content', { p_id: id });
     if (error) throw error;
     if (data !== id) throw new Error('Publication was not confirmed by the database.');
@@ -87,6 +100,7 @@ export const v2ContentWriteRepository = {
   async editContent(id: string, title: string, description: string, categoryId?: string, domain: V2WriteDomain = 'content') {
     await requireAccount(domain);
     if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    await requireScopedContent(id, domain);
     const { data, error } = await v2ReadRepository.schema().rpc('edit_content', {
       p_id: id, p_title: title.trim(), p_description: description.trim(), p_category_id: categoryId,
     });
@@ -96,6 +110,7 @@ export const v2ContentWriteRepository = {
   async removeContent(id: string, domain: V2WriteDomain = 'content') {
     await requireAccount(domain);
     if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    await requireScopedContent(id, domain);
     const { data, error } = await v2ReadRepository.schema().rpc('remove_content', { p_id: id });
     if (error) throw error;
     return data;
@@ -109,7 +124,7 @@ export class V2ContentDraft {
   private snapshot: string | null = null;
   private attachmentIndex = 0;
 
-  async submit(input: V2CreateInput, domain: V2WriteDomain = 'content'): Promise<string> {
+  async submit(input: V2CreateInput, domain: V2WriteDomain = 'content', verifyPublished?: (id: string) => Promise<void>, beforePublish?: (id: string) => Promise<void>): Promise<string> {
     if (this.pending) return this.pending;
     const work = (async () => {
       const account = await requireAccount(domain);
@@ -140,7 +155,9 @@ export class V2ContentDraft {
         }
         this.attachmentIndex += 1;
       }
+      if (beforePublish) await beforePublish(id);
       await v2ContentWriteRepository.publishContent(id, domain);
+      if (verifyPublished) await verifyPublished(id);
       this.reset();
       return id;
     })();

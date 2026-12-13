@@ -22,7 +22,7 @@ import { DiscoveryItem, SwipeableCardFrame } from '../cards/DiscoverySwipeCard';
 import { matchesConnectSearch } from '../../utils/connectSearch';
 import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
 import { v2SwipeRepository } from '../../services/v2/discovery/v2SwipeRepository';
-import { V2_COLLABORATION } from '../../services/v2/collaboration/v2CollaborationFlags';
+import { v2TeamOpeningRepository } from '../../services/v2/content/v2TeamOpeningRepository';
 import { runSingleFlight } from '../../services/v2/services/submissionGuard.mjs';
 
 type Section = 'services' | 'teammates';
@@ -82,6 +82,9 @@ export default function ConnectExperience() {
   const [formRole, setFormRole] = useState('');
   const [formSkills, setFormSkills] = useState('');
   const [formOpenings, setFormOpenings] = useState('1');
+  const [formTeamId, setFormTeamId] = useState('');
+  const [ownedTeams, setOwnedTeams] = useState<Awaited<ReturnType<typeof v2TeamOpeningRepository.ownedTeams>>>([]);
+  const [teamsLoading, setTeamsLoading] = useState(false);
   const [formVisibility, setFormVisibility] = useState<ContentVisibility>('public');
   const [createError, setCreateError] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
@@ -89,6 +92,7 @@ export default function ConnectExperience() {
   const [refreshing, setRefreshing] = useState(false);
   const discoveryRequestId = React.useRef(0);
   const serviceSubmitPromise = React.useRef<Promise<void> | null>(null);
+  const openingSubmitPromise = React.useRef<Promise<void> | null>(null);
   const search = section === 'services' ? serviceSearch : teammateSearch;
   const setSearch = (value: string) => section === 'services' ? setServiceSearch(value) : setTeammateSearch(value);
 
@@ -217,8 +221,8 @@ export default function ConnectExperience() {
 
   const pass = (item: DiscoveryItem) => setSkipped((currentIds) => currentIds.includes(item.id) ? currentIds : [...currentIds, item.id]);
   const beginRequest = (item: DiscoveryItem) => {
-    if (V2_COLLABORATION && item.kind === 'post' && item.post.id.startsWith('opening:v2:')) {
-      router.push({ pathname: '/v2-content/[id]', params: { id: item.post.id.slice('opening:v2:'.length) } } as never);
+    if (item.kind === 'post' && item.post.id.startsWith('opening:') && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.post.id.replace(/^opening:(?:v2:)?/, ''))) {
+      router.push({ pathname: '/v2-content/[id]', params: { id: item.post.id.replace(/^opening:(?:v2:)?/, '') } } as never);
       return;
     }
     if (!chatRequestsEnabled && !(section === 'teammates' && item.kind === 'post')) {
@@ -303,7 +307,13 @@ export default function ConnectExperience() {
     }
   };
   const openCreate = (kind: 'service' | 'opening') => {
-    setEditingServiceId(null); setCreateKind(kind); setCreateError(''); setFormTitle(''); setFormCategory(undefined); setFormDescription(''); setFormPrice(''); setFormRole(''); setFormSkills(''); setFormOpenings('1'); setFormVisibility('public');
+    setEditingServiceId(null); setCreateKind(kind); setCreateError(''); setFormTitle(''); setFormCategory(undefined); setFormDescription(''); setFormPrice(''); setFormRole(''); setFormSkills(''); setFormOpenings('1'); setFormVisibility('public'); setFormTeamId('');
+    if (kind === 'opening') {
+      setTeamsLoading(true);
+      void v2TeamOpeningRepository.ownedTeams().then((teams) => { setOwnedTeams(teams); if (teams.length === 1) setFormTeamId(teams[0].id); })
+        .catch((cause) => setCreateError(cause instanceof Error ? cause.message : 'Your teams could not be loaded.'))
+        .finally(() => setTeamsLoading(false));
+    }
   };
   const submitServiceContribution = async () => {
     if (createBusy) return;
@@ -335,23 +345,22 @@ export default function ConnectExperience() {
       setCreateBusy(false);
     }
   };
-  const submitContribution = async () => {
-    if (createKind === 'service') {
-      return runSingleFlight(serviceSubmitPromise, submitServiceContribution);
-    }
+  const submitOpeningContribution = async () => {
     if (createBusy) return;
     setCreateBusy(true); setCreateError('');
     try {
-      if (createKind === 'opening') {
-        const opening = await studentCommunityService.createTeamOpening({ eventName: formTitle, roleTitle: formRole, description: formDescription, skillsNeeded: formSkills.split(',').map((skill) => skill.trim()).filter(Boolean), openings: Number(formOpenings), visibility: formVisibility });
-        if (opening.visibility === 'public') setOpeningRows((current) => [opening, ...current.filter((row) => row.id !== opening.id)]);
-        await refreshAll();
-        setTeammateView('roles'); setCreateKind('');
-        Alert.alert('Role published', 'Your teammate opening is now visible in Connect.');
-      }
+      const opening = await studentCommunityService.createTeamOpening({ teamId: formTeamId, eventName: formTitle, roleTitle: formRole, description: formDescription, skillsNeeded: formSkills.split(',').map((skill) => skill.trim()).filter(Boolean), openings: Number(formOpenings), visibility: formVisibility });
+      if (opening.visibility === 'public') setOpeningRows((current) => [opening, ...current.filter((row) => row.id !== opening.id)]);
+      setTeammateView('roles'); setCreateKind('');
+      await Promise.allSettled([refreshAll(), loadDiscoveryRecords()]);
+      if (opening.visibility === 'public') setOpeningRows((current) => [opening, ...current.filter((row) => row.id !== opening.id)]);
+      Alert.alert('Role published', opening.visibility === 'private' ? 'Your private teammate role was saved.' : 'Your teammate opening is now visible in Connect.');
     } catch (cause) { setCreateError(cause instanceof Error ? cause.message : 'Could not save this contribution.'); }
     finally { setCreateBusy(false); }
   };
+  const submitContribution = async () => createKind === 'service'
+    ? runSingleFlight(serviceSubmitPromise, submitServiceContribution)
+    : createKind === 'opening' ? runSingleFlight(openingSubmitPromise, submitOpeningContribution) : undefined;
   const editService = (service: StudentService) => {
     if (service.source !== 'v2') { Alert.alert('Editing unavailable', 'Historical services remain readable, but editing them in V2 is not supported.'); return; }
     setEditingServiceId(service.id.replace(/^service:/, ''));
@@ -506,10 +515,10 @@ export default function ConnectExperience() {
     <View style={styles.segmentRow}>{sections.map((entry) => <Pressable key={entry.id} accessibilityRole="tab" accessibilityState={{ selected: section === entry.id }} onPress={() => { setSection(entry.id); setSkipped([]); setRequested([]); }} style={[styles.segment, section === entry.id && styles.segmentActive]}><Ionicons name={entry.icon} size={16} color={section === entry.id ? Colors.primary : Colors.textMuted}/><Text style={[styles.segmentText, section === entry.id && styles.segmentTextActive]}>{entry.title}</Text></Pressable>)}</View>
     <View style={styles.toolbarRow}>
       <View style={styles.searchRow}><Ionicons name="search-outline" size={18} color={Colors.textMuted}/><TextInput accessibilityLabel={section === 'services' ? 'Search services' : 'Search students and skills'} value={search} onChangeText={setSearch} placeholder={section === 'services' ? 'Search services...' : 'Search students, skills...'} placeholderTextColor={Colors.textMuted} style={styles.search}/>{search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Ionicons name="close-circle" size={18} color={Colors.textMuted}/></Pressable> : null}</View>
-      <Pressable accessibilityRole="button" accessibilityLabel={section === 'services' ? 'Add service' : 'Post role'} accessibilityHint={section === 'services' ? 'Opens the service form' : 'Opens the role form'} onPress={() => openCreate(section === 'services' ? 'service' : 'opening')} style={styles.addAction}><Ionicons name="add" size={20} color={Colors.textOnPrimary}/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={section === 'services' ? 'Add service' : teammateView === 'students' ? 'Create team' : 'Post role'} accessibilityHint={section === 'services' ? 'Opens the service form' : teammateView === 'students' ? 'Opens the team form' : 'Opens the role form'} onPress={() => { if (section === 'teammates' && teammateView === 'students') router.push('/teams/create' as never); else openCreate(section === 'services' ? 'service' : 'opening'); }} style={styles.addAction}><Ionicons name="add" size={20} color={Colors.textOnPrimary}/></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Open filters'} accessibilityHint="Opens filter options" accessibilityState={{ expanded: filtersOpen }} onPress={openFilters} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}><Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.primary : Colors.textSecondary}/>{activeFilterCount ? <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{activeFilterCount}</Text></View> : null}</Pressable>
     </View>
-    {section === 'teammates' ? <View style={styles.subsectionTabs}>{(['students', 'roles'] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: teammateView === value }} onPress={() => { setTeammateView(value); setSkipped([]); setRequested([]); }} style={[styles.subsectionTab, teammateView === value && styles.subsectionTabSelected]}><Text style={[styles.subsectionText, teammateView === value && styles.subsectionTextSelected]}>{value === 'students' ? 'Open to Teams' : 'Open roles'}</Text></Pressable>)}</View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll} contentContainerStyle={styles.categoryRow}>{['All', ...serviceCategories].map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: serviceCategory === category }} onPress={() => setServiceCategory(category)} style={[styles.categoryPill, serviceCategory === category && styles.categoryPillActive]}><Text style={[styles.categoryText, serviceCategory === category && styles.categoryTextActive]}>{category}</Text></Pressable>)}</ScrollView>}
+    {section === 'teammates' ? <View style={styles.subsectionTabs}>{(['students', 'roles'] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: teammateView === value }} onPress={() => { setTeammateView(value); setSkipped([]); setRequested([]); }} style={[styles.subsectionTab, teammateView === value && styles.subsectionTabSelected]}><Text style={[styles.subsectionText, teammateView === value && styles.subsectionTextSelected]}>{value === 'students' ? 'Open to Teams' : 'Open roles'}</Text></Pressable>)}<Pressable accessibilityRole="button" accessibilityLabel="View teams" onPress={() => router.push('/teams' as never)} style={styles.subsectionTab}><Text style={styles.subsectionText}>Teams</Text></Pressable></View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll} contentContainerStyle={styles.categoryRow}>{['All', ...serviceCategories].map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: serviceCategory === category }} onPress={() => setServiceCategory(category)} style={[styles.categoryPill, serviceCategory === category && styles.categoryPillActive]}><Text style={[styles.categoryText, serviceCategory === category && styles.categoryTextActive]}>{category}</Text></Pressable>)}</ScrollView>}
     <View testID="connect-results-area" style={styles.resultsArea}>
       {loading ? <View style={styles.loadingResults}><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View></View>
         : error ? <View style={styles.emptyResults}><EmptyState icon="cloud-offline-outline" title={`Couldn't load ${sectionTitle.toLowerCase()}`} description={error} actionTitle="Retry" onAction={retryCurrent} style={styles.empty}/></View>
@@ -532,7 +541,8 @@ export default function ConnectExperience() {
     <Modal visible={filtersOpen} transparent animationType="slide" onRequestClose={() => setFiltersOpen(false)}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.filterSheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Filter services' : 'Filter teammates'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterFields}>{section === 'services' ? <><Text style={styles.inputLabel}>Price range (₹)</Text><View style={styles.priceFields}><TextInput accessibilityLabel="Minimum price" value={(filterDraft as ServiceFilters).minimumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), minimumPrice: value }))} keyboardType="decimal-pad" placeholder="Minimum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/><TextInput accessibilityLabel="Maximum price" value={(filterDraft as ServiceFilters).maximumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), maximumPrice: value }))} keyboardType="decimal-pad" placeholder="Maximum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/></View><Text style={styles.sheetMuted}>Category is selected from the chips above the results.</Text></> : <>{([['college', 'College'], ['branch', 'Branch or major'], ['studyYear', 'Study year'], ['skill', 'Skill']] as const).map(([key, label]) => <View key={key}><Text style={styles.inputLabel}>{label}</Text><TextInput accessibilityLabel={label} value={(filterDraft as TeammateFilters)[key]} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as TeammateFilters), [key]: value }))} placeholder={`Any ${label.toLowerCase()}`} placeholderTextColor={Colors.textMuted} style={styles.formInput}/></View>)}</>}</ScrollView><View style={styles.filterFooter}><Pressable accessibilityRole="button" onPress={clearFilters} style={styles.clearFilters}><Text style={styles.clearFiltersText}>Clear</Text></Pressable><Pressable accessibilityRole="button" onPress={applyFilters} style={styles.applyFilters}><Text style={styles.applyFiltersText}>Apply filters</Text></Pressable></View></KeyboardAvoidingView></View></Modal>
     <Modal visible={Boolean(requestItem)} transparent animationType="slide" onRequestClose={() => { setRequestItem(null); setRequestUnavailable(''); }}><View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Interested in this service?' : section === 'teammates' && requestItem?.kind === 'post' ? 'Request to join' : 'Send a connect request'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setRequestItem(null); setRequestUnavailable(''); }}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>{requestItem ? <><Text style={styles.sheetSub}>{displayName(requestItem)}</Text>{requestItem.kind === 'post' && requestItem.post.servicePricing ? <Text style={styles.sheetMuted}>{requestItem.post.servicePricing} Â· No purchase or payment is created by this request.</Text> : null}{requestItem.kind === 'person' && requestItem.person.identity?.type === 'demo' ? <Text style={styles.sheetMuted}>This demo profile cannot receive a request through STUDOS.</Text> : null}{requestUnavailable ? <Text style={styles.unavailableNotice}>{requestUnavailable}</Text> : null}<Text style={styles.inputLabel}>{section === 'teammates' && requestItem.kind === 'post' ? 'Introduce your relevant skills' : 'Message'}</Text><TextInput value={message} onChangeText={setMessage} placeholder={section === 'services' ? 'Describe what you need, timeline, and detailsâ€¦' : 'Share a short introductionâ€¦'} placeholderTextColor={Colors.textMuted} multiline maxLength={2000} style={styles.messageInput}/><Text style={styles.sheetMuted}>A request stays pending until the recipient responds. It does not create membership or a purchase.</Text><Pressable accessibilityRole="button" onPress={() => void submitRequest()} disabled={(section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')} style={[styles.submit, ((section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')) && styles.disabled]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Send Request</Text>}</Pressable></> : null}</View></View></Modal>
     <Modal visible={Boolean(detailItem)} transparent animationType="fade" onRequestClose={() => setDetailItem(null)}><View style={styles.scrim}><View style={styles.detailSheet}><Pressable accessibilityRole="button" onPress={() => setDetailItem(null)} style={styles.closeDetail}><Ionicons name="close" size={21} color={Colors.textMuted}/></Pressable>{detailItem ? <><Text style={styles.sheetTitle}>{displayName(detailItem)}</Text><Text style={styles.sheetSub}>{detailItem.kind === 'person' ? [detailItem.person.profile?.degree, detailItem.person.profile?.branch, detailItem.person.profile?.college].filter(Boolean).join(' Â· ') : [detailItem.post.category, detailItem.post.author.name].filter(Boolean).join(' Â· ')}</Text><ScrollView style={{ maxHeight: 360 }}><Text style={styles.detailBody}>{detailItem.kind === 'person' ? detailItem.person.profile?.shortBio || 'No public biography has been added.' : detailItem.post.content}</Text>{detailItem.kind === 'person' ? <Text style={styles.detailBody}>{unique(detailItem.person.skills).join(' Â· ')}</Text> : <Text style={styles.detailBody}>{unique(detailItem.post.skills || []).join(' Â· ')}</Text>}</ScrollView></> : null}</View></View></Modal>
-    <Modal visible={Boolean(createKind)} transparent animationType="slide" onRequestClose={() => { if (!createBusy) setCreateKind(''); }}><View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{createKind === 'opening' ? 'Add teammate role' : editingServiceId ? 'Edit service' : 'Add service'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close form" disabled={createBusy} onPress={() => setCreateKind('')}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" style={styles.createFields}>
+    <Modal visible={Boolean(createKind)} transparent animationType="slide" onRequestClose={() => { if (!createBusy) setCreateKind(''); }}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{createKind === 'opening' ? 'Add teammate role' : editingServiceId ? 'Edit service' : 'Add service'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close form" disabled={createBusy} onPress={() => setCreateKind('')}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" style={styles.createFields}>
+      {createKind === 'opening' ? <><Text style={styles.inputLabel}>Your team</Text>{teamsLoading ? <ActivityIndicator color={Colors.primary}/> : ownedTeams.length ? <View style={styles.teamChoices}>{ownedTeams.map((team) => <Pressable key={team.id} accessibilityRole="radio" accessibilityState={{ checked: formTeamId === team.id }} onPress={() => setFormTeamId(team.id)} style={[styles.teamChoice, formTeamId === team.id && styles.teamChoiceSelected]}><Text style={styles.teamChoiceText}>{team.title}</Text></Pressable>)}</View> : <><Text style={styles.sheetMuted}>Create a team before publishing a teammate role.</Text><Pressable accessibilityRole="button" onPress={() => { setCreateKind(''); router.push('/teams/create' as never); }} style={styles.teamChoice}><Text style={styles.teamChoiceText}>Create team</Text></Pressable></>}</> : null}
       <Text style={styles.inputLabel}>{createKind === 'opening' ? 'Project or team name' : 'Service title'}</Text><TextInput value={formTitle} onChangeText={setFormTitle} maxLength={120} placeholder={createKind === 'opening' ? 'e.g. Campus navigation app' : 'e.g. Web development'} placeholderTextColor={Colors.textMuted} style={styles.formInput}/>
       {createKind === 'service' ? <><Text style={styles.inputLabel}>Category</Text><ServiceCategoryPicker value={formCategory} preserveExistingId={editingServiceId ? formCategory : undefined} onChange={setFormCategory}/></> : <><Text style={styles.inputLabel}>Role required</Text><TextInput value={formRole} onChangeText={setFormRole} maxLength={120} placeholder="e.g. UI designer" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></>}
       <Text style={styles.inputLabel}>Description</Text><TextInput value={formDescription} onChangeText={setFormDescription} maxLength={2000} multiline placeholder="What are you offering or building?" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.formTextarea]}/>
@@ -540,7 +550,7 @@ export default function ConnectExperience() {
       <VisibilitySelector compactSegmented value={formVisibility} onChange={setFormVisibility} />
       {createError ? <Text accessibilityRole="alert" style={styles.formError}>{createError}</Text> : null}
       <Pressable accessibilityRole="button" disabled={createBusy} onPress={() => void submitContribution()} style={[styles.submit, createBusy && styles.disabled]}>{createBusy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>{editingServiceId ? 'Save changes' : createKind === 'opening' ? 'Publish role' : 'Publish service'}</Text>}</Pressable>
-    </ScrollView></View></View></Modal>
+    </ScrollView></KeyboardAvoidingView></View></Modal>
   </SafeAreaView>;
 }
 
@@ -673,6 +683,10 @@ const styles = StyleSheet.create({
   closeDetail: { alignSelf: 'flex-end', width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   detailBody: { color: Colors.textSecondary, fontSize: 14, lineHeight: 22, marginTop: 14 },
   createFields: { marginTop: 4 },
+  teamChoices: { gap: 8 },
+  teamChoice: { minHeight: 44, justifyContent: 'center', borderRadius: 11, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 12, marginTop: 5 },
+  teamChoiceSelected: { borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
+  teamChoiceText: { color: Colors.textPrimary, fontSize: 13 },
   formInput: { minHeight: 44, borderWidth: 1, borderColor: Colors.border, borderRadius: 11, backgroundColor: Colors.background, color: Colors.textPrimary, paddingHorizontal: 12, fontSize: 13 },
   formTextarea: { minHeight: 90, textAlignVertical: 'top', paddingTop: 11 },
   formError: { color: Colors.error, fontSize: 12, lineHeight: 18, marginTop: 10 },
