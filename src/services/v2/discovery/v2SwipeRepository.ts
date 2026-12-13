@@ -62,7 +62,7 @@ export const v2SwipeRepository = {
     const openContents = contents.filter((content) => {
       if (content.content_type === 'team_opening') {
         const detail = teamOpeningById.get(content.id);
-        return Boolean(detail?.team_id) && detail?.opening_status === 'open' && (!detail.application_deadline || Date.parse(detail.application_deadline) > Date.now());
+        return detail?.opening_status === 'open' && (!detail.application_deadline || Date.parse(detail.application_deadline) > Date.now());
       }
       if (content.content_type === 'idea') return ideaById.get(content.id)?.collaboration_open === true;
       if (content.content_type === 'project') return projectById.get(content.id)?.collaboration_open === true;

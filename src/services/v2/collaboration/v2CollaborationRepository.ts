@@ -121,7 +121,7 @@ export const v2CollaborationRepository = {
       roles = roleTitle ? [roleTitle] : [];
       deadline = detail.data?.application_deadline || null;
       positions = detail.data?.positions_available ?? null;
-      if (detail.data?.opening_status !== 'open' || !detail.data?.team_id) reason = 'not_open';
+      if (detail.data?.opening_status !== 'open') reason = 'not_open';
       else if (deadline && Date.parse(deadline) <= Date.now()) reason = 'deadline_passed';
       else { open = true; reason = 'open'; }
       const skills = await v2.from('content_skills').select('skill_id').eq('content_id', id).eq('relationship_type', 'required');
@@ -250,7 +250,13 @@ export const v2CollaborationRepository = {
     if (target.contentType === 'team_opening') {
       const opening = await v2.from('team_opening_details').select('team_id').eq('content_id', contentId).maybeSingle();
       if (opening.error) throw opening.error;
-      if (!opening.data?.team_id) return [];
+      if (!opening.data) return [];
+      if (!opening.data.team_id) {
+        const { data, error } = await v2.from('content_collaborators').select('user_id,role,joined_at')
+          .eq('content_id', contentId).order('joined_at', { ascending: false }).limit(100);
+        if (error) throw error;
+        return (data || []).map((row) => ({ userId: row.user_id, role: row.role, joinedAt: row.joined_at, relationship: 'content_collaborator' as const }));
+      }
       const userId = await currentUserId();
       const membership = await v2.from('team_members').select('user_id,role,joined_at').eq('team_id', opening.data.team_id).eq('user_id', userId).maybeSingle();
       if (membership.error) throw membership.error;

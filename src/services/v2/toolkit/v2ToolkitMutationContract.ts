@@ -53,3 +53,31 @@ type ToolkitMutationClient = {
 export function toolkitMutationRpc() {
   return v2ReadRepository.schema() as unknown as ToolkitMutationClient;
 }
+
+/** Live DB adds submitted_by to tool_offers; generated types in this checkout predate it. */
+export type OwnerScopedOfferRow = {
+  id: string;
+  tool_id: string;
+  title: string;
+  description: string | null;
+  eligibility: string | null;
+  redemption_url: string | null;
+  expires_at: string | null;
+  last_verified_at: string | null;
+  verification_status: string;
+  submitted_by: string;
+};
+
+type OwnerOfferResult = { data: OwnerScopedOfferRow[] | null; error: PostgrestError | null };
+type OwnerOfferQuery = PromiseLike<OwnerOfferResult> & {
+  eq(column: 'id', value: string): OwnerOfferQuery;
+  eq(column: 'tool_id', value: string): OwnerOfferQuery;
+  order(column: 'id', options: { ascending: boolean }): OwnerOfferQuery;
+  limit(count: number): PromiseLike<OwnerOfferResult>;
+};
+type OwnerOfferSelect = { eq(column: 'submitted_by', value: string): OwnerOfferQuery };
+type OwnerOfferClient = { from(table: 'tool_offers'): { select(columns: string): OwnerOfferSelect } };
+
+export function ownerScopedOfferRead() {
+  return v2ReadRepository.schema() as unknown as OwnerOfferClient;
+}

@@ -143,7 +143,7 @@ export default function TeamDetailScreen() {
 
         {/* Current Roster */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>CURRENT TEAM ROSTER ({team.members.length})</Text>
+          <Text style={styles.sectionTitle}>TEAM MEMBERS VISIBLE TO YOU ({team.members.length})</Text>
           <View style={styles.membersList}>
             {team.members.map((m) => (
               <View key={m.id} style={styles.memberRow}>

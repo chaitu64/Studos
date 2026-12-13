@@ -7,6 +7,7 @@ import { v2ReadRepository } from './v2/core/v2ReadRepository';
 import { requireV2WriteAuthority } from './v2/core/v2WriteAuthority';
 import { v2FeedRepository } from './v2/content/v2FeedRepository';
 import { v2CollaborationRepository } from './v2/collaboration/v2CollaborationRepository';
+import { v2TeamRepository } from './v2/teams/v2TeamRepository';
 
 type Entity = 'ideas' | 'teams';
 const ownerColumn: Record<Entity, 'author_id' | 'owner_id'> = { ideas: 'author_id', teams: 'owner_id' };
@@ -33,18 +34,23 @@ export const sharedContentService = {
       if (!data || data.length < 500) break;
     }
     const ownerIds = [...new Set(rows.map((row) => row[ownerColumn]).filter(Boolean))];
-    const teamMemberResult = entity === 'teams' && rows.length ? await db.from('team_members').select('team_id,user_id,role').in('team_id', rows.map((row) => row.id)) : { data: [], error: null };
-    if (teamMemberResult.error) throw teamMemberResult.error;
-    const memberIds = (teamMemberResult.data || []).map((row: any) => row.user_id);
-    const teamApplicationResult = entity === 'teams' && user && rows.length ? await db.from('team_applications').select('id,team_id,applicant_id,requested_role,message,status,created_at').in('team_id', rows.map((row) => row.id)) : { data: [], error: null };
-    if (teamApplicationResult.error) throw teamApplicationResult.error;
-    const applicantIds = (teamApplicationResult.data || []).map((row: any) => row.applicant_id);
-    const profileIds = [...new Set([...ownerIds, ...memberIds, ...applicantIds])];
+    // Team identity remains shared in public.teams. The old public roster and
+    // application relations are absent from the active API; V2 exposes only
+    // the signed-in user's own memberships.
+    const memberships = entity === 'teams' && user && rows.length ? await v2TeamRepository.myMemberships() : [];
+    const rowIds = new Set(rows.map((row) => row.id));
+    const visibleMemberships = memberships.filter((membership) => rowIds.has(membership.team_id));
+    const membershipsByTeam = new Map<string, typeof visibleMemberships>();
+    for (const membership of visibleMemberships) {
+      const teamMemberships = membershipsByTeam.get(membership.team_id) || [];
+      teamMemberships.push(membership);
+      membershipsByTeam.set(membership.team_id, teamMemberships);
+    }
+    const memberIds = visibleMemberships.map((membership) => membership.user_id);
+    const profileIds = [...new Set([...ownerIds, ...memberIds])];
     const profiles = profileIds.length ? await db.from('profiles').select('id:auth_user_id,first_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
     if (profiles.error) throw profiles.error;
     const byId = new Map((profiles.data || []).map((profile: any) => [profile.id, profile]));
-    const engagement = new Map<string, any>();
-    for (const application of teamApplicationResult.data || []) if ((application as any).applicant_id === user?.id) engagement.set((application as any).team_id, { myApplicationStatus: (application as any).status, myApplicationRole: (application as any).requested_role });
     // A team remains visible to its owner even when the owner's personal
     // "Open to Teams" discovery preference is off.
     const visibleRows = entity === 'teams' ? rows.filter((row) => row[ownerColumn] === user?.id || Boolean((byId.get(row[ownerColumn]) as any)?.open_to_teams)) : rows;
@@ -52,7 +58,7 @@ export const sharedContentService = {
       const profile: any = byId.get(row[ownerColumn]) || {};
       const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Student';
       const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
-      const mapped: any = { ...payload, ...engagement.get(row.id), id: row.id, title: payload.title || row.title, visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at };
+      const mapped: any = { ...payload, id: row.id, title: payload.title || row.title, visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at };
       if (entity === 'teams') {
         mapped.name = payload.name || row.title;
         mapped.tagline = payload.tagline || '';
@@ -60,11 +66,11 @@ export const sharedContentService = {
         mapped.projectDomain = payload.projectDomain || '';
         mapped.openRoles = Array.isArray(payload.openRoles) ? payload.openRoles : [];
         const lead = { id: row[ownerColumn], identity: { type: 'real' as const, id: row[ownerColumn] }, name, avatar: profile.avatar_url || '', role: profile.branch || '', isLead: true };
-        mapped.members = [lead, ...(teamMemberResult.data || []).filter((member: any) => member.team_id === row.id && member.user_id !== row[ownerColumn] && Boolean((byId.get(member.user_id) as any)?.open_to_teams)).map((member: any) => { const memberProfile: any = byId.get(member.user_id) || {}; return { id: member.user_id, identity: { type: 'real' as const, id: member.user_id }, name: [memberProfile.first_name, memberProfile.last_name].filter(Boolean).join(' ') || 'Student', avatar: memberProfile.avatar_url || '', role: member.role || memberProfile.branch || 'Member', isLead: false }; })];
+        mapped.members = [lead, ...(membershipsByTeam.get(row.id) || []).filter((membership) => membership.user_id !== row[ownerColumn]).map((membership) => {
+          const memberProfile: any = byId.get(membership.user_id) || {};
+          return { id: membership.user_id, identity: { type: 'real' as const, id: membership.user_id }, name: [memberProfile.first_name, memberProfile.last_name].filter(Boolean).join(' ') || 'Student', avatar: memberProfile.avatar_url || '', role: membership.role || memberProfile.branch || 'Member', isLead: false };
+        })];
         mapped.lead = lead;
-        const visibleApplications = (teamApplicationResult.data || []).filter((application: any) => application.team_id === row.id && Boolean((byId.get(application.applicant_id) as any)?.open_to_teams));
-        mapped.applicantCount = row[ownerColumn] === user?.id ? visibleApplications.length : undefined;
-        mapped.applications = row[ownerColumn] === user?.id ? visibleApplications.map((application: any) => { const applicant: any = byId.get(application.applicant_id) || {}; return { id: application.id, applicantId: application.applicant_id, applicantName: [applicant.first_name, applicant.last_name].filter(Boolean).join(' ') || 'Student', applicantAvatar: applicant.avatar_url || '', applicantRole: applicant.branch || applicant.degree || 'Student', requestedRole: application.requested_role || undefined, message: application.message || '', status: application.status, createdAt: application.created_at }; }) : [];
       }
       return mapped;
     }) as T[];

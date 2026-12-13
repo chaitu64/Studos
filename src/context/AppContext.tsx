@@ -164,7 +164,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(needs.has('students') ? [{ key: 'students', table: 'profiles', run: () => sharedContentService.students() }] : []),
       ...(needs.has('services') ? [{ key: 'services', table: 'services', run: () => studentServicesService.list() }] : []),
       ...(needs.has('ideas') ? [{ key: 'ideas', table: 'ideas', run: () => getIdeas({ limit: 30 }).then((result) => result.items.map(toAppIdea)) }] : []),
-      ...(needs.has('teams') ? [{ key: 'teams', table: 'teams,team_members,team_applications', run: () => sharedContentService.list<TeamListing>('teams') }] : []),
+      ...(needs.has('teams') ? [{ key: 'teams', table: 'public.teams,public.profiles,studos_v2.team_members', run: () => sharedContentService.list<TeamListing>('teams') }] : []),
       ...(needs.has('posts') ? [{ key: 'posts', table: 'studos_v2.contents', run: () => postService.feed(1, 20).then((result) => result.posts) }] : []),
       ...(needs.has('conversations') ? [{ key: 'conversations', table: 'conversation_members,conversations,messages', run: () => dataService.getConversations() }] : []),
       ...(needs.has('opportunities') ? [{ key: 'opportunities', table: 'external opportunities', run: () => dataService.getOpportunities() }] : []),

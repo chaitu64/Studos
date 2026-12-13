@@ -14,7 +14,10 @@ type OpeningRpc = {
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function checkedId(id: string) { if (!uuid.test(id)) throw new Error('Invalid V2 teammate role ID.'); return id; }
-function rpc(): OpeningRpc { return v2ReadRepository.schema().rpc as unknown as OpeningRpc; }
+function rpc(): OpeningRpc {
+  const schema = v2ReadRepository.schema();
+  return schema.rpc.bind(schema) as unknown as OpeningRpc;
+}
 async function approvedUser() {
   requireV2WriteAuthority('team_opening');
   const { data: { user }, error } = await requireSupabase().auth.getUser();

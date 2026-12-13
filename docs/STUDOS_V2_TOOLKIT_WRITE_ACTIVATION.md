@@ -13,15 +13,17 @@ The Toolkit UI and repository now also use the four deployed RPC signatures supp
 
 The Home-independent Toolkit form now loads V2 categories, stores the selected category UUID, accepts an optional HTTPS logo URL, and sends both through `submit_tool_with_details`. It reloads the returned tool by UUID and `submitted_by`, then compares the saved submitted values and category relationship before reporting success. The form retains entered values on errors and avoids an immediate duplicate press. Owner tools show their actual verification status and can be opened in an edit draft.
 
-The detail route now provides a student-offer preparation form, and the repository has submit/update methods wired to the supplied offer RPCs with ID/readback/value checks. Mutations remain disabled. An owner edit action is not exposed because the available catalog/type snapshot has no offer submitter column and documents verified-only offer reads; there is no verified owner-scoped way to list the current user's offers. The legacy generated database types and catalog available in this checkout do not contain the four new functions, and the local Supabase CLI is unavailable, so the generated contract was not altered or represented as freshly generated.
+The detail route now shows the authenticated user's own offers by filtering `tool_offers.submitted_by` to the current Auth user; the My Submissions screen lists each offer and its actual moderation state. Selecting one opens the owner edit form, backed by `update_submitted_tool_offer`. This read follows the live `tool_offer_submitter_read` policy confirmed by the owner. The new offer read and edit behavior is implemented, but the write gate remains closed pending runtime authorization tests.
+
+The legacy generated database types and local catalog predate the four RPCs and the `tool_offers.submitted_by` column. There is no installed Supabase CLI, project-ref link, or Supabase access-token environment variable in this workspace, so official type regeneration is blocked. A narrow temporary type adapter documents the owner column and RPC arguments supplied/confirmed by the owner; it must be replaced by CLI-generated types once authenticated CLI access is configured.
 
 ### Current write gates and test status
 
-- The existing development-only Submit Tool gate remains `__DEV__ && EXPO_PUBLIC_STUDOS_TEST_ALLOW_WRITES === 'true'`. It applies only to tool submission.
-- Tool edit and offer submit/edit have separate hard-off constants. They remain false until authenticated persistence, owner visibility/readback, anonymous denial, and second-account authorization tests pass.
+- Tool submit, tool edit, offer submit, and offer edit are all hard-disabled by independent constants pending authenticated persistence/readback, anonymous denial, and cross-account authorization tests. The old local development override no longer enables this newly deployed RPC contract.
+- Tool edit and offer submit/edit each use separate hard-off constants; all remain false pending authenticated persistence, owner readback, anonymous denial, and second-account authorization tests.
 - Toolkit review, bookmark, and report operations remain behind the existing broad false gate.
-- No authenticated session, synthetic two-account staging access, or live catalog/API test was available during this implementation. No RPC was called and no database record was created or changed.
-- Offer owner visibility cannot be proved from the stale catalog: its old policies only documented verified offer visibility. The client does not query pending/rejected offer rows until a verified owner-scoped read contract is available; do not weaken RLS to fix this from the client.
+- No authorized staging write context or synthetic second-account session was available. `.env.test.local` disables writes and points at the application project while app-project writes are disallowed, so it was not used for mutations. The live RPC/policy facts in this update are owner-confirmed, not independently queried. No RPC was called and no database record was created or changed.
+- Owner offer reads now use the owner-confirmed `submitted_by = auth.uid()` RLS policy and always add the same `submitted_by` equality filter in the repository. This policy was not independently queried in this environment; live API verification remains NOT RUN.
 - The supplied RPC signatures do not include an idempotency key. The UI suppresses concurrent repeated taps, but a timeout after server commit cannot be made transactionally idempotent by the client alone.
 
 ### Files changed in this update
@@ -39,16 +41,28 @@ The detail route now provides a student-offer preparation form, and the reposito
 | Check | Result |
 |---|---|
 | TypeScript (`npx.cmd tsc --noEmit -p tsconfig.json`) | PASS |
-| Expo web export to `.tmp-toolkit-export-final-20261213` | PASS after final source changes; route bundle completed |
+| Expo web export to `.tmp-toolkit-export-activation-20261213` | PASS after final source changes; route bundle completed |
 | ESLint (`npm.cmd run lint`) | PASS on rerun after deferring category loading from the effect |
-| Expo Doctor | PASS, 20/20 |
+| Expo Doctor | PASS, 20/20 after sandbox network failure was retried with network access |
 | Authenticated create/update/offer persistence | NOT RUN; no authenticated staging session |
 | Cross-account ownership denial | NOT RUN; no second synthetic test account/session |
 | Anonymous RPC denial and deployed EXECUTE grants for new RPCs | NOT RUN; latest local catalog predates the four RPCs |
-| Offer owner-visible pending/rejected rows | BLOCKED; local contract lacks an owner column/policy, and the new live RLS was not available to inspect |
+| Owner-scoped offer read and edit form | IMPLEMENTED from owner-confirmed `submitted_by` and RLS contract; authenticated API result NOT RUN |
 | Official Supabase type regeneration | BLOCKED; `supabase` CLI/link/auth is not available in the workspace |
 
 The final `git diff --check` completed with no whitespace errors; Git emitted only line-ending normalization notices for existing working-tree files. A later path-scoped `git diff --stat` could not run because Git reported a dubious-ownership/safe-directory restriction; no global Git configuration was changed.
+
+### Fresh validation rerun
+
+| Check | Result |
+|---|---|
+| TypeScript (`npx.cmd tsc --noEmit -p tsconfig.json`) | PASS |
+| ESLint (`npm.cmd run lint`) | PASS, 0 errors and 1 warning at `src/components/connect/V2TeammatesExperience.tsx:80` |
+| Expo Doctor (`npx.cmd expo-doctor`) | PASS, 20/20 |
+| Existing Node tests (`node --test`) | PASS, 13 passed, 1 staging test skipped, 0 failed |
+| Toolkit authenticated submit/edit/offer persistence and ownership checks | NOT RUN; the available test configuration is not authorized for writes |
+
+The remainder of this file records the previous activation attempt and is superseded by the 2026-12-13 update above. The current state has all four new mutation gates closed; the old development override does not activate them.
 
 ## Result
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,9 +12,10 @@ import { v2ToolkitRepository, type ToolkitOffer } from '../../services/v2/toolki
 import { V2_TOOL_OFFER_DATABASE_WRITES_APPROVED } from '../../services/v2/toolkit/v2ToolkitFlags';
 
 export default function ToolkitToolDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; offerId?: string }>();
   const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { tool, reviews, myReview, reviewSummary, bookmarked, bookmarkError, loading, loadingMoreReviews, reviewHasMore, error, refresh, loadMoreReviews } = useV2ToolDetails(rawId || null);
+  const requestedOfferId = Array.isArray(params.offerId) ? params.offerId[0] : params.offerId;
+  const { tool, reviews, myReview, myOffers, myOffersError, reviewSummary, bookmarked, bookmarkError, loading, loadingMoreReviews, reviewHasMore, error, refresh, loadMoreReviews } = useV2ToolDetails(rawId || null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
@@ -26,6 +27,7 @@ export default function ToolkitToolDetailScreen() {
   const [offerExpiry, setOfferExpiry] = useState('');
   const [offerSubmitting, setOfferSubmitting] = useState(false);
   const offerSubmittingRef = React.useRef(false);
+  const autoEditOffer = useRef<string | null>(null);
   const [rating, setRating] = useState(5);
   const [useCase, setUseCase] = useState('');
   const [reviewText, setReviewText] = useState('');
@@ -46,6 +48,14 @@ export default function ToolkitToolDetailScreen() {
     setEditingOfferId(offer?.id || null); setOfferTitle(offer?.title || ''); setOfferDescription(offer?.description || '');
     setOfferEligibility(offer?.eligibility || ''); setOfferUrl(offer?.redemption_url || ''); setOfferExpiry(offer?.expires_at || ''); setOfferOpen(true);
   };
+  useEffect(() => {
+    if (!loading && requestedOfferId && requestedOfferId !== autoEditOffer.current) {
+      const ownOffer = myOffers.find((offer) => offer.id === requestedOfferId);
+      if (ownOffer) void Promise.resolve().then(() => {
+        if (autoEditOffer.current !== requestedOfferId) { autoEditOffer.current = requestedOfferId; openOfferForm(ownOffer); }
+      });
+    }
+  }, [loading, myOffers, requestedOfferId]);
   const saveOffer = async () => {
     if (!tool || offerSubmittingRef.current) return;
     offerSubmittingRef.current = true; setOfferSubmitting(true);
@@ -81,7 +91,7 @@ export default function ToolkitToolDetailScreen() {
       {tool.categories.length ? <View style={styles.block}><Text style={styles.sectionTitle}>Categories</Text><View style={styles.chips}>{tool.categories.map((category) => <Text key={category.id} style={styles.chip}>{category.name}</Text>)}</View></View> : null}
       <View style={styles.actions}><Pressable accessibilityRole="link" accessibilityState={{ disabled: !websiteUrl }} disabled={!websiteUrl} onPress={() => void openExternal(websiteUrl)} style={[styles.primaryButton, !websiteUrl && styles.disabled]}><Ionicons name="open-outline" size={16} color={Colors.textOnPrimary}/><Text style={styles.primaryText}>Official website</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setReportOpen(true)} style={styles.secondaryButton}><Ionicons name="flag-outline" size={16} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Report issue</Text></Pressable></View>
 
-      <View style={styles.block}><View style={styles.reviewHeading}><Text style={styles.sectionTitle}>Student offers</Text><Pressable accessibilityRole="button" onPress={() => openOfferForm()} style={styles.smallButton}><Text style={styles.smallButtonText}>Prepare offer</Text></Pressable></View>{tool.activeOffers.length ? tool.activeOffers.map((offer) => <OfferCard key={offer.id} offer={offer} openExternal={openExternal}/>) : <Text style={styles.muted}>No verified active offers are visible for this tool.</Text>}{!V2_TOOL_OFFER_DATABASE_WRITES_APPROVED ? <Text style={styles.muted}>Offer submit/edit is connected to V2 but locked pending authenticated ownership and cross-account tests. Pending offers are not queried here because the available schema contract does not identify an offer owner; private submissions are not exposed without an owner-scoped RLS read.</Text> : null}</View>
+      <View style={styles.block}><View style={styles.reviewHeading}><Text style={styles.sectionTitle}>Student offers</Text><Pressable accessibilityRole="button" onPress={() => openOfferForm()} style={styles.smallButton}><Text style={styles.smallButtonText}>Submit offer</Text></Pressable></View>{tool.activeOffers.length ? tool.activeOffers.map((offer) => <OfferCard key={offer.id} offer={offer} openExternal={openExternal}/>) : <Text style={styles.muted}>No verified active offers are visible for this tool.</Text>}{myOffersError ? <Text accessibilityRole="alert" style={styles.error}>Your offers could not be loaded: {myOffersError}</Text> : myOffers.length ? <><Text style={styles.label}>Your submissions</Text>{myOffers.map((offer) => <View key={offer.id} style={styles.statusCard}><Text style={styles.statusTitle}>{offer.title}</Text><Text style={styles.muted}>{offer.verification_status === 'pending' ? 'Pending' : offer.verification_status === 'verified' ? 'Verified' : 'Rejected'}</Text><Pressable accessibilityRole="button" onPress={() => openOfferForm(offer)} style={styles.editButton}><Text style={[styles.smallButtonText, !V2_TOOL_OFFER_DATABASE_WRITES_APPROVED && styles.disabledText]}>{V2_TOOL_OFFER_DATABASE_WRITES_APPROVED ? 'Edit offer' : 'Edit unavailable pending authorization tests'}</Text></Pressable></View>)}</> : null}{!V2_TOOL_OFFER_DATABASE_WRITES_APPROVED ? <Text style={styles.muted}>Offer writes are connected to V2 but remain disabled pending authenticated persistence and cross-account tests.</Text> : null}</View>
 
       <View style={styles.block}>
         <View style={styles.reviewHeading}><View style={{ flex: 1 }}><Text style={styles.sectionTitle}>Reviews</Text><Text style={styles.muted}>Only approved reviews for verified tools appear here.</Text></View><Pressable accessibilityRole="button" onPress={openReviewForm} style={styles.smallButton}><Text style={styles.smallButtonText}>{myReview ? 'Edit review' : 'Write review'}</Text></Pressable></View>

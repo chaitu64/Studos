@@ -47,12 +47,12 @@ No administrative authorization source for tool/offer verification was establish
 Current source paths still use shared `public` infrastructure:
 
 - `AppContext.createTeam` calls `sharedContentService.create('teams', ...)`.
-- Team listing reads `public.teams`, `public.team_members`, and `public.team_applications` through the shared service.
+- Team listing reads shared team identity from `public.teams` and `public.profiles`; visible membership comes from the authenticated user's self-scoped `studos_v2.team_members` rows. It no longer queries the unavailable `public.team_members` or `public.team_applications` relations.
 - Applying inserts into `public.team_applications`.
 - Decisions call `public.respond_to_team_application_021`.
 - `v2TeamRepository` reads public team identity plus V2 `team_members`/opening records, but its formal team mutation methods throw “unavailable” because no reviewed V2 RPC exists.
 
-The supplied catalog confirms `public.teams` and `studos_v2.team_members`; the latter has only authenticated SELECT privilege and a self-read policy. The V2 relation listing contains neither a V2 formal `teams` entity nor a V2 application relation. The catalog does not list `public.team_applications` or `public.respond_to_team_application_021`, despite their use in source. This is a source/catalog mismatch that must be resolved with a refreshed catalog before any migration/backfill. No team identifiers, application statuses, or historical records were changed.
+The supplied catalog confirms `public.teams` and `studos_v2.team_members`; the latter has only authenticated SELECT privilege and a self-read policy. The V2 relation listing contains neither a V2 formal `teams` entity nor a V2 application relation. The catalog does not list `public.team_members`, `public.team_applications`, or `public.respond_to_team_application_021`, despite the legacy write paths in source. The active team listing no longer reads those missing public relations, eliminating the `PGRST205` read warnings without treating missing application data as an empty result. Legacy application writes remain unsupported until a reviewed V2 contract exists. No team identifiers, application statuses, or historical records were changed.
 
 Consequently, team creation, editing, archival, applications, decisions, roster authorization, and transactional capacity enforcement are **not cut over to V2**. Do not enable V2 team writes or remove the current shared path until a reviewed V2 model/RPC set exists, exact legacy tables are confirmed, migration mapping/counts are validated, and concurrency/cross-account tests pass.
 

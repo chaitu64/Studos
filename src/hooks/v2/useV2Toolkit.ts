@@ -99,6 +99,8 @@ export function useV2ToolDetails(toolId: string | null) {
   const [reviewCursor, setReviewCursor] = useState<ToolkitCursor | null>(null);
   const [reviewHasMore, setReviewHasMore] = useState(false);
   const [myReview, setMyReview] = useState<Awaited<ReturnType<typeof v2ToolkitRepository.myReview>>>(null);
+  const [myOffers, setMyOffers] = useState<Awaited<ReturnType<typeof v2ToolkitRepository.mySubmittedOffers>>>([]);
+  const [myOffersError, setMyOffersError] = useState('');
   const [reviewSummary, setReviewSummary] = useState<ToolkitReviewSummary | null>(null);
   const [bookmarked, setBookmarked] = useState(false);
   const [bookmarkError, setBookmarkError] = useState('');
@@ -113,16 +115,17 @@ export function useV2ToolDetails(toolId: string | null) {
   const load = useCallback(async () => {
     const id = ++requestId.current;
     setLoadedKey(stateKey);
-    setLoading(true); setError(''); setBookmarkError(''); setReviews([]); setMyReview(null); setReviewSummary(null); setBookmarked(false);
+    setLoading(true); setError(''); setBookmarkError(''); setReviews([]); setMyReview(null); setMyOffers([]); setMyOffersError(''); setReviewSummary(null); setBookmarked(false);
     try {
       if (!accountId) throw new Error('Sign in to view Toolkit details.');
       if (!isV2Enabled('V2_TOOLKIT')) throw new Error('The V2 Student Toolkit preview is disabled.');
       if (!toolId) throw new Error('This Toolkit link is invalid.');
-      const [toolResult, reviewResult, ownReview] = await Promise.all([
+      const [toolResult, reviewResult, ownReview, ownOffers] = await Promise.all([
         v2ToolkitRepository.tool(toolId), v2ToolkitRepository.reviewPage(toolId), v2ToolkitRepository.myReview(toolId),
+        v2ToolkitRepository.mySubmittedOffers(toolId).then((offers) => ({ offers, error: '' }), (cause: unknown) => ({ offers: [], error: cause instanceof Error ? cause.message : 'Your offers could not be loaded.' })),
       ]);
       if (id !== requestId.current) return;
-      setTool(toolResult); setReviews(reviewResult.items); setReviewCursor(reviewResult.nextCursor); setReviewHasMore(reviewResult.hasMore); setMyReview(ownReview);
+      setTool(toolResult); setReviews(reviewResult.items); setReviewCursor(reviewResult.nextCursor); setReviewHasMore(reviewResult.hasMore); setMyReview(ownReview); setMyOffers(ownOffers.offers); setMyOffersError(ownOffers.error);
       const summaries = await v2ToolkitRepository.reviewSummaries([toolId]);
       if (id !== requestId.current) return;
       setReviewSummary(summaries[0] || null);
@@ -156,7 +159,7 @@ export function useV2ToolDetails(toolId: string | null) {
 
   const current = loadedKey === stateKey;
   return {
-    tool: current ? tool : null, reviews: current ? reviews : [], myReview: current ? myReview : null,
+    tool: current ? tool : null, reviews: current ? reviews : [], myReview: current ? myReview : null, myOffers: current ? myOffers : [], myOffersError: current ? myOffersError : '',
     reviewSummary: current ? reviewSummary : null,
     bookmarked: current && bookmarked, bookmarkError: current ? bookmarkError : '',
     loading: current ? loading : true, loadingMoreReviews: current && loadingMoreReviews,

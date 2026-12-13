@@ -26,6 +26,8 @@ export default function ToolkitSubmitScreen() {
   const [categoryError, setCategoryError] = useState('');
   const [editingToolId, setEditingToolId] = useState<string | null>(null);
   const [submissions, setSubmissions] = useState<ToolkitSubmission[]>([]);
+  const [offerSubmissions, setOfferSubmissions] = useState<Awaited<ReturnType<typeof v2ToolkitRepository.mySubmittedOffers>>>([]);
+  const [offerSubmissionsError, setOfferSubmissionsError] = useState('');
   const [submissionsOwner, setSubmissionsOwner] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,11 +40,15 @@ export default function ToolkitSubmitScreen() {
     const request = ++requestId.current;
     const currentAccountId = session?.user.id || null;
     setSubmissionsOwner(currentAccountId);
-    if (!enabled || !currentAccountId) { setSubmissions([]); setLoading(false); return; }
+    if (!enabled || !currentAccountId) { setSubmissions([]); setOfferSubmissions([]); setLoading(false); return; }
     setLoading(true); setError('');
     try {
-      const rows = await v2ToolkitRepository.mySubmissions();
-      if (request === requestId.current) setSubmissions(rows);
+      const [toolResult, offerResult] = await Promise.allSettled([v2ToolkitRepository.mySubmissions(), v2ToolkitRepository.mySubmittedOffers()]);
+      if (request === requestId.current) {
+        if (toolResult.status === 'fulfilled') setSubmissions(toolResult.value); else throw toolResult.reason;
+        if (offerResult.status === 'fulfilled') { setOfferSubmissions(offerResult.value); setOfferSubmissionsError(''); }
+        else { setOfferSubmissions([]); setOfferSubmissionsError(offerResult.reason instanceof Error ? offerResult.reason.message : 'Offer submissions could not be loaded.'); }
+      }
     } catch (cause) { if (request === requestId.current) setError(cause instanceof Error ? cause.message : 'Your submissions could not be loaded.'); }
     finally { if (request === requestId.current) setLoading(false); }
   }, [enabled, session]);
@@ -85,7 +91,7 @@ export default function ToolkitSubmitScreen() {
     const safeLogo = logoUrl.trim() ? safeExternalUrl(logoUrl) : null;
     if (logoUrl.trim() && (!safeLogo || !safeLogo.startsWith('https://'))) { Alert.alert('Check the logo URL', 'Enter a valid HTTPS image URL or leave it blank.'); return; }
     if (!categoryId || !categories.some((category) => category.id === categoryId)) { Alert.alert('Choose a category', 'Select a category loaded from the V2 Toolkit directory.'); return; }
-    if (!V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED) { Alert.alert('Submission unavailable', 'Tool submission requires a development build with EXPO_PUBLIC_STUDOS_TEST_ALLOW_WRITES=true. Nothing was submitted.'); return; }
+    if (!V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED) { Alert.alert('Submission unavailable', 'Tool submission is locked until authenticated V2 persistence and ownership tests pass. Your form entries are preserved.'); return; }
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -94,7 +100,7 @@ export default function ToolkitSubmitScreen() {
         : await v2ToolkitRepository.submitTool({ name: normalizedName, slug: normalizedSlug, websiteUrl: safeUrl, description: normalizedDescription, pricingModel: normalizedPricing || null, logoUrl: safeLogo, categoryId });
       if (submitted.submitted_by !== accountId) throw new Error('The saved tool owner did not match the signed-in account. Check your submissions before retrying.');
       setSubmissions((current) => [submitted, ...current.filter((row) => row.id !== submitted.id)]);
-      void loadSubmissions();
+      await loadSubmissions();
       const moderation = submitted.verification_status === 'pending' ? 'pending verification' : submitted.verification_status;
       Alert.alert(editingToolId ? 'Tool updated' : 'Tool submitted', `Saved to the V2 Toolkit with status: ${moderation}. It is not presented as a public listing until verified.`);
       if (!editingToolId) { setName(''); setSlug(''); setWebsiteUrl(''); setLogoUrl(''); setDescription(''); setPricingModel(''); }
@@ -119,12 +125,14 @@ export default function ToolkitSubmitScreen() {
       {categoriesLoading ? <ActivityIndicator color={Colors.primary}/> : categoryError ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.warning}>{categoryError}</Text><Pressable accessibilityRole="button" onPress={() => void loadCategories()}><Text style={styles.backText}>Retry</Text></Pressable></View> : categories.length ? <View style={styles.categoryList}>{categories.map((category) => <Pressable key={category.id} accessibilityRole="radio" accessibilityState={{ selected: categoryId === category.id }} onPress={() => setCategoryId(category.id)} style={[styles.category, categoryId === category.id && styles.categorySelected]}><Text style={[styles.categoryText, categoryId === category.id && styles.categoryTextSelected]}>{category.name}</Text></Pressable>)}</View> : <Text style={styles.warning}>No V2 Toolkit categories are visible. Retry or contact support; no category will be substituted.</Text>}
       <TextInput accessibilityLabel="Description" placeholder="What does this tool do?" placeholderTextColor={Colors.textMuted} value={description} onChangeText={setDescription} multiline style={[styles.input, styles.multiline]}/>
       <TextInput accessibilityLabel="Pricing model" placeholder="Pricing model (optional)" placeholderTextColor={Colors.textMuted} value={pricingModel} onChangeText={setPricingModel} style={styles.input}/>
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !enabled || !V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED || (editingToolId !== null && !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED) || !categoryId || submitting }} disabled={!enabled || !V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED || (editingToolId !== null && !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED) || !categoryId || submitting} onPress={() => void propose()} style={[styles.submit, ((!enabled || !V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED) || (editingToolId !== null && !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED) || !categoryId || submitting) && styles.disabled]}>{submitting ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>{editingToolId ? (V2_TOOL_EDIT_DATABASE_WRITES_APPROVED ? 'Save changes' : 'Edit unavailable pending authorization tests') : (V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED ? 'Submit tool' : 'Submit tool (disabled)')}</Text>}</Pressable>
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !enabled || !V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED || (editingToolId !== null && !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED) || !categoryId || submitting }} disabled={!enabled || !V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED || (editingToolId !== null && !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED) || !categoryId || submitting} onPress={() => void propose()} style={[styles.submit, ((!enabled || !V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED) || (editingToolId !== null && !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED) || !categoryId || submitting) && styles.disabled]}>{submitting ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>{editingToolId ? (V2_TOOL_EDIT_DATABASE_WRITES_APPROVED ? 'Save changes' : 'Edit unavailable pending authorization tests') : (V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED ? 'Submit tool' : 'Submit tool (awaiting authenticated verification)')}</Text>}</Pressable>
       {editingToolId ? <Pressable accessibilityRole="button" onPress={cancelEdit} style={styles.cancel}><Text style={styles.backText}>Cancel edit</Text></Pressable> : null}
       <Text style={styles.muted}>Student offer RPCs are connected in the V2 repository, but offer submissions remain unavailable until authenticated owner-readback and cross-account authorization tests pass.</Text>
 
       <View style={styles.submissionsHeader}><Text style={styles.sectionTitle}>Your submissions</Text><Pressable accessibilityRole="button" onPress={() => void loadSubmissions()}><Ionicons name="refresh-outline" size={18} color={Colors.primary}/></Pressable></View>
       {submissionsOwner !== accountId || loading ? <ActivityIndicator color={Colors.primary}/> : error ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.warning}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void loadSubmissions()}><Text style={styles.backText}>Retry</Text></Pressable></View> : submissions.length ? submissions.map((item) => <View key={item.id} style={styles.submission}><Text style={styles.submissionTitle}>{item.name}</Text><Text style={styles.status}>{item.verification_status === 'pending' ? 'Pending' : item.verification_status === 'verified' ? 'Verified' : 'Rejected'}</Text><Text style={styles.muted}>{new Date(item.created_at).toLocaleDateString()}</Text><Pressable accessibilityRole="button" onPress={() => startEdit(item)} style={styles.editButton}><Text style={[styles.backText, !V2_TOOL_EDIT_DATABASE_WRITES_APPROVED && styles.disabledText]}>{V2_TOOL_EDIT_DATABASE_WRITES_APPROVED ? 'Edit' : 'Edit draft (saving awaits authorization tests)'}</Text></Pressable></View>) : <Text style={styles.muted}>No submitted tools are visible for this account.</Text>}
+      <Text style={styles.sectionTitle}>Your student offers</Text>
+      {submissionsOwner !== accountId || loading ? null : offerSubmissionsError ? <Text accessibilityRole="alert" style={styles.warning}>Your offer submissions could not be loaded: {offerSubmissionsError}</Text> : offerSubmissions.length ? offerSubmissions.map((offer) => <View key={offer.id} style={styles.submission}><Text style={styles.submissionTitle}>{offer.title}</Text><Text style={styles.muted}>{offer.tool_name || 'Toolkit tool'}</Text><Text style={styles.status}>{offer.verification_status === 'pending' ? 'Pending' : offer.verification_status === 'verified' ? 'Verified' : 'Rejected'}</Text><Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/toolkit/[id]', params: { id: offer.tool_id, offerId: offer.id } })} style={styles.editButton}><Text style={styles.backText}>View / edit offer</Text></Pressable></View>) : <Text style={styles.muted}>No offer submissions are visible for this account.</Text>}
     </ScrollView>
   </SafeAreaView>;
 }
