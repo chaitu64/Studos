@@ -10,7 +10,8 @@ import { Colors, Typography, Spacing, BorderRadius } from '../constants/theme';
 import AcademicIdentityFields from '../components/academic/AcademicIdentityFields';
 import SearchableMultiSelect from '../components/academic/SearchableMultiSelect';
 import { interestSuggestions, normalizeSelections, skillSuggestions, validProfileUrl } from '../data/profileOptions';
-import { uploadProfileAvatar } from '../services/profileMediaService';
+import { uploadProfileAvatar } from '../services/shared/profiles/profileMediaService';
+import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '../services/v2/core/v2WriteAuthority';
 import { findAcademicProgram } from '../data/academicCatalog';
 
 type Fields = { first: string; middle: string; last: string; college: string; degree: string; branch: string; year: string; gradYear: string; duration: string; phone: string; avatar: string; bio: string; skills: string; interests: string; github: string; linkedin: string; portfolio: string; openToTeams: boolean };
@@ -160,6 +161,10 @@ export default function OnboardingRoute() {
     if (validation) { setError(validation); return; }
     if (step < 3) { setError(''); setStep((current) => current + 1); return; }
     if (!session) { setError('Your session has expired. Sign in again to save your profile.'); return; }
+    if (!V2_PROFILE_DATABASE_WRITES_APPROVED) {
+      setError('Profile setup is temporarily unavailable until the V2 profile update and private-field authorization are verified. Your entered information is still here; no profile or avatar upload was sent.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset) : avatarStoragePath;

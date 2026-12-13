@@ -26,9 +26,9 @@ import { Colors, Typography, BorderRadius } from '../../constants/theme';
 import { Avatar } from '../../components/ui/Avatar';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
-import { dataService } from '../../services/dataService';
-import { chatService } from '../../services/chatService';
-import { ChatMessage, ChatConversation } from '../../types';
+import { dataService } from '../../services/shared/dataService';
+import { chatService } from '../../services/shared/messaging/chatService';
+import { ChatMessage, ChatConversation } from '../../types/index';
 
 function formatMessageTime(value: string) {
   if (value === 'Just now') return value;

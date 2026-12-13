@@ -1,4 +1,4 @@
-import type { StudyResource } from '../types';
+import type { StudyResource } from '../types/index';
 
 export function appendUniqueResources(current: StudyResource[], incoming: StudyResource[]): StudyResource[] {
   const existingIds = new Set(current.map((item) => item.id));

@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography } from '../../constants/theme';
-import { requireSupabase } from '../../services/supabase';
+import { v2FeedRepository } from '../../services/v2/content/v2FeedRepository';
 
 type Opening = { id: string; event_name: string; role_title: string; description: string; skills_needed: string[] | null; openings: number; status: string; created_at: string };
 
@@ -18,11 +18,10 @@ export default function TeamOpeningDetailsScreen() {
     let active = true;
     void (async () => {
       try {
-        const { data, error: queryError } = await requireSupabase().from('team_openings').select('id,event_name,role_title,description,skills_needed,openings,status,created_at').eq('id', id).maybeSingle();
+        const item = await v2FeedRepository.detail(id);
         if (!active) return;
-        if (queryError) setError('This team role could not be loaded.');
-        else if (!data) setError('This team role is unavailable.');
-        else setOpening(data as Opening);
+        if (!item || item.content.content_type !== 'team_opening' || !item.teamOpening) setError('This team role is unavailable.');
+        else setOpening({ id: item.content.id, event_name: item.teamOpening.event_name, role_title: item.teamOpening.role_title, description: item.content.description, skills_needed: item.skills, openings: item.teamOpening.positions_available, status: item.teamOpening.opening_status, created_at: item.content.created_at });
       } catch {
         if (active) setError('This team role could not be loaded.');
       } finally { if (active) setLoading(false); }

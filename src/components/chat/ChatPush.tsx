@@ -1,10 +1,14 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
-import { requireSupabase } from '../../services/supabase';
+import { requireSupabase } from '../../services/shared/supabase';
+import { v2ReadRepository } from '../../services/v2/core/v2ReadRepository';
 
+/**
+ * Handles already-delivered push navigation only. V2 device registration is
+ * intentionally absent until an authorized V2 registration contract exists.
+ */
 export function ChatPush() {
   const { session, profileRouteState } = useAuth();
   const userId = session?.user.id;
@@ -23,37 +27,19 @@ export function ChatPush() {
             typeof data.conversationId !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(data.conversationId) ||
             handled === notification.identifier) return;
         handled = notification.identifier;
-        const { data: member, error } = await requireSupabase().from('conversation_members').select('conversation_id')
+        const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
+        if (authError || !active || user?.id !== userId) { handled = ''; return; }
+        const membership = await v2ReadRepository.schema().from('conversation_members').select('conversation_id')
           .eq('user_id', userId).eq('conversation_id', data.conversationId).maybeSingle();
         if (!active) return;
-        if (error) { handled = ''; return; }
+        if (membership.error) { handled = ''; return; }
         notifications.clearLastNotificationResponse();
-        if (member) router.navigate({ pathname: '/chat/[id]', params: { id: data.conversationId } });
+        if (membership.data) router.navigate({ pathname: '/chat/[id]', params: { id: data.conversationId } });
       };
       listeners.push(notifications.addNotificationResponseReceivedListener((response) => { void open(response); }));
       void open(notifications.getLastNotificationResponse());
-      const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-      if (!projectId) return;
-      await notifications.setNotificationChannelAsync('messages', { name: 'Messages', importance: notifications.AndroidImportance.HIGH });
-      if (!active || !(await import('expo-device')).isDevice) return;
-      const permission = await notifications.getPermissionsAsync();
-      if (!active || (!permission.granted && !(await notifications.requestPermissionsAsync()).granted)) return;
-      const register = async (devicePushToken?: import('expo-notifications').DevicePushToken) => {
-        const token = await notifications.getExpoPushTokenAsync({ projectId, devicePushToken });
-        if (!active) return;
-        const db = requireSupabase();
-        const { data } = await db.auth.getSession();
-        if (!active || data.session?.user.id !== userId) return;
-        const { error } = await db.rpc('register_chat_device', { device_token: token.data });
-        if (error) throw error;
-      };
-      if (!active) return;
-      listeners.push(notifications.addPushTokenListener((token) => {
-        void register(token).catch(() => console.warn('[STUDOS chat] Device registration unavailable'));
-      }));
-      await register();
     };
-    void run().catch(() => console.warn('[STUDOS chat] Android push unavailable'));
+    void run().catch(() => console.warn('[STUDOS chat] Push navigation unavailable'));
     return () => { active = false; listeners.forEach((listener) => listener.remove()); };
   }, [userId, profileRouteState]);
   return null;

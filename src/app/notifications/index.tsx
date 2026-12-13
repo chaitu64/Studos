@@ -16,7 +16,7 @@ import { safeBack } from '@/navigation/safeBack';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { useApp } from '../../context/AppContext';
-import type { NotificationItem } from '../../types';
+import type { NotificationItem } from '../../types/index';
 import { formatNotificationTimestamp } from '../../utils/notificationTime';
 
 export default function NotificationsScreen() {

@@ -19,8 +19,8 @@ import { OpportunityCard } from '../../components/cards/OpportunityCard';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { CardSkeleton } from '../../components/ui/Skeleton';
-import { Opportunity, OpportunityCategory } from '../../types';
-import { dataService } from '../../services/dataService';
+import { Opportunity, OpportunityCategory } from '../../types/index';
+import { dataService } from '../../services/shared/dataService';
 import { Header } from '../../components/navigation/Header';
 
 // The 8 Retained Categories (Cultural Events removed as required)

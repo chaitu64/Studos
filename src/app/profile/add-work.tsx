@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { PostComposerModal } from '../../components/modals/PostComposerModal';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import type { CommunityPost } from '../../types';
+import type { CommunityPost } from '../../types/index';
 
 type NewPost = Omit<CommunityPost, 'id' | 'createdAt' | 'createdAtTimestamp' | 'likesCount' | 'commentsCount' | 'author'>;
 

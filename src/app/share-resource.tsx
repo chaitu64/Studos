@@ -4,16 +4,20 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { createStudyResource, fetchResource, getStudyResourceByDriveId, ResourceInput, sanitizeResourceDatabaseError, updateStudyResource } from '../services/resourceApi';
-import { normalizeDriveUrl } from '../services/driveUrl';
+import { fetchResource, getStudyResourceByDriveId, ResourceInput, sanitizeResourceDatabaseError, updateStudyResource } from '../services/resourceApi';
+import { normalizeDriveUrl } from '../services/shared/storage/driveUrl';
 import { normalizeResourceLinkUrl } from '../services/studyResourceLinkValidation';
-import { notifyStudyResourceChanged } from '../services/studyResourceEvents';
-import { StudyResource, StudyResourceType, UserProfile } from '../types';
+import { notifyStudyResourceChanged } from '../services/shared/events/studyResourceEvents';
+import { StudyResource, StudyResourceType, UserProfile } from '../types/index';
 import { useApp } from '../context/AppContext';
-import { getStudentProfile } from '../services/profileService';
+import { getStudentProfile } from '../services/shared/profiles/profileService';
 import { resourceReaderRoute } from '../navigation/resourceReader';
 import { STUDY_RESOURCE_CATEGORIES } from '../utils/studyResourceCategories';
 import { VisibilitySelector, type ContentVisibility } from '../components/ui/VisibilitySelector';
+import { v2AcademicResourceRepository } from '../services/v2/academic/v2AcademicResourceRepository';
+import { toV2AcademicResource } from '../services/v2/academic/v2AcademicResourceAdapter';
+import { v2AcademicResourceWriteRepository } from '../services/v2/academic/v2AcademicResourceWriteRepository';
+import { runSingleFlight } from '../services/v2/services/submissionGuard.mjs';
 
 const semesters = ['1', '2', '3', '4', '5', '6', '7', '8'];
 type AcademicDetails = { college: string; degree: string; study_year: string };
@@ -27,7 +31,7 @@ const resourceErrorMessage = (cause: unknown): string => {
   const error = cause as { code?: string; message?: string } | null;
   switch (error?.code) {
     case '23505': return 'PDF already shared.';
-    case '42501': return 'Supabase denied this submission. Check the study resource INSERT policy for your account.';
+    case '42501': return 'Supabase denied this V2 resource operation. Confirm the authenticated RPC grant and authorization policy; no legacy-table fallback was attempted.';
     default: {
       const safe = sanitizeResourceDatabaseError(error);
       return [safe.message || 'Could not save this PDF. Check your connection and try again.', safe.code && `Supabase ${safe.code}`].filter(Boolean).join(' · ');
@@ -37,7 +41,9 @@ const resourceErrorMessage = (cause: unknown): string => {
 
 export default function ShareResourceScreen() {
   const { user, refreshAll } = useApp();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, source: routeSource } = useLocalSearchParams<{ id?: string; source?: string | string[] }>();
+  const source = Array.isArray(routeSource) ? routeSource[0] : routeSource;
+  const v2Mode = source === 'v2' || (!id && source !== 'legacy');
   const [academic, setAcademic] = useState<AcademicDetails>(emptyAcademic);
   const [academicDraft, setAcademicDraft] = useState<AcademicDetails>(emptyAcademic);
   const [academicEditorOpen, setAcademicEditorOpen] = useState(false);
@@ -56,6 +62,7 @@ export default function ShareResourceScreen() {
   const [duplicateState, setDuplicateState] = useState<'idle' | 'checking' | 'available' | 'duplicate' | 'error'>('idle');
   const [duplicateResource, setDuplicateResource] = useState<StudyResource | null>(null);
   const [busy, setBusy] = useState(false);
+  const resourceSubmitPromise = React.useRef<Promise<void> | null>(null);
   const [loadingResource, setLoadingResource] = useState(Boolean(id));
   const [error, setError] = useState('');
 
@@ -73,12 +80,16 @@ export default function ShareResourceScreen() {
   useEffect(() => {
     if (!id) return;
     let active = true;
-    void fetchResource(id).then((resource: StudyResource) => {
+    const loadResource = v2Mode
+      ? v2AcademicResourceRepository.get(id).then((row) => row ? toV2AcademicResource(row) : null)
+      : fetchResource(id);
+    void loadResource.then((resource: StudyResource | null) => {
       if (!active) return;
+      if (!resource) throw new Error('This resource is unavailable to your account.');
       setDriveUrl(resource.pdfUrl || '');
       setTitle(resource.title || '');
       setSubject(resource.subject || '');
-      setCategory(resource.type);
+      setCategory(resource.type as StudyResourceType);
       setSemester(resource.semester || '');
       setYoutubeLink(resource.youtubeLink || ''); setChatgptLink(resource.chatgptLink || ''); setVisibility(resource.visibility || 'public');
       setRelatedLinksExpanded(Boolean(resource.youtubeLink || resource.chatgptLink));
@@ -90,12 +101,12 @@ export default function ShareResourceScreen() {
     }).catch((cause) => setError(resourceErrorMessage(cause)))
       .finally(() => { if (active) setLoadingResource(false); });
     return () => { active = false; };
-  }, [id]);
+  }, [id, v2Mode]);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
-      if (!driveUrl.trim()) { setDuplicateState('idle'); setDuplicateResource(null); return; }
+      if (v2Mode || !driveUrl.trim()) { setDuplicateState('idle'); setDuplicateResource(null); return; }
       try { normalizeDriveUrl(driveUrl); }
       catch { if (active) { setDuplicateState('idle'); setDuplicateResource(null); } return; }
       setDuplicateState('checking');
@@ -104,7 +115,7 @@ export default function ShareResourceScreen() {
       }).catch(() => { if (active) setDuplicateState('error'); });
     }, 450);
     return () => { active = false; clearTimeout(timer); };
-  }, [driveUrl, id]);
+  }, [driveUrl, id, v2Mode]);
 
   const applyAcademicEdit = () => {
     setAcademic({
@@ -115,7 +126,7 @@ export default function ShareResourceScreen() {
     setAcademicEditorOpen(false);
   };
 
-  const submit = async () => {
+  const submitOnce = async () => {
     if (busy) return;
     setError('');
     if (!driveUrl.trim() || !title.trim() || !category || !subject.trim()) {
@@ -123,7 +134,11 @@ export default function ShareResourceScreen() {
       return;
     }
     let normalizedDriveUrl: string;
-    try { normalizedDriveUrl = normalizeDriveUrl(driveUrl).url; }
+    try {
+      const parsedDrive = normalizeDriveUrl(driveUrl);
+      if (parsedDrive.kind !== 'file') throw new Error('Choose a Google Drive PDF file link, not a folder link.');
+      normalizedDriveUrl = parsedDrive.url;
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Enter a valid Google Drive file URL.'); return; }
     try {
       if (youtubeLink.trim()) normalizeResourceLinkUrl('youtube', youtubeLink);
@@ -136,8 +151,10 @@ export default function ShareResourceScreen() {
 
     setBusy(true);
     try {
-      const duplicate = await getStudyResourceByDriveId(normalizedDriveUrl, id);
-      if (duplicate) { setDuplicateResource(duplicate); setDuplicateState('duplicate'); return; }
+      if (!v2Mode) {
+        const duplicate = await getStudyResourceByDriveId(normalizedDriveUrl, id);
+        if (duplicate) { setDuplicateResource(duplicate); setDuplicateState('duplicate'); return; }
+      }
       const input: ResourceInput = {
         title: title.trim(),
         category,
@@ -151,14 +168,33 @@ export default function ShareResourceScreen() {
         chatgpt_link: chatgptLink.trim() || null,
         visibility,
       };
-      const saved = id ? await updateStudyResource(id, input) : await createStudyResource(input);
+      let savedId: string;
+      if (id && v2Mode) {
+        await v2AcademicResourceWriteRepository.updateResource(id, {
+          title: input.title, description: '', subject: input.subject, resourceType: input.category,
+          semester: input.semester || undefined, studyYear: input.study_year ? Number(input.study_year) : undefined,
+          degree: input.degree || undefined, driveUrl: input.drive_url, youtubeLink: input.youtube_link || undefined,
+          chatgptLink: input.chatgpt_link || undefined, visibility: input.visibility,
+        });
+        savedId = id;
+      } else if (id) {
+        const saved = await updateStudyResource(id, input);
+        savedId = saved.id;
+      } else {
+        savedId = await v2AcademicResourceWriteRepository.createResource({
+          title: input.title, subject: input.subject, resourceType: input.category,
+          semester: input.semester || undefined, studyYear: input.study_year ? Number(input.study_year) : undefined,
+          degree: input.degree || undefined, driveUrl: input.drive_url, youtubeLink: input.youtube_link || undefined,
+          chatgptLink: input.chatgpt_link || undefined, visibility: input.visibility,
+        });
+      }
       notifyStudyResourceChanged();
       try { await refreshAll(); } catch (refreshError) { if (__DEV__) console.warn('[Study Hub] App refresh after resource save failed.', { operation: 'refresh', code: (refreshError as any)?.code || 'unknown' }); }
       setDriveUrl(''); setTitle(''); setSubject(''); setCategory(null); setSemester(''); setYoutubeLink(''); setChatgptLink('');
       if (id) { Alert.alert('PDF updated', 'Your Study Hub entry was updated.'); safeBack(); }
-      else router.replace({ pathname: '/academic-library', params: { sharedResource: saved.id } } as never);
+      else router.replace({ pathname: '/academic-library', params: { sharedResource: savedId } } as never);
     } catch (cause) {
-      if ((cause as { code?: string })?.code === '23505') {
+      if (!v2Mode && (cause as { code?: string })?.code === '23505') {
         try {
           const duplicate = await getStudyResourceByDriveId(normalizedDriveUrl);
           if (duplicate) { setDuplicateResource(duplicate); setDuplicateState('duplicate'); return; }
@@ -167,6 +203,7 @@ export default function ShareResourceScreen() {
       setError(resourceErrorMessage(cause));
     } finally { setBusy(false); }
   };
+  const submit = () => runSingleFlight(resourceSubmitPromise, submitOnce);
 
   if (profileLoading || loadingResource) return <SafeAreaView style={styles.safe}><ActivityIndicator color={COLORS.accent} style={{ flex: 1 }}/></SafeAreaView>;
 
@@ -191,6 +228,7 @@ export default function ShareResourceScreen() {
             style={styles.urlInput}
           />
         </View>
+        {visibility === 'public' ? <Text style={styles.hint}>For classmates to open a public listing, make sure the PDF&apos;s Google Drive sharing settings allow them to view it.</Text> : null}
         {duplicateState === 'checking' ? <View accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.checkingRow}><ActivityIndicator size="small" color={COLORS.accent}/><Text style={styles.hint}>Checking resource availability…</Text></View> : null}
         {duplicateState === 'available' ? <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.validText}>Drive PDF link is ready.</Text> : null}
         {duplicateState === 'duplicate' ? <View accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.duplicateRow}><Text style={styles.duplicateText}>This PDF is already listed.</Text>{duplicateResource ? <Pressable accessibilityRole="button" onPress={() => router.replace(resourceReaderRoute(duplicateResource))} style={styles.viewDuplicate}><Text style={styles.viewDuplicateText}>View PDF</Text></Pressable> : null}</View> : null}
@@ -206,7 +244,13 @@ export default function ShareResourceScreen() {
         <TextInput accessibilityLabel="Subject" value={subject} onChangeText={setSubject} placeholder="e.g. Data structures" placeholderTextColor={COLORS.placeholder} style={styles.input}/>
 
         <View style={styles.semesterHeading}><Text style={styles.label}>Semester</Text><Text style={styles.optional}>Optional</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel={semester ? `Semester ${semester}` : 'Choose semester, optional'} accessibilityState={{ expanded: semesterOpen }} onPress={() => setSemesterOpen(true)} style={styles.semesterSelect}><Text style={[styles.semesterValue, !semester && styles.semesterPlaceholder]}>{semester ? `Semester ${semester}` : 'Select semester'}</Text>{semester ? <Pressable accessibilityRole="button" accessibilityLabel="Clear semester" hitSlop={6} onPress={(event) => { event.stopPropagation(); setSemester(''); }}><Ionicons name="close-circle" size={18} color={COLORS.muted}/></Pressable> : null}<Ionicons name="chevron-down" size={16} color={COLORS.muted}/></Pressable>
+        <View style={styles.semesterSelect}>
+          <Pressable accessibilityRole="button" accessibilityLabel={semester ? `Semester ${semester}` : 'Choose semester, optional'} accessibilityState={{ expanded: semesterOpen }} onPress={() => setSemesterOpen(true)} style={styles.semesterChoose}>
+            <Text style={[styles.semesterValue, !semester && styles.semesterPlaceholder]}>{semester ? `Semester ${semester}` : 'Select semester'}</Text>
+            <Ionicons name="chevron-down" size={16} color={COLORS.muted}/>
+          </Pressable>
+          {semester ? <Pressable accessibilityRole="button" accessibilityLabel="Clear semester" hitSlop={6} onPress={() => setSemester('')} style={styles.clearSemesterButton}><Ionicons name="close-circle" size={18} color={COLORS.muted}/></Pressable> : null}
+        </View>
 
         <View style={styles.relatedLinksEdit}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: relatedLinksExpanded }} onPress={() => setRelatedLinksExpanded((value) => !value)} style={styles.relatedHeading}>
@@ -245,9 +289,10 @@ export default function ShareResourceScreen() {
       </View>
     </Modal>
     <Modal visible={semesterOpen} transparent animationType="fade" onRequestClose={() => setSemesterOpen(false)}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close semester selector" onPress={() => setSemesterOpen(false)} style={styles.semesterScrim}>
-        <Pressable onPress={(event) => event.stopPropagation()} style={styles.semesterPanel}><Text style={styles.semesterTitle}>Semester</Text><View style={styles.semesterOptions}>{semesterOptions.map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: semester === value }} onPress={() => { setSemester(value); setSemesterOpen(false); }} style={[styles.semesterOption, semester === value && styles.chipSelected]}><Text style={[styles.chipText, semester === value && styles.chipTextSelected]} numberOfLines={1}>{value}</Text></Pressable>)}</View><Pressable accessibilityRole="button" onPress={() => { setSemester(''); setSemesterOpen(false); }}><Text style={styles.clearSemester}>Clear semester</Text></Pressable></Pressable>
-      </Pressable>
+      <View style={styles.semesterScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close semester selector" onPress={() => setSemesterOpen(false)} style={StyleSheet.absoluteFill}/>
+        <View style={styles.semesterPanel}><Text style={styles.semesterTitle}>Semester</Text><View style={styles.semesterOptions}>{semesterOptions.map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: semester === value }} onPress={() => { setSemester(value); setSemesterOpen(false); }} style={[styles.semesterOption, semester === value && styles.chipSelected]}><Text style={[styles.chipText, semester === value && styles.chipTextSelected]} numberOfLines={1}>{value}</Text></Pressable>)}</View><Pressable accessibilityRole="button" onPress={() => { setSemester(''); setSemesterOpen(false); }}><Text style={styles.clearSemester}>Clear semester</Text></Pressable></View>
+      </View>
     </Modal>
   </SafeAreaView>;
 }
@@ -266,7 +311,7 @@ const styles = StyleSheet.create({
   chipSelected: { borderColor: COLORS.accent, backgroundColor: 'rgba(255,59,48,0.14)' },
   chipText: { color: COLORS.secondary, fontSize: 11, fontWeight: '600' }, chipTextSelected: { color: COLORS.accent },
   semesterHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 }, optional: { color: COLORS.hint, fontSize: 10, marginTop: 5 },
-  semesterSelect: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.surface }, semesterValue: { flex: 1, color: COLORS.text, fontSize: 12 }, semesterPlaceholder: { color: COLORS.muted },
+  semesterSelect: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.surface }, semesterChoose: { flex: 1, minWidth: 0, minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8 }, clearSemesterButton: { minWidth: 28, minHeight: 36, alignItems: 'center', justifyContent: 'center' }, semesterValue: { flex: 1, color: COLORS.text, fontSize: 12 }, semesterPlaceholder: { color: COLORS.muted },
   relatedLinksEdit: { marginTop: 12, padding: 11, borderWidth: 1, borderColor: COLORS.border, borderRadius: 11, backgroundColor: COLORS.surface }, relatedHeading: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, relatedTitleWrap: { flex: 1, minWidth: 0 }, relatedTitle: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
   academicCard: { minHeight: 56, marginTop: 12, paddingHorizontal: 11, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: 11, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
   academicCopy: { flex: 1, minWidth: 0, gap: 4 }, academicTitle: { color: COLORS.text, fontSize: 12, fontWeight: '700' },

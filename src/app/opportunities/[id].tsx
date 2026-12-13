@@ -20,11 +20,11 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { useApp } from '../../context/AppContext';
-import { dataService } from '../../services/dataService';
-import { Opportunity } from '../../types';
-import { formatDaysRemaining } from '../../services/unstopService';
+import { dataService } from '../../services/shared/dataService';
+import { Opportunity } from '../../types/index';
+import { formatDaysRemaining } from '../../services/shared/opportunities/unstopService';
 import { OpportunityDescription } from '../../components/opportunities/OpportunityDescription';
-import { getOpportunityReward } from '../../services/opportunityUtils';
+import { getOpportunityReward } from '../../services/shared/opportunities/opportunityUtils';
 
 export default function OpportunityDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

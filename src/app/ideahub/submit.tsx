@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -22,8 +22,10 @@ import { VisibilitySelector, type ContentVisibility } from '../../components/ui/
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { useApp } from '../../context/AppContext';
+import { V2ContentDraft } from '../../services/v2/content/v2ContentWriteRepository';
+import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
 import { SuggestedChips, SUGGESTED_SKILLS } from '../../components/ui/SuggestedChips';
-import { ProjectStage, StudentRole } from '../../types';
+import { ProjectStage, StudentRole } from '../../types/index';
 import { addUniqueStrings, adjustTeamSize, parseIdeaLinks, splitCommittedValues } from '../../utils/ideaSubmission';
 
 const CATEGORIES = [
@@ -50,6 +52,8 @@ const AVAILABLE_ROLES: StudentRole[] = [
 ];
 
 export default function SubmitIdeaScreen() {
+  const v2Mode = isV2Enabled('V2_IDEA_HUB') || isV2Enabled('V2_HOME_FEED');
+  const v2Draft = useRef(new V2ContentDraft());
   const { submitIdea } = useApp();
   const { width } = useWindowDimensions();
   const isWide = width >= 768;
@@ -70,7 +74,7 @@ export default function SubmitIdeaScreen() {
   const [links, setLinks] = useState<string[]>([]);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
-  const [selectedRoles, setSelectedRoles] = useState<string[]>(['Developer']);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(v2Mode ? [] : ['Developer']);
   const [teamSizeNeeded, setTeamSizeNeeded] = useState(3);
   const [showPreview, setShowPreview] = useState(false);
   const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
@@ -92,7 +96,7 @@ export default function SubmitIdeaScreen() {
   const toggleRole = (role: string) => {
     setSelectedRoles((current) => {
       if (current.includes(role)) {
-        return current.length > 1 ? current.filter((item) => item !== role) : current;
+        return v2Mode || current.length > 1 ? current.filter((item) => item !== role) : current;
       }
       return [...current, role];
     });
@@ -167,6 +171,19 @@ export default function SubmitIdeaScreen() {
     setSubmitError('');
     setIsSubmitting(true);
     try {
+      if (v2Mode) {
+        if (selectedRoles.length || roleDraft.trim()) throw new Error('Required roles cannot be saved to V2 yet. Remove selected roles to publish.');
+        const id = await v2Draft.current.submit({
+          kind: 'idea', title: title.trim(),
+          description: tagline.trim() || proposedSolution.trim() || problemStatement.trim(),
+          visibility: visibility === 'private' ? 'private' : 'public',
+          details: { problem_statement: problemStatement.trim(), proposed_solution: proposedSolution.trim(),
+            target_audience: targetAudience.trim(), stage: stage.toLowerCase(), collaboration_open: true },
+          tags: [category, stage], skills: parsedSkills, skillRelationship: 'required', links: parsed.links,
+        });
+        router.replace({ pathname: '/v2-content/[id]', params: { id } } as never);
+        return;
+      }
       await submitIdea({
         title: title.trim(),
         tagline: tagline.trim(),
@@ -427,6 +444,7 @@ export default function SubmitIdeaScreen() {
 
                   <View style={styles.fieldSection}>
                     <Text style={styles.fieldLabel}>Looking for</Text>
+                    {v2Mode ? <Text style={styles.helperText}>V2 cannot save structured roles or team size yet. Leave roles unselected to publish.</Text> : null}
                     <View style={styles.rolesGrid}>
                       {AVAILABLE_ROLES.map((role) => {
                         const selected = selectedRoles.includes(role);

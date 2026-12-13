@@ -1,0 +1,209 @@
+import type { ChatConversation, ChatMessage } from '../../../types/index';
+import { requireSupabase } from '../supabase';
+import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
+import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '../../v2/profile/v2ProfileDirectoryRepository';
+
+export type ChatRequest = {
+  id: string; requester_id: string; recipient_id: string; introductory_message: string | null;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled'; created_at: string; conversation_id: string | null;
+};
+
+// V2 currently has no verified secure request/send/read/block RPC contract.
+export const chatRequestsEnabled = false;
+
+function displayName(profile?: Partial<V2DirectoryProfile>) {
+  return [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'STUDOS student';
+}
+
+async function currentUser() {
+  const db = requireSupabase();
+  const { data: { user }, error } = await db.auth.getUser();
+  if (error) throw error;
+  if (!user) throw new Error('Sign in to use Messages.');
+  return { db, user, v2: v2ReadRepository.schema() };
+}
+
+async function requireMembership(v2: ReturnType<typeof v2ReadRepository.schema>, userId: string, conversationId: string) {
+  const { data, error } = await v2.from('conversation_members').select('conversation_id')
+    .eq('user_id', userId).eq('conversation_id', conversationId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('This conversation is unavailable to your account.');
+}
+
+function unavailable(operation: string): never {
+  throw new Error(`${operation} is unavailable in V2 until a secure authorized database contract is deployed and verified.`);
+}
+
+export const chatService = {
+  async conversations(): Promise<ChatConversation[]> {
+    const { user, v2 } = await currentUser();
+    const memberships = await v2.from('conversation_members').select('conversation_id')
+      .eq('user_id', user.id).order('joined_at', { ascending: false }).limit(200);
+    if (memberships.error) throw memberships.error;
+    const ids = [...new Set((memberships.data || []).map((row) => row.conversation_id))];
+    if (!ids.length) return [];
+    const [conversationRows, memberRows] = await Promise.all([
+      v2.from('conversations').select('id,kind,conversation_type,title,created_at,last_message_at,last_message_preview,direct_member_low,direct_member_high')
+        .in('id', ids).order('last_message_at', { ascending: false, nullsFirst: false }).limit(200),
+      v2.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids).limit(1000),
+    ]);
+    if (conversationRows.error) throw conversationRows.error;
+    if (memberRows.error) throw memberRows.error;
+    const rows = conversationRows.data || [];
+    const members = memberRows.data || [];
+    const profileIds = [...new Set(members.map((row) => row.user_id).filter((id) => id !== user.id))];
+    const profiles = await v2ProfileDirectoryRepository.byAuthIds(profileIds);
+    return rows.map((row) => {
+      const otherIds = members.filter((member) => member.conversation_id === row.id && member.user_id !== user.id).map((member) => member.user_id);
+      const isDirect = (row.conversation_type || row.kind) === 'direct';
+      const peerId = isDirect ? otherIds[0] || (row.direct_member_low === user.id ? row.direct_member_high : row.direct_member_low) : undefined;
+      const peer = peerId ? profiles.get(peerId) : undefined;
+      return {
+        id: row.id,
+        name: isDirect ? displayName(peer) : row.title || 'Group conversation',
+        avatar: peer?.avatar_url || '',
+        type: isDirect ? 'direct' as const : 'team' as const,
+        lastMessage: row.last_message_preview || '',
+        lastMessageTime: row.last_message_at || row.created_at,
+        // The V2 contract does not provide a verified unread aggregate.
+        subtitle: isDirect ? [peer?.branch, peer?.college].filter(Boolean).join(' · ') : `${otherIds.length + 1} members`,
+        membersCount: isDirect ? undefined : otherIds.length + 1,
+      };
+    });
+  },
+
+  async messageRecipients(query = '', page = 0): Promise<{ items: { id: string; name: string; avatar: string; college: string; branch: string; degree: string }[]; hasMore: boolean }> {
+    const { user, v2 } = await currentUser();
+    const cleaned = query.trim().replace(/[%(),.*]/g, ' ').replace(/\s+/g, ' ').slice(0, 80);
+    let request = v2.from('profiles')
+      .select('id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,avatar_url,onboarding_completed')
+      .neq('auth_user_id', user.id).eq('onboarding_completed', true);
+    for (const term of cleaned.split(' ').filter(Boolean).slice(0, 5)) {
+      const pattern = `%${term}%`;
+      request = request.or(['first_name', 'middle_name', 'last_name', 'college', 'branch', 'degree'].map((field) => `${field}.ilike.${pattern}`).join(','));
+    }
+    const result = await request.order('first_name').order('auth_user_id').range(Math.max(0, page) * 30, Math.max(0, page) * 30 + 29);
+    if (result.error) throw result.error;
+    const rows = result.data || [];
+    return { items: rows.map((profile) => ({
+      id: profile.auth_user_id, name: displayName(profile), avatar: profile.avatar_url || '',
+      college: profile.college || '', branch: profile.branch || '', degree: profile.degree || '',
+    })), hasMore: rows.length === 30 };
+  },
+
+  async messageRecipientsByIds(ids: string[]) {
+    const profiles = await v2ProfileDirectoryRepository.byAuthIds(ids);
+    return Object.fromEntries([...profiles].map(([id, profile]) => [id, {
+      id, name: displayName(profile), avatar: profile.avatar_url || '',
+      college: profile.college || '', branch: profile.branch || '', degree: profile.degree || '',
+    }]));
+  },
+
+  async requestStatus(_otherAuthId: string): Promise<'conversation' | 'pending' | 'available' | 'unavailable'> {
+    const otherAuthId = _otherAuthId;
+    const { user, v2 } = await currentUser();
+    if (!otherAuthId || otherAuthId === user.id) return 'unavailable';
+    if (await this.existingConversation(otherAuthId)) return 'conversation';
+    const { data, error } = await v2.from('conversation_requests').select('id')
+      .eq('status', 'pending').or(`and(requester_id.eq.${user.id},recipient_id.eq.${otherAuthId}),and(requester_id.eq.${otherAuthId},recipient_id.eq.${user.id})`).limit(1);
+    if (error) throw error;
+    return data?.length ? 'pending' : 'unavailable';
+  },
+
+  async existingConversation(otherAuthId: string): Promise<string | null> {
+    const { user, v2 } = await currentUser();
+    if (!otherAuthId || otherAuthId === user.id) return null;
+    const [low, high] = [user.id, otherAuthId].sort();
+    const match = await v2.from('conversations').select('id').eq('kind', 'direct')
+      .eq('direct_member_low', low).eq('direct_member_high', high).maybeSingle();
+    if (match.error) throw match.error;
+    if (match.data) await requireMembership(v2, user.id, match.data.id);
+    return match.data?.id ?? null;
+  },
+
+  async startOrRequest(_otherAuthId: string, _message: string): Promise<{ kind: 'conversation'; conversationId: string } | { kind: 'pending' } | { kind: 'request'; requestId: string }> { return unavailable('Starting a conversation'); },
+  async createRequest(_otherAuthId: string, _message: string): Promise<string> { return unavailable('Creating a message request'); },
+  async requests(): Promise<{ received: ChatRequest[]; sent: ChatRequest[] }> {
+    const { user, v2 } = await currentUser();
+    const { data, error } = await v2.from('conversation_requests')
+      .select('id,requester_id,recipient_id,introductory_message,status,created_at,conversation_id')
+      .eq('status', 'pending').or(`requester_id.eq.${user.id},recipient_id.eq.${user.id}`)
+      .order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    const rows = (data || []).map((row): ChatRequest => ({
+      ...row,
+      status: row.status === 'accepted' || row.status === 'declined' || row.status === 'cancelled' ? row.status : 'pending',
+    }));
+    return { received: rows.filter((row) => row.recipient_id === user.id), sent: rows.filter((row) => row.requester_id === user.id) };
+  },
+  async pendingRequestWith(otherAuthId: string): Promise<ChatRequest | null> {
+    const { user, v2 } = await currentUser();
+    const { data, error } = await v2.from('conversation_requests')
+      .select('id,requester_id,recipient_id,introductory_message,status,created_at,conversation_id')
+      .eq('status', 'pending')
+      .or(`and(requester_id.eq.${user.id},recipient_id.eq.${otherAuthId}),and(requester_id.eq.${otherAuthId},recipient_id.eq.${user.id})`)
+      .limit(1).maybeSingle();
+    if (error) throw error;
+    return data ? { ...data, status: 'pending' } : null;
+  },
+
+  async acceptedIntroduction(conversationId: string): Promise<string | null> {
+    const { user, v2 } = await currentUser();
+    await requireMembership(v2, user.id, conversationId);
+    const { data, error } = await v2.from('conversation_requests').select('introductory_message')
+      .eq('conversation_id', conversationId).eq('status', 'accepted').limit(1).maybeSingle();
+    if (error) throw error;
+    return data?.introductory_message || null;
+  },
+
+  async respond(_requestId: string, _decision: 'accepted' | 'declined'): Promise<string | null> { return unavailable('Reviewing a message request'); },
+  async cancelRequest(_requestId: string): Promise<void> { return unavailable('Cancelling a message request'); },
+  async requestPreference(): Promise<boolean> { return false; },
+  async setRequestPreference(_enabled: boolean): Promise<void> { return unavailable('Changing message request preferences'); },
+  async blockUser(_targetUserId: string): Promise<void> { return unavailable('Blocking a messaging user'); },
+
+  async members(conversationId: string): Promise<{ id: string; name: string; avatar: string }[]> {
+    const { user, v2 } = await currentUser();
+    await requireMembership(v2, user.id, conversationId);
+    const { data, error } = await v2.from('conversation_members').select('user_id').eq('conversation_id', conversationId).limit(100);
+    if (error) throw error;
+    const ids = [...new Set((data || []).map((row) => row.user_id))];
+    const profiles = await v2ProfileDirectoryRepository.byAuthIds(ids);
+    return ids.map((id) => ({ id, name: displayName(profiles.get(id)), avatar: profiles.get(id)?.avatar_url || '' }));
+  },
+
+  async messages(conversationId: string, before?: { createdAt: string; id: string }): Promise<ChatMessage[]> {
+    const { user, v2 } = await currentUser();
+    await requireMembership(v2, user.id, conversationId);
+    let query = v2.from('messages').select('id,conversation_id,sender_id,body,created_at')
+      .eq('conversation_id', conversationId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50);
+    if (before) query = query.or(`created_at.lt.${before.createdAt},and(created_at.eq.${before.createdAt},id.lt.${before.id})`);
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = [...(data || [])].reverse();
+    const profiles = await v2ProfileDirectoryRepository.byAuthIds([...new Set(rows.map((row) => row.sender_id))]);
+    return rows.map((row) => ({
+      id: row.id, conversationId: row.conversation_id, senderId: row.sender_id,
+      senderName: displayName(profiles.get(row.sender_id)), senderAvatar: profiles.get(row.sender_id)?.avatar_url || '',
+      text: row.body, timestamp: row.created_at, isCurrentUser: row.sender_id === user.id,
+    }));
+  },
+
+  async sendMessage(_conversationId: string, _body: string, _clientMessageId?: string): Promise<{ id: string; timestamp: string }> { return unavailable('Sending messages'); },
+  async markRead(_conversationId: string, _messageId: string): Promise<void> { return unavailable('Updating message read status'); },
+
+  async readReceipts(conversationId: string) {
+    const { user, v2 } = await currentUser();
+    await requireMembership(v2, user.id, conversationId);
+    const { data, error } = await v2.from('conversation_members').select('last_read_at,last_read_message_id')
+      .eq('conversation_id', conversationId).neq('user_id', user.id).limit(100);
+    if (error) throw error;
+    return (data || []).map((row) => ({ at: String(row.last_read_at || ''), id: String(row.last_read_message_id || '') }));
+  },
+
+  subscribeInbox(_userId: string, _refresh: () => void) { return () => {}; },
+  subscribeRequests(_userId: string, _refresh: () => void) { return () => {}; },
+  subscribeMessages(_conversationId: string, _onMessage: () => void, _onStatus?: (status: string, error?: Error) => void, _onReceipt?: () => void) {
+    return () => {};
+  },
+};

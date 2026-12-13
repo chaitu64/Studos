@@ -14,7 +14,7 @@ import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
 import { VisibilitySelector, type ContentVisibility } from '../../components/ui/VisibilitySelector';
 import { useApp } from '../../context/AppContext';
-import type { ProjectStage, StudentRole } from '../../types';
+import type { ProjectStage, StudentRole } from '../../types/index';
 
 const STAGES: ProjectStage[] = ['Concept', 'Research', 'Prototype', 'MVP', 'Launched'];
 

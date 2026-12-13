@@ -2,11 +2,11 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import type { Session } from '@supabase/supabase-js';
 import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
 import { ActivityIndicator, AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
-import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/supabase';
-import { processAuthCallbackUrl } from '../services/authService';
-import type { AuthCallbackOutcome } from '../services/authService';
-import { authIdentityProfile, getStudentProfile } from '../services/profileService';
-import type { UserProfile } from '../types';
+import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/shared/supabase';
+import { processAuthCallbackUrl } from '../services/shared/auth/authService';
+import type { AuthCallbackOutcome } from '../services/shared/auth/authService';
+import { authIdentityProfile, getStudentProfile } from '../services/shared/profiles/profileService';
+import type { UserProfile } from '../types/index';
 import { getAuthSessionTransition, isCurrentProfileRequest, shouldBlockAuthenticatedTree } from './authLifecycle';
 
 type ProfileRouteState = 'unloaded' | 'loading' | 'incomplete' | 'complete';

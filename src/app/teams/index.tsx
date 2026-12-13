@@ -14,7 +14,8 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { SearchField } from '../../components/ui/SearchField';
 import { useApp } from '../../context/AppContext';
-import { StudentRole } from '../../types';
+import { StudentRole } from '../../types/index';
+import { V2TeamSummary } from '../../components/collaboration/V2TeamSummary';
 
 const ROLES: (StudentRole | 'All')[] = [
   'All',
@@ -92,6 +93,7 @@ export default function TeamsScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
+        <V2TeamSummary />
         {filteredTeams.length > 0 ? (
           filteredTeams.map((team) => <TeamCard key={team.id} team={team} />)
         ) : (

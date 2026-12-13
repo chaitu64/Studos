@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { authErrorMessage, authService, getAuthCallbackUrl, getPasswordRecoveryUrl, SignupInput } from '../../services/authService';
+import { authErrorMessage, authService, getAuthCallbackUrl, getPasswordRecoveryUrl, SignupInput } from '../../services/shared/auth/authService';
 import { useAuth } from '../../context/AuthContext';
 import { Colors, Typography, Spacing } from '../../constants/theme';
 

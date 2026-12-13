@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -12,15 +12,22 @@ import { useAuth } from '../../context/AuthContext';
 import { resourceReaderRoute } from '../../navigation/resourceReader';
 import { useApp } from '../../context/AppContext';
 import { Colors, Typography } from '../../constants/theme';
-import { createStudentIdea, getIdeas, getIdeaById, toggleIdeaSave, toggleIdeaSpark, type StudentIdea } from '../../services/ideasService';
+import { createStudentIdea, getIdeas, toggleIdeaSave, toggleIdeaSpark, type StudentIdea } from '../../services/ideasService';
 import { studentCommunityService, StudentHelpRequest, StudentProblem } from '../../services/studentCommunityService';
 import { problemInteractionService } from '../../services/problemInteractionService';
 import { studentServicesService } from '../../services/studentServicesService';
-import { chatService } from '../../services/chatService';
+import { parseServicePrice } from '../../utils/serviceListing';
+import { chatService } from '../../services/shared/messaging/chatService';
 import type { StudentService } from '../../services/homeDiscoveryData';
 import { postService } from '../../services/postService';
-import type { CommunityPost, CommunityPostType } from '../../types';
-import { studentProfileRoute } from '../../services/studentIdentity';
+import type { CommunityPost, CommunityPostType } from '../../types/index';
+import { studentProfileRoute } from '../../services/shared/profiles/studentIdentity';
+import { beginInteractionTrace } from '../../utils/performanceTrace';
+import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
+import { v2FeedRepository, type V2FeedCursor, type V2FeedItem } from '../../services/v2/content/v2FeedRepository';
+import { toV2HomeEntry } from '../../services/v2/content/v2FeedAdapter';
+import { runV2Diagnostics } from '../../services/v2/core/v2Diagnostics';
+import { V2ContentDraft, type V2CreateInput } from '../../services/v2/content/v2ContentWriteRepository';
 
 type FeedFilter = 'All' | 'Posts' | 'Ideas' | 'Problems' | 'Builds' | 'Help Needed' | 'Services' | 'Polls';
 type FeedSource = 'ideas' | 'problems' | 'help' | 'posts' | 'services';
@@ -48,7 +55,10 @@ function postFilter(post: CommunityPost): FeedFilter | null {
 }
 
 export default function HomeScreen() {
+  const v2Home = isV2Enabled('V2_HOME_FEED');
+  const v2Ideas = isV2Enabled('V2_IDEA_HUB');
   const { session } = useAuth();
+  const accountId = session?.user.id || null;
   const { width } = useWindowDimensions();
   const { addCommunityPost, toggleLikePost, toggleSavePost, applyToCollaborate } = useApp();
   const [ideas, setIdeas] = useState<StudentIdea[]>([]);
@@ -56,6 +66,9 @@ export default function HomeScreen() {
   const [helpRequests, setHelpRequests] = useState<StudentHelpRequest[]>([]);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [services, setServices] = useState<StudentService[]>([]);
+  const [v2Items, setV2Items] = useState<V2FeedItem[]>([]);
+  const [v2HasMore, setV2HasMore] = useState(true);
+  const v2Cursor = useRef<V2FeedCursor | null>(null);
   const [filter, setFilter] = useState<FeedFilter>('All');
   const [sourceErrors, setSourceErrors] = useState<Partial<Record<FeedSource, string>>>({});
   const [loading, setLoading] = useState(true);
@@ -73,9 +86,64 @@ export default function HomeScreen() {
   const loadingMoreRef = useRef(false);
   const offsets = useRef<Record<FeedSource, number>>({ ideas: 0, problems: 0, help: 0, posts: 0, services: 0 });
   const canLoadMore = useRef<Record<FeedSource, boolean>>({ ideas: true, problems: true, help: true, posts: true, services: true });
+  const lastLoaded = useRef(0);
+  const loadedFilter = useRef<FeedFilter | null>(null);
+  const loadedUser = useRef<string | null>(null);
+  const diagnosticsStarted = useRef(false);
+  const v2Draft = useRef(new V2ContentDraft());
+
+  const publishV2 = async (input: V2CreateInput) => {
+    const id = await v2Draft.current.submit(input);
+    try {
+      const refreshed = await loadPage(true);
+      const published = await v2FeedRepository.detail(id);
+      if (published) setV2Items((items) => [published, ...items.filter((item) => item.content.id !== id)]);
+      else Alert.alert('Published', 'The content was published, but it is not visible in the current feed. Refresh or check its visibility.');
+      if (refreshed === false) Alert.alert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
+      if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: refreshed === false ? 'failed' : published ? 'loaded' : 'not-visible', legacyWriteAttempts: 0 });
+    } catch {
+      Alert.alert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
+      if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: 'failed', legacyWriteAttempts: 0 });
+    }
+    return id;
+  };
+
+  useEffect(() => {
+    if (!isV2Enabled('V2_DIAGNOSTICS') || diagnosticsStarted.current) return;
+    diagnosticsStarted.current = true;
+    void runV2Diagnostics().catch((error) => {
+      const code = typeof error === 'object' && error && 'code' in error ? String((error as { code?: unknown }).code || 'UNKNOWN') : 'AUTH_REQUIRED';
+      console.info('[StudOS V2 diagnostic]', { operation: 'diagnostic-session', relation: 'auth.session', status: 'error', errorCode: code, durationMs: 0, visibleRowCount: null });
+    });
+  }, []);
 
   const loadPage = useCallback(async (reset: boolean) => {
     if (!reset && loadingMoreRef.current) return;
+    if (v2Home) {
+      if (!reset && !v2HasMore) return;
+      if (reset) { setLoading(true); setRefreshing(true); }
+      else { loadingMoreRef.current = true; setLoadingMore(true); }
+      const version = ++requestVersion.current;
+      try {
+        const page = await v2FeedRepository.page({ cursor: reset ? null : v2Cursor.current, limit: PAGE_SIZE });
+        if (version !== requestVersion.current) return false;
+        setV2Items((previous) => {
+          const byId = new Map((reset ? [] : previous).map((item) => [item.content.id, item]));
+          page.items.forEach((item) => byId.set(item.content.id, item));
+          return [...byId.values()];
+        });
+        v2Cursor.current = page.nextCursor;
+        setV2HasMore(page.hasMore);
+        setSourceErrors({});
+        if (reset) { lastLoaded.current = Date.now(); loadedFilter.current = filter; loadedUser.current = accountId; }
+        return true;
+      } catch (cause) {
+        if (version === requestVersion.current) setSourceErrors({ posts: cause instanceof Error ? cause.message : 'V2 feed could not be loaded.' });
+        return false;
+      } finally {
+        if (version === requestVersion.current) { setLoading(false); setRefreshing(false); setLoadingMore(false); loadingMoreRef.current = false; }
+      }
+    }
     if (!reset) { loadingMoreRef.current = true; setLoadingMore(true); }
     else {
       setLoading(true);
@@ -139,13 +207,29 @@ export default function HomeScreen() {
     setRefreshing(false);
     loadingMoreRef.current = false;
     setLoadingMore(false);
-  }, [filter]);
+    if (reset) {
+      lastLoaded.current = Date.now();
+      loadedFilter.current = filter;
+      loadedUser.current = accountId;
+    }
+  }, [accountId, filter, v2Home, v2HasMore]);
 
   useFocusEffect(useCallback(() => {
-    void loadPage(true);
-  }, [loadPage]));
+    if (!lastLoaded.current || loadedFilter.current !== filter || loadedUser.current !== accountId || Date.now() - lastLoaded.current > 30_000) void loadPage(true);
+  }, [accountId, filter, loadPage]));
 
   const entries = useMemo<HomeFeedEntry[]>(() => {
+    if (v2Home) return v2Items.map(toV2HomeEntry).filter((entry) => {
+      const kind = entry.kind === 'post' ? entry.data.metadata?.v2ContentType : undefined;
+      if (filter === 'All') return true;
+      if (filter === 'Posts') return kind === 'story' || kind === 'achievement';
+      if (filter === 'Builds') return kind === 'project';
+      if (filter === 'Polls') return kind === 'poll';
+      if (filter === 'Ideas') return kind === 'idea';
+      if (filter === 'Problems') return kind === 'problem';
+      if (filter === 'Help Needed') return kind === 'help_request' || kind === 'team_opening';
+      return kind === 'service';
+    });
     const rows: HomeFeedEntry[] = [
       ...ideas.map((data) => ({ kind: 'idea' as const, id: data.id, createdAt: data.createdAt, data })),
       ...problems.map((data) => ({ kind: 'problem' as const, id: data.id, createdAt: data.createdAt, data })),
@@ -167,9 +251,9 @@ export default function HomeScreen() {
       if (row.kind === 'service') return filter === 'Services';
       return postFilter(row.data) === filter;
     }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [filter, ideas, problems, helpRequests, posts, services]);
+  }, [filter, ideas, problems, helpRequests, posts, services, v2Home, v2Items]);
 
-  const anyMore = SOURCES.some((source) => sourceMatchesFilter(source, filter) && sourceHasMore[source]);
+  const anyMore = v2Home ? v2HasMore : SOURCES.some((source) => sourceMatchesFilter(source, filter) && sourceHasMore[source]);
   const retryLoad = () => { setRefreshing(true); void loadPage(true); };
   const refresh = () => { setRefreshing(true); void loadPage(true); };
   const loadMore = () => { if (anyMore && !loadingMoreRef.current) void loadPage(false); };
@@ -180,21 +264,25 @@ export default function HomeScreen() {
   };
 
   const onIdeaAction = async (idea: StudentIdea, action: 'spark' | 'save') => {
+    if (v2Ideas) { Alert.alert('Read-only preview', 'Idea reactions and bookmarks are not enabled during Phase 5D.'); return; }
     if (!requireAuth(action === 'spark' ? 'Sign in to Spark ideas.' : 'Sign in to save ideas.')) return;
     const busy = `${action}:${idea.id}`;
     if (busyAction) return;
+    const trace = beginInteractionTrace(`idea.${action}`);
     setBusyAction(busy);
+    setIdeas((rows) => rows.map((row) => row.id !== idea.id ? row : action === 'spark'
+      ? { ...row, isSparkedByViewer: !row.isSparkedByViewer, sparkCount: row.sparkCount == null ? null : Math.max(0, row.sparkCount + (row.isSparkedByViewer ? -1 : 1)) }
+      : { ...row, isSavedByViewer: !row.isSavedByViewer }));
     try {
       if (action === 'spark') {
-        const active = await toggleIdeaSpark(idea.id, session?.user.id);
-        const updated = await getIdeaById(idea.id);
-        setIdeas((rows) => rows.map((row) => row.id === idea.id ? updated || { ...row, isSparkedByViewer: active, sparkCount: row.sparkCount == null ? null : Math.max(0, row.sparkCount + (active ? 1 : -1)) } : row));
+        const active = await trace.request(() => toggleIdeaSpark(idea.id, session?.user.id));
+        setIdeas((rows) => rows.map((row) => row.id === idea.id && row.isSparkedByViewer !== active ? { ...row, isSparkedByViewer: active, sparkCount: row.sparkCount == null ? null : Math.max(0, row.sparkCount + (active ? 1 : -1)) } : row));
       } else {
-        const active = await toggleIdeaSave(idea.id, session?.user.id);
+        const active = await trace.request(() => toggleIdeaSave(idea.id, session?.user.id));
         setIdeas((rows) => rows.map((row) => row.id === idea.id ? { ...row, isSavedByViewer: active } : row));
       }
-    } catch (cause) { Alert.alert('Could not update idea', cause instanceof Error ? cause.message : 'Please try again.'); }
-    finally { setBusyAction(null); }
+    } catch (cause) { setIdeas((rows) => rows.map((row) => row.id === idea.id ? idea : row)); Alert.alert('Could not update idea', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setBusyAction(null); trace.finish(); }
   };
 
   const onPostAction = async (post: CommunityPost, action: 'like' | 'save') => {
@@ -219,39 +307,43 @@ export default function HomeScreen() {
     const previous = Boolean(service.isSavedByViewer);
     setBusyAction(`save:${service.id}`);
     setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: !previous } : row));
-    try { const saved = await studentServicesService.toggleSaved(service.id); setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: saved } : row)); }
+    try { const saved = await studentServicesService.toggleSaved(service.id, service.source || 'legacy'); setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: saved } : row)); }
     catch (cause) { setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: previous } : row)); Alert.alert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
   const onProblemVote = async (problem: StudentProblem) => {
     if (!requireAuth('Sign in to upvote problems.') || busyAction) return;
+    const trace = beginInteractionTrace('problem.vote');
     setBusyAction(`vote:${problem.id}`);
+    const wasUpvoted = Boolean(problem.engagement?.hasUpvoted);
+    setProblems((rows) => rows.map((row) => row.id === problem.id ? { ...row, engagement: { voteCount: Math.max(0, (row.engagement?.voteCount || 0) + (wasUpvoted ? -1 : 1)), hasUpvoted: !wasUpvoted, isSaved: Boolean(row.engagement?.isSaved), suggestionCount: row.engagement?.suggestionCount || 0 } } : row));
     try {
-      await problemInteractionService.toggleVote(problem.id);
-      const updated = await studentCommunityService.problem(problem.id);
-      setProblems((rows) => rows.map((row) => row.id === problem.id ? updated : row));
-    } catch (cause) { Alert.alert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
-    finally { setBusyAction(null); }
+      const active = await trace.request(() => problemInteractionService.toggleVote(problem.id));
+      if (active !== !wasUpvoted) setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row));
+    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); Alert.alert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setBusyAction(null); trace.finish(); }
   };
 
   const onProblemSave = async (problem: StudentProblem) => {
     if (!requireAuth('Sign in to save problems.') || busyAction) return;
     setBusyAction(`save:${problem.id}`);
+    setProblems((rows) => rows.map((row) => row.id === problem.id ? { ...row, engagement: { voteCount: row.engagement?.voteCount || 0, hasUpvoted: Boolean(row.engagement?.hasUpvoted), suggestionCount: row.engagement?.suggestionCount || 0, isSaved: !row.engagement?.isSaved } } : row));
     try {
       const active = await problemInteractionService.toggleSaved(problem.id);
       setProblems((rows) => rows.map((row) => row.id === problem.id ? { ...row, engagement: { voteCount: row.engagement?.voteCount || 0, hasUpvoted: Boolean(row.engagement?.hasUpvoted), suggestionCount: row.engagement?.suggestionCount || 0, isSaved: active } } : row));
-    } catch (cause) { Alert.alert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); Alert.alert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
   const onHelpSave = async (help: StudentHelpRequest) => {
     if (!requireAuth('Sign in to save help requests.') || busyAction) return;
     setBusyAction(`save:${help.id}`);
+    setHelpRequests((rows) => rows.map((row) => row.id === help.id ? { ...row, isSavedByViewer: !row.isSavedByViewer } : row));
     try {
       const active = await studentCommunityService.toggleHelpSaved(help.id);
       setHelpRequests((rows) => rows.map((row) => row.id === help.id ? { ...row, isSavedByViewer: active } : row));
-    } catch (cause) { Alert.alert('Could not save help request', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setHelpRequests((rows) => rows.map((row) => row.id === help.id ? help : row)); Alert.alert('Could not save help request', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -278,13 +370,16 @@ export default function HomeScreen() {
     finally { setBusyAction(null); }
   };
 
-  const manageService = (service: StudentService) => Alert.alert('Manage service', service.title, [
+  const manageService = (service: StudentService) => {
+    if (service.source !== 'v2') { Alert.alert('Management unavailable', 'Historical V1 services remain readable. Their records are not changed from this app.'); return; }
+    Alert.alert('Manage service', service.title, [
     { text: 'Edit', onPress: () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: service.id } } as never) },
     { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete service?', 'This removes your service from Connect.', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(service.id); setServices((rows) => rows.filter((row) => row.id !== service.id)); } catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
+      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(service.id, service.source || 'legacy'); setServices((rows) => rows.filter((row) => row.id !== service.id)); } catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
     ]) },
     { text: 'Cancel', style: 'cancel' },
-  ]);
+    ]);
+  };
 
   const submitCollaborationRequest = async () => {
     if (!collaborationPost || !collaborationNote.trim() || collaborationBusy) return;
@@ -299,10 +394,12 @@ export default function HomeScreen() {
   };
 
   const openEntry = (entry: HomeFeedEntry) => {
-    if (entry.kind === 'idea') router.push({ pathname: '/ideahub/[id]', params: { id: entry.id } } as never);
+    if (v2Home) { router.push({ pathname: '/v2-content/[id]', params: { id: entry.id } } as never); return; }
+    if (entry.kind === 'idea' && entry.data.source === 'v2') router.push({ pathname: '/v2-content/[id]', params: { id: entry.id } } as never);
+    else if (entry.kind === 'idea') router.push({ pathname: '/ideahub/[id]', params: { id: entry.id } } as never);
     else if (entry.kind === 'post' && entry.data.type === 'study_material' && entry.data.document?.id) router.push(resourceReaderRoute(entry.data.document));
-    else if (entry.kind === 'post') router.push({ pathname: '/post/[id]', params: { id: entry.id } } as never);
-    else if (entry.kind === 'service') router.push({ pathname: '/service/[id]', params: { id: entry.id } } as never);
+    else if (entry.kind === 'post') router.push({ pathname: entry.data.metadata?.v2Preview === true ? '/v2-content/[id]' : '/post/[id]', params: { id: entry.id } } as never);
+    else if (entry.kind === 'service') router.push({ pathname: '/service/[id]', params: { id: entry.id, source: entry.data.source === 'v2' ? 'v2' : 'legacy' } } as never);
     else router.push({ pathname: '/community/[kind]/[id]', params: { kind: entry.kind === 'problem' ? 'problem' : 'help', id: entry.id } } as never);
   };
 
@@ -314,6 +411,19 @@ export default function HomeScreen() {
   };
 
   const submitCommunityRecord = async (draft: CommunityDraft) => {
+    if (v2Home) {
+      await publishV2({
+        kind: communityForm === 'problem' ? 'problem' : 'help_request',
+        title: draft.title, description: draft.description,
+        visibility: draft.visibility === 'private' ? 'private' : 'public',
+        details: communityForm === 'problem'
+          ? { context: draft.context || null, expected_outcome: draft.expectedSolution || null }
+          : { help_type: draft.helpType || 'general' },
+        tags: draft.tags, skills: draft.skillsNeeded,
+        skillRelationship: 'required', links: draft.attachments,
+      });
+      return;
+    }
     if (communityForm === 'problem') {
       const created = await studentCommunityService.createProblem(draft);
       if (created.visibility === 'public') setProblems((rows) => mergeUnique(rows, [created], false)); return;
@@ -325,7 +435,36 @@ export default function HomeScreen() {
   };
 
   const submitPost = async (draft: Parameters<typeof addCommunityPost>[0]) => {
+    if (v2Home) {
+      const kind = draft.type;
+      if (!['story', 'achievement', 'project', 'idea', 'service'].includes(kind)) {
+        throw new Error('This content type needs its dedicated creation form.');
+      }
+      if ((kind === 'idea' || kind === 'project') && draft.rolesNeeded?.length) {
+        throw new Error('Required roles cannot be saved to V2 yet. Remove the roles before publishing.');
+      }
+      const details = kind === 'idea'
+        ? { problem_statement: draft.problemStatement || null, proposed_solution: draft.proposedSolution || null, stage: draft.stage || 'concept', collaboration_open: true }
+        : kind === 'project'
+          ? { github_url: draft.githubUrl || null, demo_url: draft.demoUrl || null, collaboration_open: Boolean(draft.rolesNeeded?.length) }
+          : kind === 'service'
+            ? { pricing_type: draft.servicePricing?.trim().toLowerCase() === 'free' ? 'free' : draft.servicePricing ? 'fixed' : 'negotiable',
+                price_amount: draft.servicePricing ? parseServicePrice(draft.servicePricing) : null, currency: 'INR' }
+            : {};
+      await publishV2({
+        kind: kind as V2CreateInput['kind'], title: draft.title || draft.content.trim().slice(0, 80),
+        description: kind === 'service' && draft.serviceAvailability?.trim()
+          ? `${draft.content}\n\nAvailability: ${draft.serviceAvailability.trim()}` : draft.content,
+        visibility: draft.visibility === 'private' ? 'private' : 'public',
+        details, tags: kind === 'service' && draft.category ? [...(draft.tags || []), draft.category] : draft.tags,
+        skills: draft.skills,
+        skillRelationship: kind === 'idea' || kind === 'project' ? 'required' : 'used',
+        links: draft.links,
+      });
+      return;
+    }
     if (draft.type === 'idea') {
+      if (v2Ideas) throw new Error('Create this V2 idea through the Idea Hub form.');
       const created = await createStudentIdea({
         title: draft.title,
         description: draft.content,
@@ -344,7 +483,7 @@ export default function HomeScreen() {
     }
     if (draft.type === 'service') {
       const priceText = draft.servicePricing?.trim();
-      const numericPrice = priceText && /^\d+(?:\.\d{1,2})?$/.test(priceText) ? Number(priceText) : priceText?.toLowerCase() === 'free' ? 0 : NaN;
+      const numericPrice = parseServicePrice(priceText || '');
       const details = [
         draft.content.trim(),
         draft.serviceAvailability?.trim() ? `Availability: ${draft.serviceAvailability.trim()}` : '',
@@ -355,8 +494,8 @@ export default function HomeScreen() {
       const created = await studentServicesService.create({
         title: draft.title.trim(),
         description: details,
-        category: draft.category?.trim() || '',
-        priceFrom: Number.isFinite(numericPrice) ? numericPrice : null,
+        categoryId: draft.category?.trim() || '',
+        priceFrom: numericPrice,
         visibility: draft.visibility || 'public',
       });
       if (created.visibility === 'public') setServices((rows) => mergeUnique(rows, [created], false));
@@ -372,29 +511,30 @@ export default function HomeScreen() {
     onOpen={() => openEntry(item)}
     onCardPress={() => openEntry(item)}
     onAuthor={() => openAuthor(item)}
-    onSpark={item.kind === 'idea' ? () => void onIdeaAction(item.data, 'spark') : undefined}
-    onSaveIdea={item.kind === 'idea' ? () => void onIdeaAction(item.data, 'save') : undefined}
-    onLike={item.kind === 'post' ? () => void onPostAction(item.data, 'like') : undefined}
-    onSavePost={item.kind === 'post' ? () => void onPostAction(item.data, 'save') : undefined}
-    onCollaborate={item.kind === 'post' ? () => { setCollaborationPost(item.data); setCollaborationNote(''); } : undefined}
-    onVoteProblem={item.kind === 'problem' ? () => void onProblemVote(item.data) : undefined}
-    onDiscussProblem={item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, discussion: '1' } } as never) : undefined}
-    onSaveProblem={item.kind === 'problem' ? () => void onProblemSave(item.data) : undefined}
-    onSuggestProblem={item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, suggest: '1' } } as never) : undefined}
-    onSaveHelp={item.kind === 'help' ? () => void onHelpSave(item.data) : undefined}
-    onOfferHelp={item.kind === 'help' ? () => void offerHelp(item.data) : undefined}
-    onSaveService={item.kind === 'service' ? () => void onServiceSave(item.data) : undefined}
-    onContactService={item.kind === 'service' ? () => void contactService(item.data) : undefined}
-    onServiceDetails={item.kind === 'service' ? () => router.push({ pathname: '/service/[id]', params: { id: item.id } } as never) : undefined}
-    onManageService={item.kind === 'service' && item.data.provider.id === session?.user.id ? () => manageService(item.data) : undefined}
-    isServiceOwner={item.kind === 'service' && item.data.provider.id === session?.user.id}
+    onSpark={!v2Home && !v2Ideas && item.kind === 'idea' ? () => void onIdeaAction(item.data, 'spark') : undefined}
+    onSaveIdea={!v2Home && !v2Ideas && item.kind === 'idea' ? () => void onIdeaAction(item.data, 'save') : undefined}
+    onLike={!v2Home && item.kind === 'post' ? () => void onPostAction(item.data, 'like') : undefined}
+    onSavePost={!v2Home && item.kind === 'post' ? () => void onPostAction(item.data, 'save') : undefined}
+    onCollaborate={!v2Home && item.kind === 'post' ? () => { setCollaborationPost(item.data); setCollaborationNote(''); } : undefined}
+    onVoteProblem={!v2Home && item.kind === 'problem' ? () => void onProblemVote(item.data) : undefined}
+    onDiscussProblem={!v2Home && item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, discussion: '1' } } as never) : undefined}
+    onSaveProblem={!v2Home && item.kind === 'problem' ? () => void onProblemSave(item.data) : undefined}
+    onSuggestProblem={!v2Home && item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, suggest: '1' } } as never) : undefined}
+    onSaveHelp={!v2Home && item.kind === 'help' ? () => void onHelpSave(item.data) : undefined}
+    onOfferHelp={!v2Home && item.kind === 'help' ? () => void offerHelp(item.data) : undefined}
+    onSaveService={!v2Home && item.kind === 'service' ? () => void onServiceSave(item.data) : undefined}
+    onContactService={!v2Home && item.kind === 'service' ? () => void contactService(item.data) : undefined}
+    onServiceDetails={!v2Home && item.kind === 'service' ? () => router.push({ pathname: '/service/[id]', params: { id: item.id, source: item.data.source === 'v2' ? 'v2' : 'legacy' } } as never) : undefined}
+    onManageService={!v2Home && item.kind === 'service' && item.data.provider.id === session?.user.id && item.data.source === 'v2' ? () => manageService(item.data) : undefined}
+    isServiceOwner={!v2Home && item.kind === 'service' && item.data.provider.id === session?.user.id && item.data.source === 'v2'}
   />;
 
-  const visibleErrors = Object.entries(sourceErrors).filter(([source]) => filter === 'All' || sourceMatchesFilter(source as FeedSource, filter));
+  const visibleErrors = Object.entries(sourceErrors).filter(([source]) => v2Home || filter === 'All' || sourceMatchesFilter(source as FeedSource, filter));
   const listHeader = <View style={[styles.filterHeader, { maxWidth: Math.min(width, 840) }]}>
     <View style={styles.filterRow}>
       <FlatList style={styles.filterList} horizontal data={FILTERS} keyExtractor={(item) => item} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: filter === item }} onPress={() => setFilter(item)} style={[styles.filter, filter === item && styles.filterSelected]}><Text style={[styles.filterText, filter === item && styles.filterTextSelected]}>{item}</Text></Pressable>} />
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create a post" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.createButton}><Ionicons name="add" size={18} color={Colors.primary}/><Text style={styles.createText}>Create</Text></TouchableOpacity>
+      {isV2Enabled('V2_TOOLKIT') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Student Toolkit" onPress={() => router.push('/toolkit' as never)} style={styles.createButton}><Ionicons name="grid-outline" size={17} color={Colors.primary}/><Text style={styles.createText}>Toolkit</Text></TouchableOpacity> : null}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create content" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.createButton}><Ionicons name="add" size={18} color={Colors.primary}/><Text style={styles.createText}>Create</Text></TouchableOpacity>
     </View>
   </View>;
 
@@ -416,7 +556,7 @@ export default function HomeScreen() {
       maxToRenderPerBatch={6}
       windowSize={7}
       removeClippedSubviews={Platform.OS === 'android'}
-      ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldn’t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => setComposerChoiceOpen(true)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
+      ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldn’t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
       ListFooterComponent={loading ? <View /> : loadingMore ? <FeedLoadingState/> : visibleErrors.length > 0 && entries.length > 0 ? <TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.partialError}><Text style={styles.partialErrorText}>{`${visibleErrors.map(([source]) => source === 'help' ? 'Help Needed' : source[0].toUpperCase() + source.slice(1)).join(', ')} could not refresh. Showing previously loaded items · Retry`}</Text></TouchableOpacity> : anyMore ? <View style={styles.footerSpace}/> : <View style={styles.footerSpace}/>}
     />
 
@@ -424,8 +564,9 @@ export default function HomeScreen() {
       <Pressable style={styles.modalScrim} onPress={() => setComposerChoiceOpen(false)}><Pressable style={styles.choiceSheet} onPress={(event) => event.stopPropagation()}>
         <ScrollView keyboardShouldPersistTaps="handled">
         <Text style={styles.sheetTitle}>Create</Text>
-        <CreateOption label="Post" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
-        <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); router.push('/ideahub/submit' as never); }}/>
+        <CreateOption label="Story" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
+        <CreateOption label="Achievement" icon="ribbon-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('achievement'); }}/>
+        <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); if (v2Home) setComposerChoice('idea'); else router.push('/ideahub/submit' as never); }}/>
         <CreateOption label="Problem" icon="help-circle-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('problem'); }}/>
         <CreateOption label="Build" icon="construct-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('project'); }}/>
         <CreateOption label="Help Needed" icon="hand-right-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('help'); }}/>
@@ -435,7 +576,7 @@ export default function HomeScreen() {
         </ScrollView>
       </Pressable></Pressable>
     </Modal>
-    {composerChoice ? <PostComposerModal key={composerChoice} visible initialType={composerChoice} allowedTypes={[composerChoice]} onClose={() => setComposerChoice(null)} onSubmit={submitPost} /> : null}
+    {composerChoice ? <PostComposerModal key={composerChoice} visible initialType={composerChoice} allowedTypes={[composerChoice]} v2RolesUnavailable={v2Home} onClose={() => setComposerChoice(null)} onSubmit={submitPost} /> : null}
     {communityForm ? <CommunityRecordComposer key={communityForm} visible kind={communityForm} onClose={() => setCommunityForm(null)} onSubmit={submitCommunityRecord} /> : null}
     <Modal visible={Boolean(collaborationPost)} transparent animationType="fade" onRequestClose={() => setCollaborationPost(null)}>
       <Pressable style={styles.modalScrim} onPress={() => setCollaborationPost(null)}><Pressable style={styles.collaborationSheet} onPress={(event) => event.stopPropagation()}>

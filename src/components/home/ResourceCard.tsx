@@ -1,17 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
-import { StudyResource } from '../../types';
+import { StudyResource } from '../../types/index';
 import { studyResourceCategoryLabel } from '../../utils/studyResourceCategories';
 import { useAuth } from '../../context/AuthContext';
 import { removeStudyResource } from '../../services/resourceApi';
+import { confirmDestructiveAction, showActionError } from '../../utils/confirmDestructiveAction';
+import { useV2Interactions } from '../../hooks/v2/useV2Interactions';
+import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
 
 type Props = { resource: StudyResource; onOpen: () => void; onBookmark?: () => void; onEdit?: () => void; onDelete?: () => void; compact?: boolean; feedRow?: boolean };
 
 export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen, onBookmark, onEdit, onDelete, compact = false, feedRow = false }: Props) {
   const { session } = useAuth();
+  const isV2 = resource.source === 'v2';
+  const { bookmarked: v2Bookmarked, seed, setBookmarked, pending } = useV2Interactions({ source: isV2 ? 'v2' : 'legacy', id: resource.id });
+  useEffect(() => { if (isV2) seed({ bookmarked: Boolean(resource.isBookmarked) }); }, [isV2, seed, resource.isBookmarked]);
+  const bookmarked = isV2 ? v2Bookmarked : Boolean(resource.isBookmarked);
+  const handleBookmark = () => {
+    if (!isV2 || !isV2Enabled('V2_INTERACTIONS')) { onBookmark?.(); return; }
+    void setBookmarked(!v2Bookmarked).catch((cause) => Alert.alert('Bookmark unavailable', cause instanceof Error ? cause.message : 'Please try again later.'));
+  };
   const owner = Boolean(session?.user.id && session.user.id === resource.uploader.id);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
@@ -44,16 +55,17 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
           <Text style={styles.feedMetaLine} numberOfLines={1} ellipsizeMode="tail">{[studyResourceCategoryLabel(resource.type), ...academicMeta].filter(Boolean).join(' · ')}</Text>
         </View>
       </Pressable>
-      {onBookmark ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={resource.isBookmarked ? 'Remove saved PDF' : 'Save PDF'} accessibilityState={{ selected: Boolean(resource.isBookmarked) }} onPress={onBookmark} style={styles.feedSaveButton}>
-        <Ionicons name={resource.isBookmarked ? 'bookmark' : 'bookmark-outline'} size={19} color={resource.isBookmarked ? Colors.primary : Colors.textMuted} />
+      {onBookmark || (isV2 && isV2Enabled('V2_INTERACTIONS')) ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={bookmarked ? 'Remove saved PDF' : 'Save PDF'} accessibilityState={{ selected: bookmarked, disabled: isV2 && pending }} disabled={isV2 && pending} onPress={handleBookmark} style={styles.feedSaveButton}>
+        <Ionicons name={bookmarked ? 'bookmark' : 'bookmark-outline'} size={19} color={bookmarked ? Colors.primary : Colors.textMuted} />
       </TouchableOpacity> : null}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="More PDF actions" accessibilityState={{ expanded: menuOpen }} onPress={() => { setInfoOpen(false); setMenuOpen(true); }} style={styles.feedMenuButton}>
         <Ionicons name="ellipsis-vertical" size={18} color={Colors.textSecondary}/>
       </TouchableOpacity>
       </View>
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => { setMenuOpen(false); setInfoOpen(false); }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close PDF actions" style={styles.menuScrim} onPress={() => { setMenuOpen(false); setInfoOpen(false); }}>
-          <Pressable onPress={(event) => event.stopPropagation()} style={styles.menuSheet}>
+        <View style={styles.menuScrim}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close PDF actions" style={StyleSheet.absoluteFill} onPress={() => { setMenuOpen(false); setInfoOpen(false); }} />
+          <View style={styles.menuSheet}>
             <View style={styles.menuHeader}><Text style={styles.menuTitle}>{infoOpen ? 'PDF information' : 'Resource actions'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setMenuOpen(false); setInfoOpen(false); }} hitSlop={8}><Ionicons name="close" size={20} color={Colors.textMuted}/></Pressable></View>
             {infoOpen ? <View style={styles.infoRows}>
               {[['Title', resource.title], ['Subject', resource.subject], ['Category', studyResourceCategoryLabel(resource.type)], ['College', resource.college], ['Degree', resource.degree], ['Study year', resource.studyYear ? `Year ${resource.studyYear}` : undefined], ['Semester', resource.semester ? `Semester ${resource.semester}` : undefined], ['Contributor', resource.uploader.name !== 'STUDOS member' ? resource.uploader.name : undefined]].filter((row): row is [string, string] => Boolean(row[1])).map(([label, value]) => <View key={label} style={styles.infoRow}><Text style={styles.infoLabel}>{label}</Text><Text style={styles.infoValue}>{value}</Text></View>)}
@@ -64,14 +76,19 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
               {owner ? <Pressable accessibilityRole="button" onPress={() => {
                 setMenuOpen(false);
                 if (onDelete) { onDelete(); return; }
-                Alert.alert('Delete PDF?', 'This removes the Study Hub entry. The file remains in your Drive.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete', style: 'destructive', onPress: () => { void removeStudyResource(resource.id).catch((cause) => Alert.alert('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.')); } },
-                ]);
+                confirmDestructiveAction({
+                  title: 'Delete PDF?',
+                  message: 'This removes the Study Hub entry. The file remains in your Drive.',
+                  onConfirm: () => {
+                    void removeStudyResource(resource.id).catch((cause) => {
+                      showActionError('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.');
+                    });
+                  },
+                });
               }} style={[styles.menuAction, styles.deleteAction]}><Ionicons name="trash-outline" size={18} color={Colors.error}/><Text style={[styles.menuActionText, styles.deleteText]}>Delete resource</Text></Pressable> : null}
             </>}
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -86,8 +103,8 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
             <Text style={styles.subject} numberOfLines={1}>{resource.subject}</Text>
           </View>
         </Pressable>
-        {onBookmark ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={resource.isBookmarked ? 'Remove saved PDF' : 'Save PDF'} accessibilityState={{ selected: Boolean(resource.isBookmarked) }} onPress={onBookmark} style={styles.saveButton}>
-          <Ionicons name={resource.isBookmarked ? 'bookmark' : 'bookmark-outline'} size={20} color={resource.isBookmarked ? Colors.primary : Colors.textMuted} />
+      {onBookmark || (isV2 && isV2Enabled('V2_INTERACTIONS')) ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={bookmarked ? 'Remove saved PDF' : 'Save PDF'} accessibilityState={{ selected: bookmarked, disabled: isV2 && pending }} disabled={isV2 && pending} onPress={handleBookmark} style={styles.saveButton}>
+          <Ionicons name={bookmarked ? 'bookmark' : 'bookmark-outline'} size={20} color={bookmarked ? Colors.primary : Colors.textMuted} />
         </TouchableOpacity> : null}
       </View>
 

@@ -1,4 +1,4 @@
-import type { StudyResourceType } from '../types';
+import type { StudyResourceType } from '../types/index';
 
 export const STUDY_RESOURCE_CATEGORIES: readonly { value: StudyResourceType | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },

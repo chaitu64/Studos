@@ -5,11 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
-import { authService } from '../../services/authService';
+import { authService } from '../../services/shared/auth/authService';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Colors, Spacing, Typography, BorderRadius } from '../../constants/theme';
-import { chatRequestsEnabled, chatService } from '../../services/chatService';
+import { chatRequestsEnabled, chatService } from '../../services/shared/messaging/chatService';
 
 export default function SettingsScreen() {
   const { user } = useApp();

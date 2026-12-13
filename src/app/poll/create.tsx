@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
-import { pollService } from '../../services/pollService';
+import { V2ContentDraft } from '../../services/v2/content/v2ContentWriteRepository';
 import type { ContentVisibility } from '../../components/ui/VisibilitySelector';
 import {
   getPollOptionsError,
@@ -31,6 +30,7 @@ const INITIAL_OPTIONS = ['', ''];
 const MAX_POLL_TAGS = 20;
 
 export default function CreatePollScreen() {
+  const v2Draft = useRef(new V2ContentDraft());
   const [question, setQuestion] = useState('');
   const [description, setDescription] = useState('');
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -109,18 +109,19 @@ export default function CreatePollScreen() {
 
     setIsPublishing(true);
     try {
-      const created = await pollService.create({
-        title: trimmedQuestion,
-        description: description.trim(),
-        options: trimmedSurveyUrl ? [] : choices,
-        tags,
-        externalUrl: trimmedSurveyUrl || undefined,
-        closesAt,
-        visibility,
-      });
-      setPublished(true);
-      Alert.alert('Poll published', 'Your poll is now in the student feed.');
-      router.replace(`/post/${created.post.id}` as never);
+      {
+        const id = await v2Draft.current.submit({
+          kind: 'poll', title: trimmedQuestion,
+          description: description.trim() || trimmedQuestion,
+          visibility: visibility === 'private' ? 'private' : 'public',
+          details: { poll_mode: trimmedSurveyUrl ? 'external' : 'native',
+            external_url: trimmedSurveyUrl || null, closes_at: closesAt, results_visibility: 'always' },
+          options: trimmedSurveyUrl ? [] : choices, tags,
+        });
+        setPublished(true);
+        router.replace({ pathname: '/v2-content/[id]', params: { id } } as never);
+        return;
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not publish your poll. Please try again.');
     } finally {

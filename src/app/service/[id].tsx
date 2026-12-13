@@ -7,8 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '../../components/ui/Avatar';
 import type { StudentService } from '../../services/homeDiscoveryData';
 import { studentServicesService } from '../../services/studentServicesService';
-import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
-import { requireSupabase } from '../../services/supabase';
+import { subscribeSavedContentChanges } from '../../services/shared/events/savedContentEvents';
+import { requireSupabase } from '../../services/shared/supabase';
 import { BorderRadius, Spacing, Typography } from '../../constants/theme';
 import { DetailColors } from '../../constants/detailTheme';
 import { formatInstitutionName } from '../../utils/institutionDisplay';
@@ -21,8 +21,9 @@ type ServiceDetailsLoadState = {
 };
 
 export default function StudentServiceDetailsScreen() {
-  const { id: routeId } = useLocalSearchParams<{ id: string | string[] }>();
+  const { id: routeId, source: routeSource } = useLocalSearchParams<{ id: string | string[]; source?: string | string[] }>();
   const id = Array.isArray(routeId) ? routeId[0] : routeId;
+  const source = (Array.isArray(routeSource) ? routeSource[0] : routeSource) === 'v2' ? 'v2' : 'legacy';
   const { width } = useWindowDimensions();
   const isWide = width >= 960;
   const isNarrow = width < 360;
@@ -47,8 +48,8 @@ export default function StudentServiceDetailsScreen() {
     let active = true;
 
     Promise.all([
-      studentServicesService.getById(id),
-      studentServicesService.savedState(id),
+      studentServicesService.getById(id, source),
+      studentServicesService.savedState(id, source),
       requireSupabase().auth.getUser(),
     ]).then(([service, isSaved, auth]) => {
       if (!active) return;
@@ -69,7 +70,7 @@ export default function StudentServiceDetailsScreen() {
     });
 
     return () => { active = false; };
-  }, [id, requestKey]);
+  }, [id, requestKey, source]);
 
   useEffect(() => subscribeSavedContentChanges((change) => {
     if (change.kind === 'service' && change.id === id) setSaved(change.saved);
@@ -85,7 +86,7 @@ export default function StudentServiceDetailsScreen() {
     if (!item || busyAction) return;
     setBusyAction('save');
     try {
-      const nextSaved = await studentServicesService.toggleSaved(item.id);
+      const nextSaved = await studentServicesService.toggleSaved(item.id, item.source || source);
       setSaved(nextSaved);
       setToastMessage(nextSaved ? 'Service saved' : 'Removed from saved services');
       if (!reduceMotion) {
@@ -120,12 +121,15 @@ export default function StudentServiceDetailsScreen() {
     }
   };
 
-  const edit = () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: item?.id } } as never);
+  const edit = () => {
+    if (item?.source !== 'v2') { Alert.alert('Editing unavailable', 'Historical services remain readable, but V2 edits require a canonical V2 service ID.'); return; }
+    router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: item.id } } as never);
+  };
   const remove = () => {
     Alert.alert('Delete service?', 'This removes your service from Connect.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
-        try { await studentServicesService.remove(String(id)); router.back(); }
+        try { await studentServicesService.remove(String(id), item?.source || source); router.back(); }
         catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); }
       } },
     ]);

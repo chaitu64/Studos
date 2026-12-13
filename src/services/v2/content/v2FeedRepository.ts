@@ -1,0 +1,177 @@
+import type { Tables } from '../../../../report/database.generated';
+import { requireSupabase } from '../../shared/supabase';
+import { v2ReadRepository } from '../core/v2ReadRepository';
+import { v2InteractionRepository } from '../interactions/v2InteractionRepository';
+import { v2ProfileDirectoryRepository } from '../profile/v2ProfileDirectoryRepository';
+
+type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
+type Kind = Content['content_type'];
+type Project = Tables<{ schema: 'studos_v2' }, 'project_details'>;
+type Idea = Tables<{ schema: 'studos_v2' }, 'idea_details'>;
+type Poll = Tables<{ schema: 'studos_v2' }, 'poll_details'>;
+type Option = Tables<{ schema: 'studos_v2' }, 'poll_options'>;
+type Attachment = Tables<{ schema: 'studos_v2' }, 'attachments'>;
+type Help = Tables<{ schema: 'studos_v2' }, 'help_request_details'>;
+type Problem = Tables<{ schema: 'studos_v2' }, 'problem_details'>;
+type Service = Tables<{ schema: 'studos_v2' }, 'service_details'>;
+type TeamOpening = Tables<{ schema: 'studos_v2' }, 'team_opening_details'>;
+type Achievement = Tables<{ schema: 'studos_v2' }, 'achievement_details'>;
+
+export type V2FeedCursor = { publishedAt: string; id: string };
+export type V2FeedItem = {
+  content: Content;
+  author: { id: string; name: string; avatar: string; college: string; branch: string };
+  project?: Project;
+  idea?: Idea;
+  poll?: Poll;
+  help?: Help;
+  problem?: Problem;
+  service?: Service;
+  teamOpening?: TeamOpening;
+  achievement?: Achievement;
+  pollOptions: Option[];
+  pollResults?: { option_id: string; vote_count: number }[];
+  pollResultError?: string;
+  tags: string[];
+  skills: string[];
+  links: string[];
+  attachments: Attachment[];
+  bookmark: boolean;
+  reaction: boolean;
+  // No safe batched aggregate is exported. Do not show zero as a real count.
+  reactionCount: number | null;
+  commentCount: number | null;
+};
+export type V2FeedPage = { items: V2FeedItem[]; nextCursor: V2FeedCursor | null; hasMore: boolean };
+
+const CONTENT_COLUMNS = 'id,author_id,content_type,title,description,category_id,visibility,institution_id,status,created_at,published_at,deleted_at';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HOME_KINDS: Kind[] = ['story', 'achievement', 'project', 'poll', 'idea', 'help_request', 'problem', 'service'];
+
+function cursorFilter(cursor: V2FeedCursor) {
+  if (!uuid.test(cursor.id) || !Number.isFinite(Date.parse(cursor.publishedAt))) throw new Error('Invalid V2 feed cursor.');
+  const at = new Date(cursor.publishedAt).toISOString();
+  return `published_at.lt.${at},and(published_at.eq.${at},id.lt.${cursor.id})`;
+}
+
+function byContent<T extends { content_id: string }>(rows: T[]) {
+  return new Map(rows.map((row) => [row.content_id, row]));
+}
+
+async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]> {
+  if (!contents.length) return [];
+  const v2 = v2ReadRepository.schema();
+  const ids = contents.map((row) => row.id);
+  const [profiles, projects, ideas, polls, helps, problems, services, teamOpenings, achievements, options, attachments, tags, skills, links, bookmarks, reactions, engagement] = await Promise.all([
+    v2ProfileDirectoryRepository.byAuthIds([...new Set(contents.map((row) => row.author_id))]),
+    v2.from('project_details').select('*').in('content_id', ids),
+    v2.from('idea_details').select('*').in('content_id', ids),
+    v2.from('poll_details').select('*').in('content_id', ids),
+    v2.from('help_request_details').select('*').in('content_id', ids),
+    v2.from('problem_details').select('*').in('content_id', ids),
+    v2.from('service_details').select('*').in('content_id', ids),
+    v2.from('team_opening_details').select('*').in('content_id', ids),
+    v2.from('achievement_details').select('*').in('content_id', ids),
+    v2.from('poll_options').select('id,poll_id,option_text,position').in('poll_id', ids),
+    v2.from('attachments').select('id,content_id,external_url,file_name,mime_type,position,storage_bucket,storage_path,created_at,file_size').in('content_id', ids),
+    v2.from('content_tags').select('content_id,tag_id').in('content_id', ids),
+    v2.from('content_skills').select('content_id,skill_id').in('content_id', ids),
+    v2.from('content_links').select('content_id,url,position').in('content_id', ids),
+    v2.from('bookmarks').select('content_id').eq('user_id', userId).in('content_id', ids),
+    v2.from('reactions').select('content_id').eq('user_id', userId).in('content_id', ids),
+    v2InteractionRepository.engagement(ids),
+  ]);
+  const results = { projects, ideas, polls, helps, problems, services, teamOpenings, achievements, options, attachments, tags, skills, links, bookmarks, reactions };
+  for (const [name, result] of Object.entries(results)) if (result.error) throw new Error(`V2 ${name} read failed: ${result.error.message}`);
+  const tagIds = [...new Set((tags.data || []).map((row) => row.tag_id))];
+  const skillIds = [...new Set((skills.data || []).map((row) => row.skill_id))];
+  const [tagNames, skillNames] = await Promise.all([
+    tagIds.length ? v2.from('tags').select('id,name').in('id', tagIds) : Promise.resolve({ data: [], error: null }),
+    skillIds.length ? v2.from('skills').select('id,name').in('id', skillIds) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (tagNames.error) throw tagNames.error;
+  if (skillNames.error) throw skillNames.error;
+  const profileMap = profiles;
+  const projectsById = byContent(projects.data || []);
+  const ideasById = byContent(ideas.data || []);
+  const pollsById = byContent(polls.data || []);
+  const helpsById = byContent(helps.data || []);
+  const problemsById = byContent(problems.data || []);
+  const servicesById = byContent(services.data || []);
+  const openingsById = byContent(teamOpenings.data || []);
+  const achievementsById = byContent(achievements.data || []);
+  const tagMap = new Map((tagNames.data || []).map((row) => [row.id, row.name]));
+  const skillMap = new Map((skillNames.data || []).map((row) => [row.id, row.name]));
+  const engagementMap = new Map(engagement.map((row) => [row.content_id, row]));
+  return contents.map((content) => {
+    const profile = profileMap.get(content.author_id);
+    if (!profile) throw new Error('V2 author profile is unavailable.');
+    const name = [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ').trim();
+    if (!name) throw new Error('V2 author name is unavailable.');
+    return {
+      content,
+      author: { id: content.author_id, name, avatar: profile.avatar_url || '', college: profile.college || '', branch: profile.branch || '' },
+      project: projectsById.get(content.id), idea: ideasById.get(content.id), poll: pollsById.get(content.id),
+      help: helpsById.get(content.id), problem: problemsById.get(content.id), service: servicesById.get(content.id), teamOpening: openingsById.get(content.id), achievement: achievementsById.get(content.id),
+      pollOptions: (options.data || []).filter((row) => row.poll_id === content.id).sort((a, b) => a.position - b.position),
+      attachments: (attachments.data || []).filter((row) => row.content_id === content.id).sort((a, b) => a.position - b.position),
+      tags: (tags.data || []).filter((row) => row.content_id === content.id).map((row) => tagMap.get(row.tag_id)).filter((value): value is string => Boolean(value)),
+      skills: (skills.data || []).filter((row) => row.content_id === content.id).map((row) => skillMap.get(row.skill_id)).filter((value): value is string => Boolean(value)),
+      links: (links.data || []).filter((row) => row.content_id === content.id).sort((a, b) => a.position - b.position).map((row) => row.url),
+      bookmark: (bookmarks.data || []).some((row) => row.content_id === content.id),
+      reaction: (reactions.data || []).some((row) => row.content_id === content.id),
+      reactionCount: engagementMap.get(content.id)?.reaction_count ?? null,
+      commentCount: engagementMap.get(content.id)?.comment_count ?? null,
+    };
+  });
+}
+
+export const v2FeedRepository = {
+  async page(options: { cursor?: V2FeedCursor | null; kind?: Kind; authorId?: string; limit?: number } = {}): Promise<V2FeedPage> {
+    const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in before reading the V2 feed.');
+    const limit = Math.min(20, Math.max(1, options.limit || 20));
+    let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
+      .eq('status', 'published').is('deleted_at', null).in('content_type', options.kind === 'team_opening' ? ['team_opening'] : HOME_KINDS)
+      .order('published_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1);
+    if (options.kind) query = query.eq('content_type', options.kind);
+    if (options.authorId) query = query.eq('author_id', options.authorId);
+    if (options.cursor) query = query.or(cursorFilter(options.cursor));
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = (data || []) as Content[];
+    const visible = rows.slice(0, limit);
+    const last = visible[visible.length - 1];
+    return { items: await enrich(visible, user.id), hasMore: rows.length > limit,
+      nextCursor: last?.published_at ? { publishedAt: last.published_at, id: last.id } : null };
+  },
+  async byIds(ids: string[]): Promise<V2FeedItem[]> {
+    if (!ids.length) return [];
+    ids.forEach((value) => { if (!uuid.test(value)) throw new Error('Invalid V2 content ID.'); });
+    const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in before reading V2 content.');
+    const { data, error } = await v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
+      .in('id', ids.slice(0, 100)).eq('status', 'published').is('deleted_at', null);
+    if (error) throw error;
+    return enrich((data || []) as Content[], user.id);
+  },
+  async detail(id: string): Promise<V2FeedItem | null> {
+    if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in before reading V2 content.');
+    const { data, error } = await v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
+      .eq('id', id).eq('status', 'published').is('deleted_at', null).maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    const item = (await enrich([data as Content], user.id))[0];
+    if (item.content.content_type === 'poll' && item.poll?.poll_mode === 'native') {
+      const result = await v2ReadRepository.schema().rpc('get_poll_results', { p_poll_id: id });
+      if (result.error) item.pollResultError = result.error.message;
+      else item.pollResults = result.data || [];
+    }
+    return item;
+  },
+};

@@ -15,13 +15,16 @@ import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme
 import { Input as BaseInput, type InputProps } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
+import { ServiceCategoryPicker } from '../ui/ServiceCategoryPicker';
+import { parseServicePrice } from '../../utils/serviceListing';
 import { SuggestedChips, SUGGESTED_SKILLS } from '../ui/SuggestedChips';
-import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types';
+import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types/index';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 import { appendUniqueChips, isValidHttpsUrl, normalizePostTag, splitChipInput } from './postComposerUtils';
 
 interface PostComposerModalProps {
   visible: boolean;
+  v2RolesUnavailable?: boolean;
   initialType?: CommunityPostType;
   allowedTypes?: CommunityPostType[];
   onClose: () => void;
@@ -112,6 +115,7 @@ const Input: React.FC<InputProps> = ({ inputWrapperStyle, ...props }) => (
 
 export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   visible,
+  v2RolesUnavailable = false,
   initialType = 'idea',
   allowedTypes,
   onClose,
@@ -138,12 +142,12 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const [problemStatement, setProblemStatement] = useState('');
   const [proposedSolution, setProposedSolution] = useState('');
   const [stage] = useState<ProjectStage>('Concept');
-  const [selectedRoles, setSelectedRoles] = useState<StudentRole[]>(['Developer']);
+  const [selectedRoles, setSelectedRoles] = useState<StudentRole[]>(v2RolesUnavailable ? [] : ['Developer']);
 
   // Service fields
   const [servicePricing, setServicePricing] = useState('');
   const [serviceAvailability, setServiceAvailability] = useState('');
-  const [serviceCategory, setServiceCategory] = useState('');
+  const [serviceCategory, setServiceCategory] = useState<string>();
 
   // Event Collab fields
   const [eventName, setEventName] = useState('');
@@ -212,7 +216,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
     setProposedSolution('');
     setServicePricing('');
     setServiceAvailability('');
-    setServiceCategory('');
+    setServiceCategory(undefined);
     setEventName('');
     setEventRoleNeeded('');
     setEventDate('');
@@ -260,7 +264,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
 
   const toggleRole = (r: StudentRole) => {
     if (selectedRoles.includes(r)) {
-      if (selectedRoles.length > 1) {
+      if (v2RolesUnavailable || selectedRoles.length > 1) {
         setSelectedRoles(selectedRoles.filter((item) => item !== r));
       }
     } else {
@@ -278,13 +282,17 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       Alert.alert('Missing Field', `Please add ${composerCopy.contentLabel.toLowerCase()}.`);
       return;
     }
-    if (postType === 'service' && !serviceCategory.trim()) {
-      Alert.alert('Missing Field', 'Please enter a service category.');
-      return;
-    }
-    if (postType === 'service' && servicePricing.trim() && servicePricing.trim().toLowerCase() !== 'free' && !/^\d+(?:\.\d{1,2})?$/.test(servicePricing.trim())) {
-      Alert.alert('Check pricing', 'Enter a numeric starting price or Free.');
-      return;
+    if (postType === 'service') {
+      if (!serviceCategory) {
+        Alert.alert('Missing Field', 'Choose a service category.');
+        return;
+      }
+      try {
+        parseServicePrice(servicePricing);
+      } catch (cause) {
+        Alert.alert('Check pricing', cause instanceof Error ? cause.message : 'Enter a starting price.');
+        return;
+      }
     }
     if (postType === 'project') {
       for (const value of [demoUrl, githubUrl]) {
@@ -318,7 +326,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         type: postType,
         title: title.trim() || content.trim().slice(0, 80),
         content: content.trim(),
-        category: postType === 'service' ? serviceCategory.trim() : undefined,
+        category: postType === 'service' ? serviceCategory : undefined,
         skills: postType !== 'project' && submittedSkills.length > 0 ? submittedSkills : undefined,
         tags: submittedTags.length > 0 ? submittedTags : undefined,
         links: links.length ? links : undefined,
@@ -436,8 +444,9 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
             {postType === 'service' ? (
               <View style={styles.typeFields}>
                 <Text style={styles.sectionLabel}>Service details</Text>
-                <Input label="Service category *" value={serviceCategory} onChangeText={setServiceCategory} placeholder="Design, tutoring, development" />
-                <Input label="Pricing" value={servicePricing} onChangeText={setServicePricing} placeholder="Free or starting price" />
+                <Text style={styles.sectionLabel}>Category</Text>
+                <ServiceCategoryPicker value={serviceCategory} onChange={setServiceCategory} />
+                <Input label="Starting price (₹, enter 0 for free)" value={servicePricing} onChangeText={setServicePricing} keyboardType="decimal-pad" placeholder="0" />
                 <Input label="Availability" value={serviceAvailability} onChangeText={setServiceAvailability} placeholder="e.g. 10 hrs/week" />
                 {renderSkillsField()}
               </View>
@@ -450,6 +459,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
                 <Input label="Proposed solution" value={proposedSolution} onChangeText={setProposedSolution} placeholder="How could it be solved?" multiline numberOfLines={2} />
                 <View style={styles.fieldSection}>
                   <Text style={styles.sectionLabel}>Roles needed</Text>
+                  {v2RolesUnavailable ? <Text style={styles.sectionLabel}>Structured role requirements are unavailable for new V2 ideas. Leave roles unselected to publish.</Text> : null}
                   <View style={styles.rolesGrid}>
                     {AVAILABLE_ROLES.map((role) => (
                       <Chip key={role} label={role} selected={selectedRoles.includes(role)} onPress={() => toggleRole(role)} />

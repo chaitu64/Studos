@@ -1,5 +1,5 @@
-import type { StudyResource, StudyResourceType } from '../types';
-import { normalizeDriveUrl } from './driveUrl';
+import type { StudyResource, StudyResourceType } from '../types/index';
+import { normalizeDriveUrl } from './shared/storage/driveUrl';
 
 type StudyHubPdfFilters = {
   search?: string;

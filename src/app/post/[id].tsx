@@ -12,8 +12,8 @@ import { DetailColors } from '../../constants/detailTheme';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { postService } from '../../services/postService';
-import type { CommunityPost, CommunityPostComment } from '../../types';
-import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
+import type { CommunityPost, CommunityPostComment } from '../../types/index';
+import { subscribeSavedContentChanges } from '../../services/shared/events/savedContentEvents';
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -24,6 +24,7 @@ function formatDate(value: string) {
 export default function PostDetailScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  useEffect(() => { if (id) router.replace({ pathname: '/v2-content/[id]', params: { id } } as never); }, [id]);
   const { width } = useWindowDimensions();
   const isWideScreen = width >= 640;
   const { session } = useAuth();

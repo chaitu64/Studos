@@ -14,8 +14,8 @@ import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { sharedContentService } from '../../services/sharedContentService';
-import { supabaseConfigured } from '../../services/supabase';
-import { ChatRoom } from '../../types';
+import { supabaseConfigured } from '../../services/shared/supabase';
+import { ChatRoom } from '../../types/index';
 
 export default function ChatRoomsScreen() {
   const [rooms, setRooms] = useState<ChatRoom[]>([]); const [loading, setLoading] = useState(supabaseConfigured); const [error, setError] = useState(supabaseConfigured ? '' : 'Configure Supabase to load chat rooms.'); const [reload, setReload] = useState(0); const [joiningRoomId, setJoiningRoomId] = useState('');

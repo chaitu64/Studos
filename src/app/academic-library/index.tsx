@@ -4,16 +4,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
-import { StudyResource, StudyResourceType } from '../../types';
+import { StudyResource, StudyResourceType } from '../../types/index';
 import { listStudyHubPdfPage, removeStudyResource, saveResource } from '../../services/resourceApi';
 import { ResourceCard } from '../../components/home/ResourceCard';
 import { BorderRadius, Colors, Spacing, Typography } from '../../constants/theme';
 import { Header } from '../../components/navigation/Header';
 import { useAuth } from '../../context/AuthContext';
 import { resourceReaderRoute } from '../../navigation/resourceReader';
-import { subscribeStudyResourceChanges } from '../../services/studyResourceEvents';
+import { subscribeStudyResourceChanges } from '../../services/shared/events/studyResourceEvents';
 import { STUDY_RESOURCE_CATEGORIES } from '../../utils/studyResourceCategories';
 import { useApp } from '../../context/AppContext';
+import { confirmDestructiveAction, showActionError } from '../../utils/confirmDestructiveAction';
+import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
+import { v2AcademicResourceRepository } from '../../services/v2/academic/v2AcademicResourceRepository';
+import { toV2AcademicResource } from '../../services/v2/academic/v2AcademicResourceAdapter';
 
 const PAGE_SIZE = 24;
 type Filters = { subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
@@ -21,6 +25,7 @@ type FilterDraft = { studyYear: string; semester: string; subject: string; colle
 const EMPTY_DRAFT: FilterDraft = { studyYear: '', semester: '', subject: '', college: '', degree: '' };
 
 export default function AcademicLibraryScreen() {
+  const v2StudyHub = isV2Enabled('V2_ACADEMIC_RESOURCES');
   const { session } = useAuth();
   const { user } = useApp();
   const pathname = usePathname();
@@ -76,7 +81,7 @@ export default function AcademicLibraryScreen() {
     setItems((rows) => rows.map((row) => row.id === resource.id ? { ...row, isBookmarked: !wasSaved } : row));
     setSavingIds((ids) => new Set(ids).add(resource.id));
     try {
-      await saveResource(resource.id, !wasSaved);
+      await saveResource(resource.id, !wasSaved, resource.source === 'v2' ? 'v2' : 'legacy');
     } catch (cause) {
       setItems((rows) => rows.map((row) => row.id === resource.id ? { ...row, isBookmarked: wasSaved } : row));
       Alert.alert('Could not update saved resources', cause instanceof Error ? cause.message : 'Please try again.');
@@ -94,14 +99,17 @@ export default function AcademicLibraryScreen() {
     return false;
   };
 
-  const confirmDelete = (resource: StudyResource) => Alert.alert('Delete this PDF?', 'This removes the resource from Study Hub.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => {
+  const confirmDelete = (resource: StudyResource) => confirmDestructiveAction({
+    title: 'Delete this PDF?',
+    message: 'This removes the resource from Study Hub.',
+    onConfirm: () => {
       void removeStudyResource(resource.id).then(() => {
         setItems((rows) => rows.filter((row) => row.id !== resource.id));
-      }).catch((cause) => Alert.alert('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.'));
-    } },
-  ]);
+      }).catch((cause) => {
+        showActionError('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.');
+      });
+    },
+  });
 
   const filters: Filters = useMemo(() => ({
     subject: subject.trim() || undefined,
@@ -118,10 +126,19 @@ export default function AcademicLibraryScreen() {
     void Promise.resolve().then(async () => {
       setLoading(true); setError(''); setItems([]); setOffset(0); setHasMore(false); setCountAccurate(false); setServerTotal(0);
       try {
-        const page = await listStudyHubPdfPage({ ...filters, offset: 0, limit: PAGE_SIZE });
-        if (!active || current !== sequence.current) return;
-        setItems(page.items); setOffset(page.rawCount || page.items.length); setHasMore(page.hasMore); setServerTotal(page.total);
-        setCountAccurate(!page.hasMore && page.total === page.items.length && (page.rawCount ?? page.items.length) === page.items.length);
+        if (v2StudyHub) {
+          const loaded = await v2AcademicResourceRepository.page({ offset: 0, limit: PAGE_SIZE, subject: filters.subject, institution: filters.college, degree: filters.degree, studyYear: filters.studyYear, semester: filters.semester, resourceType: filters.category === 'all' ? undefined : filters.category });
+          if (!active || current !== sequence.current) return;
+          const nextItems = loaded.rows.map(toV2AcademicResource);
+          setItems(nextItems); setOffset(loaded.rawCount || nextItems.length); setHasMore(loaded.hasMore); setServerTotal(loaded.total);
+          setCountAccurate(!loaded.hasMore && loaded.total === nextItems.length && loaded.rawCount === nextItems.length);
+        } else {
+          const loaded = await listStudyHubPdfPage({ ...filters, offset: 0, limit: PAGE_SIZE });
+          if (!active || current !== sequence.current) return;
+          const nextItems = loaded.items;
+          setItems(nextItems); setOffset(loaded.rawCount || nextItems.length); setHasMore(loaded.hasMore); setServerTotal(loaded.total);
+          setCountAccurate(!loaded.hasMore && loaded.total === nextItems.length && (loaded.rawCount ?? nextItems.length) === nextItems.length);
+        }
       } catch (cause) {
         if (active && current === sequence.current) setError(cause instanceof Error ? cause.message : 'Could not load study resources. Check your connection and retry.');
       } finally {
@@ -129,22 +146,36 @@ export default function AcademicLibraryScreen() {
       }
     });
     return () => { active = false; };
-  }, [filters, retry]);
+  }, [filters, retry, v2StudyHub]);
 
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || !hasMore || error) return;
     const current = sequence.current;
     setLoadingMore(true);
     try {
-      const page = await listStudyHubPdfPage({ ...filters, offset, limit: PAGE_SIZE });
-      if (current === sequence.current) {
+      if (v2StudyHub) {
+        const page = await v2AcademicResourceRepository.page({ offset, limit: PAGE_SIZE, subject: filters.subject, institution: filters.college, degree: filters.degree, studyYear: filters.studyYear, semester: filters.semester, resourceType: filters.category === 'all' ? undefined : filters.category });
+        if (current !== sequence.current) return;
+        const loadedItems = page.rows.map(toV2AcademicResource);
         const seen = new Set(items.map((item) => item.id));
-        const appended = page.items.filter((item) => !seen.has(item.id));
+        const appended = loadedItems.filter((item) => !seen.has(item.id));
         const nextItems = [...items, ...appended];
         setItems(nextItems);
         setServerTotal(page.total);
-        setCountAccurate(!page.hasMore && page.total === nextItems.length && (page.rawCount ?? page.items.length) === page.items.length);
-        setOffset((previous) => previous + (page.rawCount || page.items.length));
+        setCountAccurate(!page.hasMore && page.total === nextItems.length && page.rawCount === loadedItems.length);
+        setOffset((previous) => previous + (page.rawCount || loadedItems.length));
+        setHasMore(page.hasMore);
+      } else {
+        const page = await listStudyHubPdfPage({ ...filters, offset, limit: PAGE_SIZE });
+        if (current !== sequence.current) return;
+        const loadedItems = page.items;
+        const seen = new Set(items.map((item) => item.id));
+        const appended = loadedItems.filter((item) => !seen.has(item.id));
+        const nextItems = [...items, ...appended];
+        setItems(nextItems);
+        setServerTotal(page.total);
+        setCountAccurate(!page.hasMore && page.total === nextItems.length && (page.rawCount ?? loadedItems.length) === loadedItems.length);
+        setOffset((previous) => previous + (page.rawCount || loadedItems.length));
         setHasMore(page.hasMore);
       }
     } catch (cause) {
@@ -152,7 +183,7 @@ export default function AcademicLibraryScreen() {
     } finally {
       if (current === sequence.current) setLoadingMore(false);
     }
-  }, [filters, offset, loading, loadingMore, hasMore, error, items]);
+  }, [filters, offset, loading, loadingMore, hasMore, error, items, v2StudyHub]);
 
   const refresh = () => { setRefreshing(true); setRetry((value) => value + 1); };
   const activeFilterCount = [studyYear, semester, subject, college, degree].filter((value) => value.trim()).length + (category !== 'all' ? 1 : 0);
@@ -196,7 +227,7 @@ export default function AcademicLibraryScreen() {
     <FlatList
       data={items}
       keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <ResourceCard compact feedRow resource={item} onOpen={() => router.push(resourceReaderRoute(item))} onBookmark={() => { void toggleBookmark(item); }} onEdit={item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined} onDelete={item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined} />}
+      renderItem={({ item }) => <ResourceCard compact feedRow resource={item} onOpen={() => router.push(resourceReaderRoute(item))} onBookmark={() => { void toggleBookmark(item); }} onEdit={!v2StudyHub && item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined} onDelete={!v2StudyHub && item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined} />}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<View style={styles.listHeader}>
@@ -207,7 +238,7 @@ export default function AcademicLibraryScreen() {
             {STUDY_RESOURCE_CATEGORIES.map((entry) => <TouchableOpacity key={entry.value} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{entry.label}</Text></TouchableOpacity>)}
           </ScrollView>
           <View style={styles.actionGroup}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add PDF" accessibilityHint="Opens the Add PDF form" onPress={() => router.push('/share-resource' as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add study resource" accessibilityHint="Opens the V2 study resource submission form" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'} accessibilityHint="Opens resource filters" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
               <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.primary : Colors.textSecondary} />
             </TouchableOpacity>
@@ -221,7 +252,7 @@ export default function AcademicLibraryScreen() {
         </View> : null}
         {error && items.length ? <View style={styles.inlineError}><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : null}
       </View>}
-      ListEmptyComponent={loading ? <View style={styles.state}><ActivityIndicator color={Colors.primary} /><Text style={styles.stateText}>Loading study resources…</Text></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <TouchableOpacity accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => router.push('/share-resource' as never)}><Text style={styles.retryText}>Add PDF</Text></TouchableOpacity>}</View>}
+      ListEmptyComponent={loading ? <View style={styles.state}><ActivityIndicator color={Colors.primary} /><Text style={styles.stateText}>Loading study resources…</Text></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <TouchableOpacity accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)}><Text style={styles.retryText}>Add study resource</Text></TouchableOpacity>}</View>}
       ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 20 }} /> : hasMore ? <TouchableOpacity accessibilityRole="button" onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.retryText}>Load more resources</Text></TouchableOpacity> : undefined}
       onEndReached={() => void loadMore()}
       onEndReachedThreshold={0.45}

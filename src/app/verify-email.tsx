@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { authErrorMessage, authService } from '../services/authService';
+import { authErrorMessage, authService } from '../services/shared/auth/authService';
 import { Colors, Spacing, Typography, BorderRadius } from '../constants/theme';
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -1,7 +1,12 @@
-import { ChatConversation, ChatMessage, ChatRoom, Idea, TeamListing, UserProfile } from '../types';
-import { requireSupabase } from './supabase';
-import { chatService } from './chatService';
+import { ChatConversation, ChatMessage, ChatRoom, Idea, TeamListing, UserProfile } from '../types/index';
+import { requireSupabase } from './shared/supabase';
+import { chatService } from './shared/messaging/chatService';
 import { addIdeaComment, getIdeaById, getIdeaComments, getIdeas, getSavedIdeaIds, toAppIdea } from './ideasService';
+import { v2InteractionRepository } from './v2/interactions/v2InteractionRepository';
+import { v2ReadRepository } from './v2/core/v2ReadRepository';
+import { requireV2WriteAuthority } from './v2/core/v2WriteAuthority';
+import { v2FeedRepository } from './v2/content/v2FeedRepository';
+import { v2CollaborationRepository } from './v2/collaboration/v2CollaborationRepository';
 
 type Entity = 'ideas' | 'teams';
 const ownerColumn: Record<Entity, 'author_id' | 'owner_id'> = { ideas: 'author_id', teams: 'owner_id' };
@@ -74,17 +79,11 @@ export const sharedContentService = {
     return rows.find((row: any) => row.id === data.id) || ({ ...data.payload, id: data.id, title: data.title, createdAt: data.created_at } as T);
   },
   async toggle(entity: string, idColumn: string, id: string): Promise<boolean> {
-    const allowed: Record<string, string> = {};
-    if (allowed[entity] !== idColumn) throw new Error('Unsupported saved item.');
-    const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
-    if (!user) throw new Error('Sign in to update saved content.');
-    const existing = await db.from(entity).select(idColumn).eq('user_id', user.id).eq(idColumn, id).maybeSingle();
-    if (existing.error) throw existing.error;
-    const result = existing.data
-      ? await db.from(entity).delete().eq('user_id', user.id).eq(idColumn, id)
-      : await db.from(entity).insert({ user_id: user.id, [idColumn]: id });
-    if (result.error) throw result.error;
-    return !existing.data;
+    if (entity !== 'idea_saves' || idColumn !== 'idea_id') throw new Error('Unsupported saved item.');
+    const item = await v2FeedRepository.detail(id);
+    if (!item || item.content.content_type !== 'idea') throw new Error('V2 idea unavailable.');
+    const state = await v2InteractionRepository.bookmarkState([id]);
+    return v2InteractionRepository.setBookmark(id, !state.has(id));
   },
   async savedOpportunityIds(): Promise<string[]> { const db = requireSupabase(); const { data: { user } } = await db.auth.getUser(); if (!user) return []; const { data, error } = await db.from('saved_opportunities').select('opportunity_id').eq('user_id', user.id); if (error) throw error; return (data || []).map((row: any) => row.opportunity_id); },
   async savedEntityIds(_entity: 'ideas'): Promise<string[]> {
@@ -107,23 +106,19 @@ export const sharedContentService = {
     return { id: data.id, userId: data.authorId, userName: data.authorName, userAvatar: data.avatarUrl || '', userRole: data.branch || '', content: data.body, createdAt: data.createdAt, likes: 0 };
   },
   async removeIdeaComment(commentId: string) {
-    const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
-    if (!user) throw new Error('Sign in to remove your comment.');
-    const { error } = await db.from('idea_comments').delete().eq('id', commentId).eq('user_id', user.id);
-    if (error) throw error;
+    await v2InteractionRepository.removeComment(commentId);
   },
   async reportIdea(ideaId: string, reason: string) {
-    const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
-    if (!user) throw new Error('Sign in to report an idea.');
-    const { error } = await db.from('reports').insert({ reporter_id: user.id, target_type: 'idea', target_id: ideaId, reason });
+    const item = await v2FeedRepository.detail(ideaId);
+    if (!item || item.content.content_type !== 'idea') throw new Error('V2 idea unavailable.');
+    requireV2WriteAuthority('content');
+    const { error } = await v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'content', p_target_id: ideaId, p_reason: reason });
     if (error) throw error;
   },
   async applyToPost(postId: string, note: string, role?: string) {
-    const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
-    if (!user) throw new Error('Sign in to request collaboration.');
-    const { error } = await db.from('post_collaborations').insert({ post_id: postId, requester_id: user.id, requested_role: role?.trim() || null, note: note.trim() });
-    if (error?.code === '23505') throw new Error('You have already requested to collaborate on this post.');
-    if (error) throw error;
+    const item = await v2FeedRepository.detail(postId);
+    if (!item || (item.content.content_type !== 'project' && item.content.content_type !== 'idea')) throw new Error('Collaboration is available only for V2 ideas and projects.');
+    await v2CollaborationRepository.submit({ source: 'v2', id: postId, contentType: item.content.content_type }, role?.trim() || null, note.trim());
     return { success: true, message: 'Your collaboration request has been sent to the post author.' };
   },
   async applyToTeam(teamId: string, role: string, message = '') {

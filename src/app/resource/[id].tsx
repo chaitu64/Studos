@@ -4,22 +4,30 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { safeBack } from '@/navigation/safeBack';
-import type { StudyResource, StudyResourceLinkType } from '../../types';
-import { fetchResource, openDriveResource, openSupplementaryResource, removeStudyResource, reportBrokenResource, saveResource, updateStudyResource } from '../../services/resourceApi';
+import type { StudyResource, StudyResourceLinkType } from '../../types/index';
+import { fetchResource, openDriveResource, openExternalResource, openSupplementaryResource, removeStudyResource, reportBrokenResource, saveResource, updateStudyResource } from '../../services/resourceApi';
 import { normalizeResourceLinkUrl } from '../../services/studyResourceLinkValidation';
 import { DrivePdfPreview } from '../../components/home/DrivePdfPreview';
 import { Colors, Typography } from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
-import { notifyStudyResourceChanged, subscribeStudyResourceChanges } from '../../services/studyResourceEvents';
+import { notifyStudyResourceChanged, subscribeStudyResourceChanges } from '../../services/shared/events/studyResourceEvents';
 import { studyResourceCategoryLabel } from '../../utils/studyResourceCategories';
+import { confirmDestructiveAction, showActionError } from '../../utils/confirmDestructiveAction';
+import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
+import { v2AcademicResourceRepository } from '../../services/v2/academic/v2AcademicResourceRepository';
+import { toV2AcademicResource } from '../../services/v2/academic/v2AcademicResourceAdapter';
+import { useV2Interactions } from '../../hooks/v2/useV2Interactions';
 
 type LinkDraft = { youtube: string; chatgpt: string };
 const emptyLinks: LinkDraft = { youtube: '', chatgpt: '' };
 export default function ResourceDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string | string[]; pdfUrl?: string | string[] }>();
+  const params = useLocalSearchParams<{ id?: string | string[]; pdfUrl?: string | string[]; source?: string | string[] }>();
   const resourceId = Array.isArray(params.id) ? params.id[0] : params.id || '';
+  const routeSource = Array.isArray(params.source) ? params.source[0] : params.source;
   const routePdfUrl = Array.isArray(params.pdfUrl) ? params.pdfUrl[0] : params.pdfUrl || '';
   const { session } = useAuth();
+  const v2StudyHub = routeSource === 'v2' || (!routeSource && isV2Enabled('V2_ACADEMIC_RESOURCES'));
+  const { bookmarked, seed, setBookmarked } = useV2Interactions({ source: 'v2', id: resourceId || '00000000-0000-4000-8000-000000000000' });
   const [resource, setResource] = useState<StudyResource | null>(null);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -31,17 +39,23 @@ export default function ResourceDetailScreen() {
   const [links, setLinks] = useState<LinkDraft>(emptyLinks);
   const [linkError, setLinkError] = useState('');
   const [savingLinks, setSavingLinks] = useState(false);
+  const renderedSaved = resource?.source === 'v2' ? bookmarked : saved;
+  useEffect(() => { if (resource?.source === 'v2') seed({ bookmarked: Boolean(resource.isBookmarked) }); }, [resource?.source, resource?.isBookmarked, seed]);
 
   const load = useCallback(async () => {
     if (!resourceId) return;
     setError('');
     try {
-      const item = await fetchResource(resourceId);
-      setResource(item); setSaved(Boolean(item.isBookmarked));
-      setLinks({ youtube: item.youtubeLink || '', chatgpt: item.chatgptLink || '' });
+      const item = v2StudyHub
+        ? (() => v2AcademicResourceRepository.get(resourceId).then((row) => row ? toV2AcademicResource(row) : null))()
+        : fetchResource(resourceId);
+      const loaded = await item;
+      if (!loaded) throw new Error('This PDF is unavailable to your account.');
+      setResource(loaded); setSaved(Boolean(loaded.isBookmarked));
+      setLinks({ youtube: loaded.youtubeLink || '', chatgpt: loaded.chatgptLink || '' });
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'This PDF could not be loaded.'); }
     finally { setLoading(false); }
-  }, [resourceId]);
+  }, [resourceId, v2StudyHub]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
   useEffect(() => subscribeStudyResourceChanges(() => { void load(); }), [load]);
@@ -61,6 +75,14 @@ export default function ResourceDetailScreen() {
 
   const toggleSave = async () => {
     if (!resource || busy) return;
+    if (resource.source === 'v2') {
+      if (!isV2Enabled('V2_INTERACTIONS')) { Alert.alert('Bookmarks are read-only in V2 preview', 'Enable the development-only interaction preview after manual database approval.'); return; }
+      setBusy(true);
+      try { await setBookmarked(!bookmarked); }
+      catch (cause) { Alert.alert('Could not update bookmark', cause instanceof Error ? cause.message : 'Please try again.'); }
+      finally { setBusy(false); }
+      return;
+    }
     const previous = saved; setBusy(true); setSaved(!previous);
     try { await saveResource(resource.id, !previous); }
     catch (cause) { setSaved(previous); Alert.alert('Could not update bookmark', cause instanceof Error ? cause.message : 'Please try again.'); }
@@ -70,7 +92,7 @@ export default function ResourceDetailScreen() {
   const openDrive = () => {
     const url = resource?.pdfUrl || routePdfUrl;
     if (!url) return;
-    void openDriveResource(url).catch((cause) => Alert.alert('Could not open PDF', cause instanceof Error ? cause.message : 'Check Drive sharing permissions.'));
+    void (v2StudyHub ? openExternalResource(url) : openDriveResource(url)).catch((cause) => Alert.alert('Could not open PDF', cause instanceof Error ? cause.message : 'Check document sharing permissions.'));
   };
   const shareResource = async () => {
     if (!resource) return;
@@ -78,13 +100,18 @@ export default function ResourceDetailScreen() {
     try { await Share.share({ title: resource.title, message: `${resource.title}\n${resource.pdfUrl || ''}` }); }
     catch (cause) { Alert.alert('Could not share resource', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
-  const remove = () => Alert.alert('Delete PDF?', 'This removes the Study Hub entry. The file remains in your Drive.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: async () => { try { await removeStudyResource(resourceId); safeBack(); } catch (cause) { Alert.alert('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.'); } } },
-  ]);
+  const remove = () => confirmDestructiveAction({
+    title: 'Delete PDF?',
+    message: 'This removes the Study Hub entry. The file remains in your Drive.',
+    onConfirm: () => {
+      void removeStudyResource(resourceId, resource?.source === 'v2' ? 'v2' : 'legacy').then(() => safeBack()).catch((cause) => {
+        showActionError('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.');
+      });
+    },
+  });
   const report = () => Alert.alert('Report broken link?', 'This reports that the Google Drive link may no longer work.', [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Report', onPress: () => void reportBrokenResource(resourceId).then(() => Alert.alert('Report sent', 'Thanks for helping keep Study Hub useful.')).catch((cause) => Alert.alert('Could not send report', cause instanceof Error ? cause.message : 'Please sign in and try again.')) },
+    { text: 'Report', onPress: () => void reportBrokenResource(resourceId, resource?.source === 'v2' ? 'v2' : 'legacy').then(() => Alert.alert('Report sent', 'Thanks for helping keep Study Hub useful.')).catch((cause) => Alert.alert('Could not send report', cause instanceof Error ? cause.message : 'Please sign in and try again.')) },
   ]);
   const saveRelatedLinks = async () => {
     if (!resource || !owner || savingLinks) return;
@@ -107,9 +134,9 @@ export default function ResourceDetailScreen() {
     <View style={styles.toolbar}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back to Study Hub" onPress={() => safeBack()} style={styles.iconButton}><Ionicons name="arrow-back" size={20} color={Colors.textPrimary}/></Pressable>
       <Text accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail" style={styles.toolbarTitle}>{resource?.title || 'PDF reader'}</Text>
-      {owner ? <Pressable accessibilityRole="button" accessibilityLabel="Edit related learning links" onPress={() => { setLinkError(''); setLinks({ youtube: resource?.youtubeLink || '', chatgpt: resource?.chatgptLink || '' }); setLinksOpen(true); }} style={styles.iconButton}><Ionicons name="add" size={21} color={Colors.textPrimary}/></Pressable> : null}
+      {owner && resource?.source !== 'v2' ? <Pressable accessibilityRole="button" accessibilityLabel="Edit related learning links" onPress={() => { setLinkError(''); setLinks({ youtube: resource?.youtubeLink || '', chatgpt: resource?.chatgptLink || '' }); setLinksOpen(true); }} style={styles.iconButton}><Ionicons name="add" size={21} color={Colors.textPrimary}/></Pressable> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Resource information" onPress={() => setInfoOpen(true)} style={styles.iconButton}><Ionicons name="information-circle-outline" size={20} color={Colors.textPrimary}/></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove saved PDF' : 'Save PDF'} accessibilityState={{ selected: saved, disabled: busy }} disabled={!resource || busy} onPress={() => void toggleSave()} style={styles.iconButton}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={19} color={saved ? Colors.primary : Colors.textPrimary}/></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={renderedSaved ? 'Remove saved PDF' : 'Save PDF'} accessibilityState={{ selected: renderedSaved, disabled: busy }} disabled={!resource || busy} onPress={() => void toggleSave()} style={styles.iconButton}><Ionicons name={renderedSaved ? 'bookmark' : 'bookmark-outline'} size={19} color={renderedSaved ? Colors.primary : Colors.textPrimary}/></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="More PDF actions" onPress={() => setMenuOpen(true)} style={styles.iconButton}><Ionicons name="ellipsis-vertical" size={20} color={Colors.textPrimary}/></Pressable>
     </View>
 
@@ -129,8 +156,8 @@ export default function ResourceDetailScreen() {
         <View style={styles.menu}>
           <MenuAction icon="open-outline" label="Open in Google Drive" onPress={() => { setMenuOpen(false); openDrive(); }}/>
           <MenuAction icon="share-social-outline" label="Share resource" onPress={() => void shareResource()}/>
-          {owner ? <MenuAction icon="create-outline" label="Edit resource" onPress={() => { setMenuOpen(false); router.push({ pathname: '/share-resource', params: { id: resource!.id } } as never); }}/> : null}
-          {owner ? <MenuAction icon="trash-outline" label="Delete resource" destructive onPress={() => { setMenuOpen(false); remove(); }}/> : null}
+          {owner && !v2StudyHub ? <MenuAction icon="create-outline" label="Edit resource" onPress={() => { setMenuOpen(false); router.push({ pathname: '/share-resource', params: { id: resource!.id } } as never); }}/> : null}
+          {owner && !v2StudyHub ? <MenuAction icon="trash-outline" label="Delete resource" destructive onPress={() => { setMenuOpen(false); remove(); }}/> : null}
           <MenuAction icon="flag-outline" label="Report broken link" onPress={() => { setMenuOpen(false); report(); }}/>
         </View>
       </View>
@@ -157,7 +184,7 @@ export default function ResourceDetailScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Close related links" style={styles.scrimDismiss} onPress={() => setLinksOpen(false)} />
         <View style={styles.sheet}>
           <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Related links</Text><Pressable accessibilityRole="button" accessibilityLabel="Close related links" onPress={() => setLinksOpen(false)} style={styles.closeButton}><Ionicons name="close" size={19} color={Colors.textMuted}/></Pressable></View>
-          {owner ? <>
+          {owner && !v2StudyHub ? <>
             <Text style={styles.fieldLabel}>YouTube</Text><TextInput accessibilityLabel="YouTube URL" value={links.youtube} onChangeText={(value) => setLinks((current) => ({ ...current, youtube: value }))} placeholder="YouTube video or playlist URL" placeholderTextColor={Colors.textMuted} autoCapitalize="none" autoCorrect={false} keyboardType="url" style={styles.input}/>
             <Text style={styles.fieldLabel}>ChatGPT shared conversation</Text><TextInput accessibilityLabel="ChatGPT shared conversation URL" value={links.chatgpt} onChangeText={(value) => setLinks((current) => ({ ...current, chatgpt: value }))} placeholder="chatgpt.com/share/..." placeholderTextColor={Colors.textMuted} autoCapitalize="none" autoCorrect={false} keyboardType="url" style={styles.input}/>
             {linkError ? <Text accessibilityRole="alert" style={styles.formError}>{linkError}</Text> : null}

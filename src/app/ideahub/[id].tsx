@@ -12,8 +12,8 @@ import { Button } from '../../components/ui/Button';
 import { Colors, Spacing, Typography, BorderRadius } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 import { sharedContentService } from '../../services/sharedContentService';
-import { chatService, chatRequestsEnabled } from '../../services/chatService';
-import { supabaseConfigured } from '../../services/supabase';
+import { chatService, chatRequestsEnabled } from '../../services/shared/messaging/chatService';
+import { supabaseConfigured } from '../../services/shared/supabase';
 import {
   getIdeaById,
   toAppIdea,
@@ -24,8 +24,8 @@ import {
   updateStudentIdea,
   type IdeaCollaborator,
 } from '../../services/ideasService';
-import type { Idea, IdeaComment } from '../../types';
-import { subscribeSavedContentChanges } from '../../services/savedContentEvents';
+import type { Idea, IdeaComment } from '../../types/index';
+import { subscribeSavedContentChanges } from '../../services/shared/events/savedContentEvents';
 import { parseIdeaContent, type IdeaContentBlock, type IdeaContentRun } from '../../utils/ideaContent';
 
 function relativeTime(value: string) {
@@ -104,7 +104,7 @@ function IdeaEditorialSection({ number, title, children }: { number: string; tit
 }
 
 export default function IdeaDetailScreen() {
-  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const { id = '', source } = useLocalSearchParams<{ id: string; source?: string }>();
   const { ideas, isLoading, user, refreshAll, toggleUpvoteIdea, toggleBookmarkIdea, addIdeaComment } = useApp();
   const contextIdea = ideas.find((entry) => entry.id === id);
   const [remote, setRemote] = useState<{ id: string; idea: Idea | null } | null>(null);
@@ -127,15 +127,19 @@ export default function IdeaDetailScreen() {
   const [collaborators, setCollaborators] = useState<IdeaCollaborator[]>([]);
   const [collabModalVisible, setCollabModalVisible] = useState(false);
   const [collabMessage, setCollabMessage] = useState('');
-  const [requestStatus, setRequestStatus] = useState<'pending' | 'accepted' | 'rejected' | null>(null);
+  const [requestStatus, setRequestStatus] = useState<'pending' | 'accepted' | 'rejected' | 'withdrawn' | null>(null);
 
   useEffect(() => {
-    if (contextIdea || !id || !supabaseConfigured) return;
+    if (source === 'v2' && id) router.replace({ pathname: '/v2-content/[id]', params: { id } } as never);
+  }, [id, source]);
+
+  useEffect(() => {
+    if (source === 'v2' || contextIdea || !id || !supabaseConfigured) return;
     let active = true;
 
     async function load() {
       try {
-        const row = await getIdeaById(id);
+        const row = await getIdeaById(id, 'legacy');
         if (!active) return;
         setIdeaLoadError('');
         setRequestStatus(row?.requestStatus || null);
@@ -151,10 +155,10 @@ export default function IdeaDetailScreen() {
 
     void load();
     return () => { active = false; };
-  }, [id, contextIdea, ideaReload]);
+  }, [id, contextIdea, ideaReload, source]);
 
   const loadComments = useCallback(async () => {
-    if (!id || !supabaseConfigured) { setCommentsLoading(false); return; }
+    if (source === 'v2' || !id || !supabaseConfigured) { setCommentsLoading(false); return; }
     setCommentsLoading(true); setCommentError('');
     try {
       const ideaComments = await getIdeaComments(id);
@@ -171,12 +175,12 @@ export default function IdeaDetailScreen() {
     }
     catch (cause) { setCommentError(cause instanceof Error ? cause.message : 'Comments could not be loaded.'); }
     finally { setCommentsLoading(false); }
-  }, [id]);
+  }, [id, source]);
 
   const loadEngagement = useCallback(async () => {
-    if (!id || !supabaseConfigured) return;
+    if (source === 'v2' || !id || !supabaseConfigured) return;
     try {
-      const ideaRecord = await getIdeaById(id);
+      const ideaRecord = await getIdeaById(id, 'legacy');
       if (!ideaRecord) return;
       setBookmarkAvailable(ideaRecord.bookmarkAvailable);
       setEngagement({
@@ -188,16 +192,16 @@ export default function IdeaDetailScreen() {
       setRequestStatus(ideaRecord.requestStatus);
     }
     catch { setEngagement(null); }
-  }, [id]);
+  }, [id, source]);
 
   const loadCollaborators = useCallback(async () => {
-    if (!id || !supabaseConfigured) return;
+    if (source === 'v2' || !id || !supabaseConfigured) return;
     try {
       setCollaborators(await getIdeaCollaborators(id));
     } catch {
       setCollaborators([]);
     }
-  }, [id]);
+  }, [id, source]);
 
   useEffect(() => { void Promise.resolve().then(loadComments); }, [loadComments]);
   useEffect(() => { void Promise.resolve().then(loadEngagement); }, [loadEngagement]);
@@ -373,6 +377,8 @@ export default function IdeaDetailScreen() {
   const saved = engagement?.isSavedByViewer ?? Boolean(idea.isBookmarked);
   const resources = (idea.resources || []).map((resource) => ({ ...resource, url: safeUrl(resource.url) })).filter((resource): resource is { label: string; url: string } => Boolean(resource.url));
 
+  if (source === 'v2') return <SafeAreaView style={styles.safeArea} edges={['top']}><ActivityIndicator color={Colors.primary}/></SafeAreaView>;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
@@ -469,6 +475,8 @@ export default function IdeaDetailScreen() {
                   <Text style={styles.collabStatusTextSuccess}>You are a confirmed collaborator on this idea.</Text>
                 ) : requestStatus === 'rejected' ? (
                   <Text style={styles.collabStatusText}>Your collaboration request was declined.</Text>
+                ) : requestStatus === 'withdrawn' ? (
+                  <Text style={styles.collabStatusText}>Your previous collaboration request was withdrawn.</Text>
                 ) : (
                   <Text style={styles.muted}>The creator is looking for student collaborators to build this together.</Text>
                 )}

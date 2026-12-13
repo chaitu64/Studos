@@ -4,8 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
-import { AcademicPdf } from '../../../types';
-import { getAcademicPdf, createAcademicPdfViewerUrl } from '../../../services/academicPdfService';
+import { AcademicPdf } from '../../../types/index';
+import { getAcademicPdf, createAcademicPdfViewerUrl } from '../../../services/shared/academic/academicPdfService';
 import PdfViewer from '../../../components/academic/PdfViewer';
 import { BorderRadius, Colors, Spacing, Typography } from '../../../constants/theme';
 

@@ -8,8 +8,8 @@ import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme
 import { Avatar } from '../../components/ui/Avatar';
 import { ConversationList, ConversationSearch, InlineRetry, MessageEmptyState, MessageFilters, MessageLoadError, MessageSkeleton, MessagingHeader, RequestSubFilters } from '../../components/messaging/InboxComponents';
 import { useApp } from '../../context/AppContext';
-import { chatService, chatRequestsEnabled, type ChatRequest } from '../../services/chatService';
-import { filterInboxConversations, requestsForSide, type InboxFilter } from '../../services/inboxFilters';
+import { chatService, chatRequestsEnabled, type ChatRequest } from '../../services/shared/messaging/chatService';
+import { filterInboxConversations, requestsForSide, type InboxFilter } from '../../services/shared/messaging/inboxFilters';
 
 type Recipient = Awaited<ReturnType<typeof chatService.messageRecipients>>['items'][number];
 

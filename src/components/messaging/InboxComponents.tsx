@@ -3,8 +3,8 @@ import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography } from '../../constants/theme';
 import { Avatar } from '../ui/Avatar';
-import type { ChatConversation } from '../../types';
-import type { InboxFilter } from '../../services/inboxFilters';
+import type { ChatConversation } from '../../types/index';
+import type { InboxFilter } from '../../services/shared/messaging/inboxFilters';
 
 const contentWidth = { width: '100%' as const, maxWidth: 760, alignSelf: 'center' as const };
 
@@ -80,19 +80,20 @@ function formatConversationTime(value: string) {
 
 function ConversationRow({ conversation, onPress }: { conversation: ChatConversation; onPress: () => void }) {
   const isGroup = conversation.type === 'team';
+  const unreadCount = conversation.unreadCount;
   return (
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${conversation.name}${conversation.unreadCount ? `, ${conversation.unreadCount} unread messages` : ''}`} activeOpacity={0.72} style={styles.conversationItem} onPress={onPress}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${conversation.name}${unreadCount ? `, ${unreadCount} unread messages` : ''}`} activeOpacity={0.72} style={styles.conversationItem} onPress={onPress}>
       <Avatar uri={conversation.avatar} name={conversation.name} size={46} />
       <View style={styles.convDetails}>
         <View style={styles.nameLine}>
           {isGroup ? <Ionicons name="people-outline" size={14} color={Colors.textMuted} /> : null}
-          <Text style={[styles.convName, conversation.unreadCount > 0 && styles.unreadName]} numberOfLines={1}>{conversation.name}</Text>
+          <Text style={[styles.convName, (unreadCount ?? 0) > 0 && styles.unreadName]} numberOfLines={1}>{conversation.name}</Text>
         </View>
-        <Text style={[styles.lastMessage, conversation.unreadCount > 0 && styles.unreadPreview]} numberOfLines={1}>{conversation.lastMessage || (isGroup ? 'Team conversation' : 'Start the conversation')}</Text>
+        <Text style={[styles.lastMessage, (unreadCount ?? 0) > 0 && styles.unreadPreview]} numberOfLines={1}>{conversation.lastMessage || (isGroup ? 'Team conversation' : 'Start the conversation')}</Text>
       </View>
       <View style={styles.convMeta}>
-        <Text style={[styles.convTime, conversation.unreadCount > 0 && styles.unreadTime]}>{formatConversationTime(conversation.lastMessageTime)}</Text>
-        {conversation.unreadCount > 0 ? <Text accessibilityLabel={`${conversation.unreadCount} unread messages`} style={styles.unreadBadge}>{conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}</Text> : null}
+        <Text style={[styles.convTime, (unreadCount ?? 0) > 0 && styles.unreadTime]}>{formatConversationTime(conversation.lastMessageTime)}</Text>
+        {unreadCount !== undefined && unreadCount > 0 ? <Text accessibilityLabel={`${unreadCount} unread messages`} style={styles.unreadBadge}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
       </View>
     </TouchableOpacity>
   );

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import WebView from 'react-native-webview';
-import { normalizeDriveUrl } from '../../services/driveUrl';
+import { normalizeDriveUrl } from '../../services/shared/storage/driveUrl';
 import { Colors } from '../../constants/theme';
 
 type Props = { url: string; height?: number; readerMode?: boolean; onOpenExternal?: () => void };

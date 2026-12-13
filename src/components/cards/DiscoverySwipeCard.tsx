@@ -17,7 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { BorderRadius, Colors, Typography } from '../../constants/theme';
-import { CommunityPost, StudentDirectoryProfile, StudentIdentity } from '../../types';
+import { CommunityPost, StudentDirectoryProfile, StudentIdentity } from '../../types/index';
 
 type DiscoveryPerson = {
   id: string;

@@ -1,4 +1,4 @@
-import { requireSupabase } from './supabase';
+import { requireSupabase } from './shared/supabase';
 import type { IssueReportRow, IssueReportSubmission } from '../types/issueReport';
 import { buildIssueReportInsertPayload, validateIssueReportDraft } from '../utils/issueReportUtils';
 

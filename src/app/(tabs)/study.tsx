@@ -1,1 +1,1 @@
-export { default } from '../academic-library';
+export { default } from '../academic-library/index';

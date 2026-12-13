@@ -19,8 +19,8 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { useApp } from '../../context/AppContext';
-import { chatService, chatRequestsEnabled } from '../../services/chatService';
-import { StudentRole } from '../../types';
+import { chatService, chatRequestsEnabled } from '../../services/shared/messaging/chatService';
+import { StudentRole } from '../../types/index';
 
 export default function TeamDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

@@ -103,6 +103,7 @@ interface IdeaRoadmapItem {
 
 export interface Idea {
   id: string;
+  source?: 'legacy' | 'v2';
   title: string;
   tagline: string;
   problemStatement: string;
@@ -236,7 +237,8 @@ export interface ChatConversation {
   type: 'direct' | 'team' | 'idea' | 'match';
   lastMessage: string;
   lastMessageTime: string;
-  unreadCount: number;
+  /** Undefined when the active messaging backend does not expose an authorized aggregate. */
+  unreadCount?: number;
   subtitle?: string;
   membersCount?: number;
 }
@@ -398,8 +400,10 @@ export interface AcademicPdf {
 
 export interface StudyResource {
   id: string;
+  source?: 'legacy' | 'v2';
   visibility?: 'public' | 'private';
-  type: StudyResourceType;
+  /** V2 resource_type is extensible; legacy UI categories remain typed at write boundaries. */
+  type: string;
   title: string;
   subject: string;
   college?: string;

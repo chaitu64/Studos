@@ -16,13 +16,13 @@ import { SearchField } from '../../components/ui/SearchField';
 import { useApp } from '../../context/AppContext';
 import { studentDirectoryService } from '../../services/studentDirectoryService';
 import { sharedContentService } from '../../services/sharedContentService';
-import { supabaseConfigured } from '../../services/supabase';
-import { ChatRoom, StudentDirectoryProfile, StudyResource } from '../../types';
+import { supabaseConfigured } from '../../services/shared/supabase';
+import { ChatRoom, StudentDirectoryProfile, StudyResource } from '../../types/index';
 import { studentCommunityService, StudentHelpRequest, StudentProblem, StudentTeamOpening } from '../../services/studentCommunityService';
 import { studentServicesService } from '../../services/studentServicesService';
 import type { StudentService } from '../../services/homeDiscoveryData';
 import { listStudyResources } from '../../services/resourceApi';
-import { subscribeStudyResourceChanges } from '../../services/studyResourceEvents';
+import { subscribeStudyResourceChanges } from '../../services/shared/events/studyResourceEvents';
 import { visibleSearchResultCount } from '../../utils/globalSearch';
 import { resourceReaderRoute } from '../../navigation/resourceReader';
 
@@ -67,6 +67,7 @@ export default function GlobalSearchScreen() {
   const [students, setStudents] = useState<StudentDirectoryProfile[]>([]);
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [loadError, setLoadError] = useState('');
+  const [loadErrorDetails, setLoadErrorDetails] = useState<Record<string, string>>({});
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
@@ -79,7 +80,18 @@ export default function GlobalSearchScreen() {
       else setStudents([]);
       if (results[1].status === 'fulfilled') setRooms(results[1].value);
       else setRooms([]);
-      setLoadError(results.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'Students' : 'Rooms'] : []).join(', '));
+      const failures: string[] = [];
+      const details: Record<string, string> = {};
+      results.forEach((result, index) => {
+        if (result.status !== 'rejected') return;
+        const source = index === 0 ? 'Students' : 'Rooms';
+        const reason = result.reason as { code?: string; message?: string } | null;
+        failures.push(source);
+        details[source] = [reason?.message, reason?.code ? `Supabase ${reason.code}` : ''].filter(Boolean).join(' · ') || 'Request failed.';
+        if (__DEV__) console.warn('[Global search] Source failed to load.', { source, code: reason?.code || 'unknown' });
+      });
+      setLoadError(failures.join(', '));
+      setLoadErrorDetails(details);
     });
     return () => { active = false; };
   }, [reload]);
@@ -92,13 +104,16 @@ export default function GlobalSearchScreen() {
   const [serviceRows, setServiceRows] = useState<StudentService[]>([]);
   const [resources, setResources] = useState<StudyResource[]>([]);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
+  const [sourceErrorDetails, setSourceErrorDetails] = useState<Record<string, string>>({});
   const [searchingSources, setSearchingSources] = useState(false);
 
   const q = query.trim().toLowerCase();
 
   useEffect(() => subscribeStudyResourceChanges(() => {
     setLoadError('');
+    setLoadErrorDetails({});
     setSourceErrors([]);
+    setSourceErrorDetails({});
     setSearchingSources(Boolean(q));
     setReload((value) => value + 1);
   }), [q]);
@@ -115,9 +130,22 @@ export default function GlobalSearchScreen() {
         if (!active) return;
         const names = ['Problems', 'Help requests', 'Team openings', 'Services', 'Study resources'];
         const errors: string[] = [];
-        const value = <T,>(index: number): T[] => { const result = results[index]; if (result.status === 'rejected') { errors.push(names[index]); return []; } return result.value as T[]; };
+        const details: Record<string, string> = {};
+        const value = <T,>(index: number): T[] => {
+          const result = results[index];
+          if (result.status === 'rejected') {
+            errors.push(names[index]);
+            const reason = result.reason as { code?: string; message?: string } | null;
+            details[names[index]] = [reason?.message, reason?.code ? `Supabase ${reason.code}` : ''].filter(Boolean).join(' · ') || 'Request failed.';
+            if (__DEV__) {
+              console.warn('[Global search] Source failed to search.', { source: names[index], code: reason?.code || 'unknown' });
+            }
+            return [];
+          }
+          return result.value as T[];
+        };
         setProblems(value<StudentProblem>(0)); setHelpRequests(value<StudentHelpRequest>(1)); setOpenings(value<StudentTeamOpening>(2)); setServiceRows(value<StudentService>(3)); setResources(value<StudyResource>(4));
-        setSourceErrors(errors); setSearchingSources(false);
+        setSourceErrors(errors); setSourceErrorDetails(details); setSearchingSources(false);
       });
     }, 280);
     return () => { active = false; clearTimeout(requestTimer); };
@@ -190,6 +218,12 @@ export default function GlobalSearchScreen() {
   const selectedSourceErrors = selectedTab === 'All'
     ? unavailableSources
     : unavailableSources.filter((source) => categoryErrorSources[selectedTab]?.includes(source));
+  const selectedSourceErrorDetails = selectedSourceErrors.map((source) => {
+    if (sourceErrorDetails[source]) return `${source}: ${sourceErrorDetails[source]}`;
+    if (loadErrorDetails[source]) return `${source}: ${loadErrorDetails[source]}`;
+    const dataKey = source.endsWith(' data') ? source.slice(0, -5) : '';
+    return dataKey && dataErrors[dataKey] ? `${source}: ${dataErrors[dataKey]}` : '';
+  }).filter(Boolean);
   const visibleResultCount = visibleSearchResultCount(selectedTab, {
     Students: matchedStudents.length,
     Posts: matchedPosts.length,
@@ -209,10 +243,13 @@ export default function GlobalSearchScreen() {
     setQuery(value);
     setSearchingSources(Boolean(value.trim()));
     setSourceErrors([]);
+    setSourceErrorDetails({});
   };
   const retrySearch = () => {
     setLoadError('');
+    setLoadErrorDetails({});
     setSourceErrors([]);
+    setSourceErrorDetails({});
     setSearchingSources(Boolean(q));
     setReload((value) => value + 1);
   };
@@ -277,9 +314,12 @@ export default function GlobalSearchScreen() {
         {q && !isSearchLoading && visibleResultCount > 0 && selectedSourceErrors.length > 0 ? (
           <View style={styles.partialNotice}>
             <Ionicons name="cloud-offline-outline" size={17} color={Colors.textMuted} />
-            <Text style={styles.partialText}>
-              Some sources could not be searched. Other results are shown from available sources.
-            </Text>
+            <View style={styles.partialCopy}>
+              <Text style={styles.partialText}>
+                Some sources could not be searched ({selectedSourceErrors.join(', ')}). Other results are shown from available sources.
+              </Text>
+              {selectedSourceErrorDetails.length ? <Text style={styles.partialDetails}>{selectedSourceErrorDetails.join('\n')}</Text> : null}
+            </View>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Retry search"
@@ -439,7 +479,7 @@ export default function GlobalSearchScreen() {
                     title={post.title}
                     subtitle={`${post.author.name} · ${post.content}`}
                     avatar={{ uri: post.author.avatar, name: post.author.name }}
-                    onPress={() => router.push(`/post/${post.id}` as never)}
+                    onPress={() => router.push(`/v2-content/${post.id}` as never)}
                   />
                 ))}
               </View>
@@ -455,7 +495,9 @@ export default function GlobalSearchScreen() {
                     subtitle={idea.tagline}
                     icon="bulb-outline"
                     metadata={idea.category}
-                    onPress={() => router.push(`/ideahub/${idea.id}` as any)}
+                    onPress={() => idea.source === 'v2'
+                      ? router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)
+                      : router.push({ pathname: '/ideahub/[id]', params: { id: idea.id } } as never)}
                   />
                 ))}
               </View>
@@ -516,7 +558,7 @@ export default function GlobalSearchScreen() {
                     subtitle={[service.category, service.provider.name].filter(Boolean).join(' · ')}
                     avatar={{ uri: service.provider.avatar, name: service.provider.name }}
                     metadata={service.startingPrice != null ? `From ${service.startingPrice}` : undefined}
-                    onPress={() => router.push({ pathname: '/service/[id]', params: { id: service.id } } as never)}
+                    onPress={() => router.push({ pathname: '/service/[id]', params: { id: service.id, source: service.source === 'v2' ? 'v2' : 'legacy' } } as never)}
                   />
                 ))}
               </View>
@@ -662,7 +704,7 @@ const styles = StyleSheet.create({
   },
   partialNotice: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -672,13 +714,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
   },
+  partialCopy: { flex: 1, minWidth: 0 },
   partialText: {
-    flex: 1,
-    minWidth: 0,
     color: Colors.textSecondary,
     fontSize: Typography.footnote,
     lineHeight: 18,
   },
+  partialDetails: { color: Colors.textMuted, fontSize: Typography.caption, lineHeight: 16, marginTop: 4 },
   retryAction: {
     minHeight: 44,
     justifyContent: 'center',

@@ -32,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [brandWidth, setBrandWidth] = useState(130);
   const [reportIssueOpen, setReportIssueOpen] = useState(false);
 
-  const unread = conversations.reduce((sum, chat) => sum + chat.unreadCount, 0);
+  const unread = conversations.reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
   const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + 1;
   const actionGap = 0;
   const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;

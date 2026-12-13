@@ -9,16 +9,17 @@ import {
   NotificationItem,
   CommunityPost,
   CommunityPostComment,
-} from '../types';
-import { chatService } from '../services/chatService';
-import { dataService } from '../services/dataService';
-import { supabaseConfigured } from '../services/supabase';
+} from '../types/index';
+import { chatService } from '../services/shared/messaging/chatService';
+import { dataService } from '../services/shared/dataService';
+import { supabaseConfigured } from '../services/shared/supabase';
 import { postService } from '../services/postService';
 import { sharedContentService } from '../services/sharedContentService';
-import { authIdentityProfile, updateStudentProfile } from '../services/profileService';
+import { authIdentityProfile, updateStudentProfile } from '../services/shared/profiles/profileService';
+import { isV2Enabled } from '../services/v2/core/v2FeatureFlags';
 import { studentServicesService } from '../services/studentServicesService';
-import { notificationService } from '../services/notificationService';
-import { subscribeSavedContentChanges } from '../services/savedContentEvents';
+import { notificationService } from '../services/shared/notifications/notificationService';
+import { subscribeSavedContentChanges } from '../services/shared/events/savedContentEvents';
 import { addIdeaComment as addStudentIdeaComment, createStudentIdea, getIdeas, toggleIdeaSave, toggleIdeaSpark, toAppIdea } from '../services/ideasService';
 import type { StudentService } from '../services/homeDiscoveryData';
 import { useAuth } from './AuthContext';
@@ -52,7 +53,7 @@ interface AppContextType {
   updateProfile: (updated: Partial<UserProfile>) => Promise<UserProfile>;
   toggleUpvoteIdea: (id: string) => Promise<void>;
   toggleBookmarkIdea: (id: string) => Promise<void>;
-  addIdeaComment: (id: string, content: string) => Promise<import('../types').IdeaComment>;
+  addIdeaComment: (id: string, content: string) => Promise<import('../types/index').IdeaComment>;
   submitIdea: (newIdea: Omit<Idea, 'id' | 'createdAt' | 'upvotes' | 'commentsCount' | 'creator'>) => Promise<Idea>;
   createTeam: (newTeam: Omit<TeamListing, 'id' | 'createdAt' | 'applicantCount' | 'lead' | 'members'>) => Promise<TeamListing>;
   applyToTeam: (teamId: string, roleName: string, message?: string) => Promise<{ success: boolean; message: string }>;
@@ -150,7 +151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const at = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`);
     const atAny = (...prefixes: string[]) => prefixes.some(at);
     const needs = new Set<string>();
-    if (atAny('/', '/index', '/(tabs)', '/(tabs)/index')) needs.add('posts');
+    if (!isV2Enabled('V2_HOME_FEED') && atAny('/', '/index', '/(tabs)', '/(tabs)/index')) needs.add('posts');
     if (atAny('/profile', '/(tabs)/profile')) ['services', 'ideas', 'conversations'].forEach((key) => needs.add(key));
     if (atAny('/explore', '/(tabs)/explore')) needs.add('opportunities');
     if (at('/search')) ['students', 'ideas', 'teams', 'posts', 'opportunities'].forEach((key) => needs.add(key));
@@ -164,7 +165,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(needs.has('services') ? [{ key: 'services', table: 'services', run: () => studentServicesService.list() }] : []),
       ...(needs.has('ideas') ? [{ key: 'ideas', table: 'ideas', run: () => getIdeas({ limit: 30 }).then((result) => result.items.map(toAppIdea)) }] : []),
       ...(needs.has('teams') ? [{ key: 'teams', table: 'teams,team_members,team_applications', run: () => sharedContentService.list<TeamListing>('teams') }] : []),
-      ...(needs.has('posts') ? [{ key: 'posts', table: 'posts,post_likes,post_comments,saved_posts', run: () => postService.feed(1, 20).then((result) => result.posts) }] : []),
+      ...(needs.has('posts') ? [{ key: 'posts', table: 'studos_v2.contents', run: () => postService.feed(1, 20).then((result) => result.posts) }] : []),
       ...(needs.has('conversations') ? [{ key: 'conversations', table: 'conversation_members,conversations,messages', run: () => dataService.getConversations() }] : []),
       ...(needs.has('opportunities') ? [{ key: 'opportunities', table: 'external opportunities', run: () => dataService.getOpportunities() }] : []),
     ];
@@ -201,7 +202,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.status === 'rejected') {
         const cause = result.reason as { code?: string; message?: string; details?: string | null; hint?: string | null };
         const code = cause?.code || 'unknown';
-        errors[request.key] = `${request.key} data is unavailable (Supabase ${code}).`;
+        errors[request.key] = cause?.message
+          ? `${request.key} data is unavailable: ${cause.message}${cause.code ? ` (Supabase ${code})` : ''}`
+          : `${request.key} data is unavailable (Supabase ${code}).`;
         if (__DEV__) console.warn('[Supabase query failed]', { feature: request.key, relation: request.table, code, message: cause?.message, details: cause?.details, hint: cause?.hint });
         return;
       }

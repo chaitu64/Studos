@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Opportunity } from '../../types';
+import { Opportunity } from '../../types/index';
 import { Colors, Typography } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
-import { formatDaysRemaining } from '../../services/unstopService';
-import { getOpportunityReward } from '../../services/opportunityUtils';
+import { formatDaysRemaining } from '../../services/shared/opportunities/unstopService';
+import { getOpportunityReward } from '../../services/shared/opportunities/opportunityUtils';
 import { decodeOpportunityText } from '../../utils/opportunityText';
 
 interface OpportunityCardProps { opportunity: Opportunity }

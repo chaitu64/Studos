@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { authErrorMessage, authService, getAuthCallbackUrl } from '../services/authService';
+import { authErrorMessage, authService, getAuthCallbackUrl } from '../services/shared/auth/authService';
 import { useAuth } from '../context/AuthContext';
 
 const callbackKeys = ['code', 'access_token', 'refresh_token', 'token_hash', 'type', 'error', 'error_code', 'error_description', 'error_message', 'email'] as const;

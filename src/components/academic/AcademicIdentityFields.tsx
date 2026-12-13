@@ -7,7 +7,7 @@ import {
   shouldUpdateSuggestedGraduationYear, studyYearOptions, suggestedGraduationYear,
 } from '../../data/academicCatalog';
 import SearchableSelect from './SearchableSelect';
-import { searchInstitutions } from '../../services/institutionService';
+import { searchInstitutions } from '../../services/shared/institutions/institutionService';
 
 type Props = {
   college: string;

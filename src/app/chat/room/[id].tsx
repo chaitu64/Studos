@@ -4,9 +4,9 @@ import { useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChatMessage } from '../../../types';
+import { ChatMessage } from '../../../types/index';
 import { sharedContentService } from '../../../services/sharedContentService';
-import { requireSupabase, supabaseConfigured } from '../../../services/supabase';
+import { requireSupabase, supabaseConfigured } from '../../../services/shared/supabase';
 
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
