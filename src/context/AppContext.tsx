@@ -4,7 +4,6 @@ import {
   UserProfile,
   Idea,
   TeamListing,
-  Opportunity,
   ChatConversation,
   NotificationItem,
   CommunityPost,
@@ -30,13 +29,11 @@ interface AppContextType {
   studentServices: StudentService[];
   ideas: Idea[];
   teams: TeamListing[];
-  opportunities: Opportunity[];
   conversations: ChatConversation[];
   notifications: NotificationItem[];
   notificationsLoading: boolean;
   notificationsError: string;
   refreshNotifications: () => Promise<void>;
-  savedOpportunityIds: string[];
   unreadNotifsCount: number;
   isLoading: boolean;
   dataErrors: Record<string, string>;
@@ -58,7 +55,6 @@ interface AppContextType {
   createTeam: (newTeam: Omit<TeamListing, 'id' | 'createdAt' | 'applicantCount' | 'lead' | 'members'>) => Promise<TeamListing>;
   applyToTeam: (teamId: string, roleName: string, message?: string) => Promise<{ success: boolean; message: string }>;
   respondToTeamApplication: (teamId: string, applicantId: string, status: 'accepted' | 'declined') => Promise<void>;
-  toggleSaveOpportunity: (id: string) => Promise<void>;
   sendMessage: (convId: string, text: string) => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -94,7 +90,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [studentServices, setStudentServices] = useState<StudentService[]>([]);
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [teams, setTeams] = useState<TeamListing[]>([]);
-  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
@@ -129,7 +124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setReadyOwnerId(null);
       notificationsRequest.current += 1;
       setDataErrors({});
-      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
+      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setCommunityPosts([]); setConversations([]);
       setNotifications([]); setNotificationsError(''); setNotificationsLoading(false);
       setIsLoading(false); return;
     }
@@ -143,7 +138,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setReadyOwnerId(null);
       notificationsRequest.current += 1;
       setDataErrors({});
-      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setCommunityPosts([]); setConversations([]); setOpportunities([]);
+      setStudents([]); setStudentServices([]); setIdeas([]); setTeams([]); setCommunityPosts([]); setConversations([]);
       setNotifications([]); setNotificationsError(''); setNotificationsLoading(false);
     }
     const ownerRequestVersion = ownerVersion.current;
@@ -153,11 +148,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const needs = new Set<string>();
     if (!isV2Enabled('V2_HOME_FEED') && atAny('/', '/index', '/(tabs)', '/(tabs)/index')) needs.add('posts');
     if (atAny('/profile', '/(tabs)/profile')) ['services', 'ideas', 'conversations'].forEach((key) => needs.add(key));
-    if (atAny('/explore', '/(tabs)/explore')) needs.add('opportunities');
-    if (at('/search')) ['students', 'ideas', 'teams', 'posts', 'opportunities'].forEach((key) => needs.add(key));
+    if (at('/search')) ['students', 'ideas', 'teams', 'posts'].forEach((key) => needs.add(key));
     if (at('/ideahub')) needs.add('ideas');
     if (at('/teams')) needs.add('teams');
-    if (at('/opportunities')) needs.add('opportunities');
     if (atAny('/chat', '/messages', '/(tabs)/chat')) needs.add('conversations');
 
     const requests: { key: string; table: string; run: () => Promise<unknown> }[] = [
@@ -167,7 +160,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(needs.has('teams') ? [{ key: 'teams', table: 'public.teams,public.profiles,studos_v2.team_members', run: () => sharedContentService.list<TeamListing>('teams') }] : []),
       ...(needs.has('posts') ? [{ key: 'posts', table: 'studos_v2.contents', run: () => postService.feed(1, 20).then((result) => result.posts) }] : []),
       ...(needs.has('conversations') ? [{ key: 'conversations', table: 'conversation_members,conversations,messages', run: () => dataService.getConversations() }] : []),
-      ...(needs.has('opportunities') ? [{ key: 'opportunities', table: 'external opportunities', run: () => dataService.getOpportunities() }] : []),
     ];
     const pendingRequests = requests.filter((request) => force || !loadedData.current.keys.has(request.key));
     const ownerHasData = readyOwnerIdRef.current === currentUserId;
@@ -217,7 +209,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         case 'teams': setTeams(result.value as TeamListing[]); break;
         case 'posts': setCommunityPosts(result.value as CommunityPost[]); break;
         case 'conversations': setConversations(result.value as ChatConversation[]); break;
-        case 'opportunities': setOpportunities(result.value as Opportunity[]); break;
       }
     });
     setDataErrors((current) => ({ ...current, ...errors }));
@@ -356,13 +347,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const toggleSaveOpportunity = async (id: string) => {
-    if (session && supabaseConfigured) { const saved = await sharedContentService.toggleSavedOpportunity(id); setOpportunities((prev) => prev.map((item) => item.id === id ? { ...item, isSaved: saved } : item)); return; }
-    const updated = await dataService.toggleSaveOpportunity(id);
-    if (updated) {
-      setOpportunities((prev) => prev.map((o) => (o.id === id ? updated : o)));
-    }
-  };
 
   const sendMessage = async (convId: string, text: string) => {
     await dataService.sendMessage(convId, text);
@@ -430,7 +414,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const hasCurrentSessionData = Boolean(session && supabaseConfigured && readyOwnerId === session.user.id);
   const unreadNotifsCount = hasCurrentSessionData ? notifications.filter((n) => !n.read).length : 0;
-  const savedOpportunityIds = hasCurrentSessionData ? opportunities.filter((o) => o.isSaved).map((o) => o.id) : [];
   const visibleUser = hasCurrentSessionData && user.id === session?.user.id
     ? user
     : session && supabaseConfigured
@@ -445,13 +428,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         studentServices: hasCurrentSessionData ? studentServices : [],
         ideas: hasCurrentSessionData ? ideas : [],
         teams: hasCurrentSessionData ? teams : [],
-        opportunities: hasCurrentSessionData ? opportunities : [],
         conversations: hasCurrentSessionData ? conversations : [],
         notifications: hasCurrentSessionData ? notifications : [],
         notificationsLoading: hasCurrentSessionData && notificationsLoading,
         notificationsError: hasCurrentSessionData ? notificationsError : '',
         refreshNotifications,
-        savedOpportunityIds,
         unreadNotifsCount,
         isLoading: isLoading || Boolean(session && supabaseConfigured && !hasCurrentSessionData),
         dataErrors: hasCurrentSessionData ? (profileError ? { ...dataErrors, profile: profileError } : dataErrors) : {},
@@ -473,7 +454,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createTeam,
         applyToTeam,
         respondToTeamApplication,
-        toggleSaveOpportunity,
         sendMessage,
         markNotificationRead,
         markAllNotificationsRead,

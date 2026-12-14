@@ -52,7 +52,6 @@ export const studentDirectoryService = {
   },
 
   async portfolio(identity: StudentIdentity, onlySections?: string[]): Promise<StudentPortfolio> {
-    const db = requireSupabase();
     const v2 = v2ReadRepository.schema();
     let profile: StudentDirectoryProfile;
     if (identity.type === 'real') {
@@ -112,7 +111,7 @@ export const studentDirectoryService = {
         return page.items.map((row) => ({ ...item({ id: row.content.id, title: row.teamOpening?.role_title || row.content.title, description: row.content.description, created_at: row.content.created_at }, 'team', `/team-opening/${row.content.id}`), category: row.teamOpening?.event_name || 'Team role', data: row }));
       }),
       run('Teams', async () => {
-        const { data, error } = await db.from('teams').select('id,title,payload,created_at').eq('owner_id', ownerAuthId).order('created_at', { ascending: false }).limit(100);
+        const { data, error } = await (v2ReadRepository.schema() as unknown as ReturnType<typeof requireSupabase>).from('teams').select('id,title,payload,created_at').eq('owner_id', ownerAuthId).order('created_at', { ascending: false }).limit(100);
         if (error) throw error;
         return (data || []).map((row: any) => ({ ...item({ ...row, ...row.payload }, 'team', `/teams/${row.id}`), data: row }));
       }),

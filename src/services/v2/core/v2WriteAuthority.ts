@@ -4,13 +4,13 @@
  */
 export const V2_PROFILE_DATABASE_WRITES_APPROVED = true;
 export const V2_NOTIFICATION_DATABASE_WRITES_APPROVED = true;
-export const V2_SERVICE_DATABASE_WRITES_APPROVED = true;
-export const V2_ACADEMIC_RESOURCE_DATABASE_WRITES_APPROVED = true;
+const V2_SERVICE_DATABASE_WRITES_APPROVED = true;
+const V2_ACADEMIC_RESOURCE_DATABASE_WRITES_APPROVED = true;
 export const V2_TEAM_OPENING_DATABASE_WRITES_APPROVED = true;
-export const V2_AVAILABILITY_DATABASE_WRITES_APPROVED = true;
-export const V2_INTERACTION_DATABASE_WRITES_APPROVED = true;
+const V2_AVAILABILITY_DATABASE_WRITES_APPROVED = true;
+const V2_INTERACTION_DATABASE_WRITES_APPROVED = true;
 export const V2_COLLABORATION_DATABASE_WRITES_APPROVED = true;
-export const V2_CONTENT_DATABASE_WRITES_APPROVED = true;
+const V2_CONTENT_DATABASE_WRITES_APPROVED = true;
 
 export type V2WriteDomain = 'interaction' | 'collaboration' | 'content' | 'resource' | 'service' | 'team_opening' | 'availability';
 

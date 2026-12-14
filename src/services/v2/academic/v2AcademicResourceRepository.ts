@@ -1,11 +1,11 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type ResourceDetail = Tables<{ schema: 'studos_v2' }, 'resource_details'>;
 type Attachment = Tables<{ schema: 'studos_v2' }, 'attachments'>;
-type Institution = Tables<'institutions'>;
+type Institution = Tables<{ schema: 'studos_v2' }, 'institutions'>;
 
 export type V2AcademicResourceRow = {
   content: Content;
@@ -15,7 +15,7 @@ export type V2AcademicResourceRow = {
   bookmarked: boolean;
 };
 
-export type V2AcademicResourceFilters = {
+type V2AcademicResourceFilters = {
   id?: string;
   ids?: string[];
   ownerId?: string;
@@ -31,7 +31,7 @@ export type V2AcademicResourceFilters = {
   limit?: number;
 };
 
-export type V2AcademicResourcePage = {
+type V2AcademicResourcePage = {
   rows: V2AcademicResourceRow[];
   total: number;
   hasMore: boolean;
@@ -67,7 +67,7 @@ export const v2AcademicResourceRepository = {
     let institutionIds: string[] | undefined;
     const institutionText = text(filters.institution);
     if (institutionText && !filters.institutionId) {
-      const institutionQuery = db.from('institutions').select('id').ilike('name', `%${institutionText}%`).limit(100);
+      const institutionQuery = (v2 as unknown as typeof db).from('institutions').select('id').ilike('name', `%${institutionText}%`).limit(100);
       const institutionResult = await institutionQuery;
       if (institutionResult.error) throw institutionResult.error;
       institutionIds = (institutionResult.data || []).map((row: Pick<Institution, 'id'>) => row.id);
@@ -109,7 +109,7 @@ export const v2AcademicResourceRepository = {
     const [attachments, bookmarks, institutions] = await Promise.all([
       v2.from('attachments').select(ATTACHMENT_COLUMNS).in('content_id', ids).order('position', { ascending: true }),
       v2.from('bookmarks').select('content_id').eq('user_id', user.id).in('content_id', ids),
-      db.from('institutions').select('id,name').in('id', [...new Set(contents.map((row) => row.institution_id).filter((id): id is string => Boolean(id))) ]),
+      (v2 as unknown as typeof db).from('institutions').select('id,name').in('id', [...new Set(contents.map((row) => row.institution_id).filter((id): id is string => Boolean(id))) ]),
     ]);
     for (const response of [attachments, bookmarks, institutions]) if (response.error) throw response.error;
     const details = new Map(contentRows.map((row) => [row.id, asDetail(row.resource_details)]));

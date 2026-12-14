@@ -1,4 +1,4 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 
@@ -9,10 +9,10 @@ type Featured = Tables<{ schema: 'studos_v2' }, 'profile_featured_items'>;
 
 export type V2ProfileContentType = 'project' | 'idea' | 'achievement' | 'resource';
 export type V2ProfileCursor = { createdAt: string; id: string };
-export type V2PortfolioItem = Pick<Content, 'id' | 'author_id' | 'content_type' | 'title' | 'description' | 'created_at' | 'published_at'> & { source: 'v2' };
-export type V2PortfolioPage = { items: V2PortfolioItem[]; nextCursor: V2ProfileCursor | null; hasMore: boolean };
-export type V2ProblemSolutionItem = { id: string; problemId: string; title: string; body: string; createdAt: string; accepted: boolean; source: 'v2'; route: string };
-export type V2ProblemSolutionPage = { items: V2ProblemSolutionItem[]; nextCursor: V2ProfileCursor | null; hasMore: boolean };
+type V2PortfolioItem = Pick<Content, 'id' | 'author_id' | 'content_type' | 'title' | 'description' | 'created_at' | 'published_at'> & { source: 'v2' };
+type V2PortfolioPage = { items: V2PortfolioItem[]; nextCursor: V2ProfileCursor | null; hasMore: boolean };
+type V2ProblemSolutionItem = { id: string; problemId: string; title: string; body: string; createdAt: string; accepted: boolean; source: 'v2'; route: string };
+type V2ProblemSolutionPage = { items: V2ProblemSolutionItem[]; nextCursor: V2ProfileCursor | null; hasMore: boolean };
 export type V2ProfileSnapshot = {
   ownerAuthId: string;
   items: V2PortfolioItem[];

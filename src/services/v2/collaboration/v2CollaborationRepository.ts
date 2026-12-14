@@ -1,14 +1,13 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { V2_COLLABORATION_DATABASE_WRITES_APPROVED } from './v2CollaborationFlags';
 
 type RequestRow = Tables<{ schema: 'studos_v2' }, 'collaboration_requests'>;
 type ContentRow = Tables<{ schema: 'studos_v2' }, 'contents'>;
-export type CollaborationStatus = RequestRow['status'];
 export type CollaborationTargetType = 'idea' | 'project' | 'team_opening';
 export type CollaborationTarget = { source: 'v2'; id: string; contentType: CollaborationTargetType };
-export type CollaborationRequest = Pick<RequestRow, 'id' | 'content_id' | 'content_type' | 'applicant_id' | 'requested_role' | 'message' | 'status' | 'created_at' | 'responded_at' | 'reviewed_by'>;
+export type CollaborationRequest = Pick<RequestRow, 'id' | 'content_id' | 'content_type' | 'applicant_id' | 'requested_role' | 'message' | 'status' | 'created_at' | 'responded_at' | 'reviewed_by' | 'availability_confirmed' | 'terms_acknowledged' | 'applicant_evidence_url'>;
 export type CollaborationAvailability = {
   content: Pick<ContentRow, 'id' | 'author_id' | 'content_type' | 'title' | 'description' | 'visibility' | 'institution_id' | 'status' | 'published_at' | 'deleted_at'>;
   open: boolean;
@@ -30,12 +29,12 @@ export type PublicApplicantProfile = {
   studyYear: string | null;
   publicProfileSkills: string[];
 };
-export type CollaborationPage = { rows: CollaborationRequest[]; next: { createdAt: string; id: string } | null; hasMore: boolean };
+type CollaborationPage = { rows: CollaborationRequest[]; next: { createdAt: string; id: string } | null; hasMore: boolean };
 export type ConfirmedCollaborator = { userId: string; role: string | null; joinedAt: string | null; relationship: 'content_collaborator' | 'team_member' };
-export type CollaborationInvalidation = { accountId: string; source: 'v2'; targetId?: string; requestId?: string };
+type CollaborationInvalidation = { accountId: string; source: 'v2'; targetId?: string; requestId?: string };
 export type ProfileCollaborationCursor = { joinedAt: string; contentId: string };
-export type ProfileCollaboration = { contentId: string; contentType: 'idea' | 'project'; title: string; description: string; role: string | null; joinedAt: string; source: 'v2'; route: string };
-export type ProfileCollaborationPage = { rows: ProfileCollaboration[]; nextCursor: ProfileCollaborationCursor | null; hasMore: boolean };
+type ProfileCollaboration = { contentId: string; contentType: 'idea' | 'project'; title: string; description: string; role: string | null; joinedAt: string; source: 'v2'; route: string };
+type ProfileCollaborationPage = { rows: ProfileCollaboration[]; nextCursor: ProfileCollaborationCursor | null; hasMore: boolean };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const pageSize = 30;
@@ -113,7 +112,7 @@ export const v2CollaborationRepository = {
       const detail = await v2.from('team_opening_details').select('team_id,role_title,positions_available,application_deadline,opening_status').eq('content_id', id).maybeSingle();
       if (detail.error) throw detail.error;
       if (detail.data?.team_id) {
-        const team = await requireSupabase().from('teams').select('title').eq('id', detail.data.team_id).maybeSingle();
+        const team = await (v2ReadRepository.schema() as unknown as ReturnType<typeof requireSupabase>).from('teams').select('title').eq('id', detail.data.team_id).maybeSingle();
         if (team.error) throw team.error;
         teamTitle = team.data?.title || null;
       }
@@ -139,7 +138,7 @@ export const v2CollaborationRepository = {
     if (existing) return existing;
     const pending = (async () => {
       const { data, error } = await v2ReadRepository.schema().from('collaboration_requests')
-        .select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by')
+        .select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by,availability_confirmed,terms_acknowledged,applicant_evidence_url')
         .eq('content_id', targetId).eq('applicant_id', userId)
         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
       if (error) throw error;
@@ -156,7 +155,7 @@ export const v2CollaborationRepository = {
     const content = await v2.from('contents').select('id,author_id').eq('id', contentId).maybeSingle();
     if (content.error) throw content.error;
     if (!content.data || content.data.author_id !== userId) return { rows: [], next: null, hasMore: false };
-    let query = v2.from('collaboration_requests').select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by').eq('content_id', contentId)
+    let query = v2.from('collaboration_requests').select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by,availability_confirmed,terms_acknowledged,applicant_evidence_url').eq('content_id', contentId)
       .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(pageSize + 1);
     if (cursor) {
       if (!uuid.test(cursor.id) || !Number.isFinite(Date.parse(cursor.createdAt))) throw new Error('Invalid collaboration cursor.');
@@ -169,7 +168,7 @@ export const v2CollaborationRepository = {
 
   async outgoing(cursor?: { createdAt: string; id: string } | null): Promise<CollaborationPage> {
     const userId = await currentUserId();
-    let query = v2ReadRepository.schema().from('collaboration_requests').select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by').eq('applicant_id', userId)
+    let query = v2ReadRepository.schema().from('collaboration_requests').select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by,availability_confirmed,terms_acknowledged,applicant_evidence_url').eq('applicant_id', userId)
       .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(pageSize + 1);
     if (cursor) {
       if (!uuid.test(cursor.id) || !Number.isFinite(Date.parse(cursor.createdAt))) throw new Error('Invalid collaboration cursor.');
@@ -200,7 +199,7 @@ export const v2CollaborationRepository = {
   async acceptedCollaborators(contentId: string): Promise<CollaborationRequest[]> {
     canonicalId(contentId);
     const { data, error } = await v2ReadRepository.schema().from('collaboration_requests')
-      .select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by')
+      .select('id,content_id,content_type,applicant_id,requested_role,message,status,created_at,responded_at,reviewed_by,availability_confirmed,terms_acknowledged,applicant_evidence_url')
       .eq('content_id', contentId).eq('status', 'accepted').order('responded_at', { ascending: false }).limit(100);
     if (error) throw error;
     return data || [];
@@ -274,6 +273,23 @@ export const v2CollaborationRepository = {
     if (error) throw error;
     const accountId = await currentUserId();
     invalidate({ accountId, source: 'v2', targetId: _target.id, requestId: data });
+    return data;
+  },
+  async submitTeamApplication(target: CollaborationTarget, role: string, message: string, confirmation: { availabilityConfirmed: boolean; termsAcknowledged: boolean; evidenceUrl?: string | null }): Promise<string> {
+    canonicalId(target.id);
+    if (target.contentType !== 'team_opening') throw new Error('A team opening is required.');
+    if (!confirmation.availabilityConfirmed || !confirmation.termsAcknowledged) throw new Error('Confirm your availability and the team terms before applying.');
+    if (!V2_COLLABORATION_DATABASE_WRITES_APPROVED) return writesBlocked();
+    const rpc = v2ReadRepository.schema().rpc.bind(v2ReadRepository.schema()) as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: string | null; error: { message: string } | null }>;
+    const { data, error } = await rpc('submit_collaboration_request', {
+      p_id: target.id, p_role: role, p_message: message,
+      p_availability_confirmed: confirmation.availabilityConfirmed,
+      p_terms_acknowledged: confirmation.termsAcknowledged,
+      p_applicant_evidence_url: confirmation.evidenceUrl?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error('Application was not confirmed by the server.');
+    invalidate({ accountId: await currentUserId(), source: 'v2', targetId: target.id, requestId: data });
     return data;
   },
   async review(_requestId: string, _accept: boolean): Promise<void> {

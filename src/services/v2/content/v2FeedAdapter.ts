@@ -1,5 +1,5 @@
 import type { CommunityPost } from '../../../types/index';
-import type { HomeFeedEntry } from '../../../components/home/HomeFeedItem';
+import type { HomeFeedEntry } from '../../../features/home/components/HomeFeedItem';
 import type { V2FeedItem } from './v2FeedRepository';
 
 const postType = {

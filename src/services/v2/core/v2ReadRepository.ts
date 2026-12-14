@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database as GeneratedDatabase } from '../../../../report/database.generated';
+import type { Database as GeneratedDatabase } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 
 /**
@@ -17,7 +17,7 @@ function v2Schema() {
   return (requireSupabase() as unknown as SupabaseClient<GeneratedDatabase>).schema(V2_SCHEMA);
 }
 
-export type V2ReadProbe = {
+type V2ReadProbe = {
   reachable: boolean;
   visibleContents: number | null;
 };

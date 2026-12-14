@@ -1,4 +1,4 @@
-import type { Database } from '../../../../report/database.generated';
+import type { Database } from '../../../types/v2Database.generated';
 import { v2ContentWriteRepository, V2ContentDraft } from '../content/v2ContentWriteRepository';
 import { requireV2WriteAuthority } from '../core/v2WriteAuthority';
 import { v2ReadRepository } from '../core/v2ReadRepository';
@@ -9,7 +9,7 @@ import { buildV2AcademicResourcePayload } from './v2AcademicResourcePayload.mjs'
 
 type Visibility = Database['studos_v2']['Enums']['visibility_kind'];
 type ResourceDetails = Database['studos_v2']['Functions']['create_content']['Args']['p_details'];
-export type V2ResourceInput = {
+type V2ResourceInput = {
   title: string;
   description?: string;
   subject: string;

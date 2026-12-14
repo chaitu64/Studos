@@ -1,11 +1,13 @@
 import { requireSupabase } from '../supabase';
+import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import type { AcademicOption } from '../../../data/academicCatalog';
 
 /** Search the AISHE institution directory in bounded, ordered pages. */
 export async function searchInstitutions(query: string, offset = 0, limit = 30): Promise<AcademicOption[]> {
   const term = query.trim().replace(/[,%()]/g, ' ');
   if (term.length < 2) return [];
-  const db = requireSupabase();
+  requireSupabase();
+  const db = v2ReadRepository.schema() as unknown as ReturnType<typeof requireSupabase>;
   const pattern = `%${term}%`;
   const pageSize = Math.max(20, Math.min(Math.floor(limit), 50));
   const { data, error } = await db.from('institutions').select('id,name,district,state,aishe_code')

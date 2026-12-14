@@ -1,4 +1,4 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2InteractionRepository } from '../interactions/v2InteractionRepository';
@@ -42,7 +42,7 @@ export type V2FeedItem = {
   reactionCount: number | null;
   commentCount: number | null;
 };
-export type V2FeedPage = { items: V2FeedItem[]; nextCursor: V2FeedCursor | null; hasMore: boolean };
+type V2FeedPage = { items: V2FeedItem[]; nextCursor: V2FeedCursor | null; hasMore: boolean };
 
 const CONTENT_COLUMNS = 'id,author_id,content_type,title,description,category_id,visibility,institution_id,status,created_at,published_at,deleted_at';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

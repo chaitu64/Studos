@@ -9,28 +9,6 @@ export type StudentRole =
 
 export type ProjectStage = 'Concept' | 'Research' | 'Prototype' | 'MVP' | 'Launched';
 
-export type OpportunityType =
-  | 'Hackathon'
-  | 'Internship'
-  | 'Job'
-  | 'Competition'
-  | 'Quiz'
-  | 'Scholarship'
-  | 'Workshop'
-  | 'Conference'
-  | 'Fellowship'
-  | 'Research';
-
-export type OpportunityCategory =
-  | 'Hackathons'
-  | 'Internships'
-  | 'Jobs'
-  | 'Competitions'
-  | 'Quizzes'
-  | 'Scholarships'
-  | 'Workshops'
-  | 'Conferences / Meets';
-
 export interface UserProfile {
   id: string;
   name: string;
@@ -173,45 +151,6 @@ export interface TeamListing {
   myApplicationStatus?: 'pending' | 'accepted' | 'declined' | 'withdrawn';
   myApplicationRole?: string;
   applications?: { id: string; applicantId: string; applicantName: string; applicantAvatar: string; applicantRole: string; requestedRole?: string; message: string; status: 'pending' | 'accepted' | 'declined' | 'withdrawn'; createdAt: string }[];
-}
-
-export interface Opportunity {
-  id: string;
-  title: string;
-  organizer: string;
-  organizerLogo?: string;
-  bannerImage?: string;
-  type: OpportunityType;
-  category?: OpportunityCategory;
-  format: 'Online' | 'In-Person' | 'Hybrid';
-  location: string;
-  startDate?: string;
-  deadline: string;
-  deadlineIso?: string;
-  timezone?: string;
-  daysRemaining?: number;
-  eligibility: string;
-  prizeOrCompensation: string;
-  prizeAmount?: number;
-  currency?: string;
-  stipend?: string;
-  registrationFee?: 'Free' | 'Paid' | string;
-  teamSize?: 'Individual' | '2-4 members' | '5+ members' | string;
-  minTeamSize?: number;
-  maxTeamSize?: number;
-  isVerified: boolean;
-  requiredSkills: string[];
-  tags?: string[];
-  description: string;
-  officialUrl: string;
-  checklist?: string[];
-  source?: string;
-  verificationTimestamp?: string;
-  status?: 'Open' | 'Closing Soon' | 'Closed' | 'Upcoming' | 'Expired';
-  isSaved?: boolean;
-  featured?: boolean;
-  publishedAt?: string;
-  updatedAt?: string;
 }
 
 export interface ChatMessage {

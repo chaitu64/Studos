@@ -1,6 +1,6 @@
 # StuDos
 
-StuDos is an Expo SDK 58 / React Native student community app. It combines student profiles, a community feed, study resources, ideas, teams, projects, messaging, and opportunity discovery.
+StuDos is an Expo SDK 58 / React Native student community app. It combines student profiles, a community feed, study resources, ideas, teams, projects, messaging, and student collaboration.
 
 ## App runtime files
 
@@ -11,18 +11,25 @@ These are the main files and folders needed to install, start, and maintain the 
 | `package.json` | Defines dependencies, npm scripts, and the active entry point (`expo-router/entry`). | Yes |
 | `package-lock.json` | Locks the npm dependency versions. Use `npm ci` for reproducible installs. | Yes for reproducible installs |
 | `app.json` | Expo app name, scheme, platform settings, plugins, and paths to app icons. | Yes |
-| `src/app/` | Expo Router routes and screens. `src/app/_layout.tsx` sets up the root providers and navigation; `src/app/index.tsx` is the welcome route. | Yes |
-| `src/app/(tabs)/` | Main tab routes and tab navigation. | Yes for the main app experience |
-| `src/context/` | Shared authentication and application state providers used by routes. | Yes |
-| `src/components/` | Reusable screens, controls, cards, and UI components imported by routes. | Yes |
-| `src/services/` | Supabase and other app service integrations. | Yes; cloud features also need configuration |
-| `src/types/`, `src/constants/`, `src/data/`, `src/utils/`, `src/navigation/` | Shared TypeScript models, theme values, app data, helpers, and route utilities. | Yes where imported by app code |
+| `src/app/` | Expo Router route boundaries. Feature screens live under `src/features/`; route paths remain stable for deep links. | Yes |
+| `src/app/(tabs)/` | Main five-tab navigation and thin tab route wrappers. | Yes for the main app experience |
+| `src/features/` | Feature-owned screens, components, and selected hooks. | Yes for the app experience |
+| `src/components/ui/`, `src/components/discovery/`, `src/components/navigation/` | Reusable controls, shared discovery primitives, and navigation UI. | Yes where imported |
+| `src/context/` | Shared authentication and application state providers. | Yes |
+| `src/services/` | Shared integrations and domain repositories, including the existing V2 data layer. | Yes; cloud features also need configuration |
+| `src/types/`, `src/constants/`, `src/data/`, `src/utils/`, `src/navigation/` | Shared contracts, theme values, app data, helpers, and route utilities. | Yes where imported by app code |
 | `assets/` | App and platform icons referenced by `app.json`, including the web favicon. | Yes for the configured app builds |
 | `tsconfig.json` | TypeScript settings and path aliases. | Yes for typechecking and editor support |
 | `.env.example` | Safe template for the public Expo environment variables needed by cloud features. | Needed to configure Supabase |
 | `.env` | Local values copied from `.env.example`; contains project credentials and stays untracked. | Needed for cloud auth/data, not for the UI shell to boot |
-| `backend/server.py`, `requirements.txt` | Optional Python API used by the live external opportunities integration. | No for the Expo app itself |
+| `backend/server.py`, `backend/requirements.txt` | Optional Python API for processed academic resources. | No for the Expo app itself |
 | `backend/migrations/`, `supabase/` | Database migrations, Supabase functions, and database-side configuration for cloud functionality. | No for bundling the UI; required to provision or update backend features |
+
+### Product navigation and architecture
+
+The authenticated tab order is **Connect → Home → Toolkit → Study → Profile**. Connect is the initial tab for normal authenticated entry; notification and external route destinations remain available. The Toolkit screen is shared by the tab route and `/toolkit` compatibility redirect.
+
+See [the StudOS V2 architecture map](docs/STUDOS_V2_ARCHITECTURE.md) for feature ownership, route boundaries, Supabase access, and backend responsibilities. See [cleanup status](STUDOS_CLEANUP_STATUS.md) for the prior Opportunities retirement, validation results, and remaining review items.
 
 ### Files not used as the current Expo entry point
 
@@ -38,7 +45,7 @@ The package entry is `expo-router/entry`, so Expo Router discovers screens under
 2. Copy `.env.example` to `.env` and set the Supabase project URL and publishable anon key. Never put a service-role key in the app.
 3. Start with `npx expo start` and open the app in Expo Go or a development build.
 
-For live Unstop opportunities on web, start the CORS-enabled API in a second terminal with `npm run start:backend`. The web app connects to `http://localhost:5001`; set `EXPO_PUBLIC_API_URL` to the deployed API URL for hosted web builds. On a physical device, set it to an address the phone can reach, such as your computer's LAN IP.
+The optional academic resource API can be started with `npm run start:backend` when local resource uploads or processing endpoints are needed.
 
 Required public environment variables:
 
@@ -108,7 +115,7 @@ Resource search and local filters cover title/subject, college, branch, study ye
 
 ## Local data and current integration boundary
 
-AsyncStorage data is not cleared by auth or migration. Signed-in reads now use Supabase for ideas, teams, projects, votes, team applications, student discovery, direct conversations/messages, chat rooms/messages, notifications, leaderboard, posts, and resources. Existing locally created records remain available as a device cache; a reviewed opt-in bulk import screen is still future work. Preferences and offline cache remain local. Opportunities come from the existing external Unstop integration and its local cache.
+AsyncStorage data is not cleared by auth or migration. Signed-in reads now use Supabase for ideas, teams, projects, votes, team applications, student discovery, direct conversations/messages, chat rooms/messages, notifications, leaderboard, posts, and resources. Existing locally created records remain available as a device cache; a reviewed opt-in bulk import screen is still future work. Preferences and offline cache remain local.
 
 Direct conversations are created through a constrained security-definer RPC that only adds the caller and the selected registered student. Room membership is self-join only. Contribution points and notification production still require trusted server-side workflows; the client cannot award points or write notifications for other users. Profile avatar upload and editing/deletion of idea/team/project records remain incomplete; those records support cloud creation and read, while owner-scoped RLS protects mutations.
 

@@ -16,6 +16,8 @@ interface HeaderProps {
   subtitle?: string;
   hideGreeting?: boolean;
   onSearchPress?: () => void;
+  onTeammatesPress?: () => void;
+  onServicesPress?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -26,6 +28,8 @@ export const Header: React.FC<HeaderProps> = ({
   subtitle,
   hideGreeting,
   onSearchPress,
+  onTeammatesPress,
+  onServicesPress,
 }) => {
   const { user, conversations, unreadNotifsCount } = useApp();
   const { width: windowWidth } = useWindowDimensions();
@@ -33,7 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [reportIssueOpen, setReportIssueOpen] = useState(false);
 
   const unread = conversations.reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
-  const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + 1;
+  const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1;
   const actionGap = 0;
   const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;
   const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
@@ -86,6 +90,8 @@ export const Header: React.FC<HeaderProps> = ({
 
         <View style={[styles.actionsRight, searchPosition === 'right' && styles.actionsRightSpaced]}>
           {searchPosition === 'right' ? searchAction : null}
+          {onTeammatesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Teammates" style={[styles.iconBtn, actionButtonStyle]} onPress={onTeammatesPress}><Ionicons name="people-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
+          {onServicesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Services" style={[styles.iconBtn, actionButtonStyle]} onPress={onServicesPress}><Ionicons name="briefcase-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
           {showChats ? <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={unread ? `Chats, ${unread} unread messages` : 'Chats'}

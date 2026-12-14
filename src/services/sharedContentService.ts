@@ -24,7 +24,7 @@ export const sharedContentService = {
     const rows: any[] = [];
     if (options.ids && options.ids.length === 0) return [];
     for (let offset = 0; ; offset += 500) {
-      let query = db.from(entity).select(`id,${ownerColumn},title,payload,visibility,created_at`).order('created_at', { ascending: false });
+      let query = (v2ReadRepository.schema() as unknown as typeof db).from(entity).select(`id,${ownerColumn},title,payload,visibility,created_at`).order('created_at', { ascending: false });
       if (!options.ownerId || options.ownerId !== user?.id) query = query.eq('visibility', 'public');
       if (options.ownerId) query = query.eq(ownerColumn, options.ownerId);
       if (options.ids) query = query.in('id', options.ids);
@@ -48,7 +48,7 @@ export const sharedContentService = {
     }
     const memberIds = visibleMemberships.map((membership) => membership.user_id);
     const profileIds = [...new Set([...ownerIds, ...memberIds])];
-    const profiles = profileIds.length ? await db.from('profiles').select('id:auth_user_id,first_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
+    const profiles = profileIds.length ? await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,first_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
     if (profiles.error) throw profiles.error;
     const byId = new Map((profiles.data || []).map((profile: any) => [profile.id, profile]));
     // A team remains visible to its owner even when the owner's personal
@@ -81,7 +81,7 @@ export const sharedContentService = {
     if (!user) throw new Error('Sign in to publish shared content.');
     const { id: _localId, creator: _creator, lead: _lead, members: _members, contributors: _contributors, createdAt: _createdAt, upvotes: _upvotes, commentsCount: _commentsCount, applicantCount: _applicantCount, likes: _likes, views: _views, ...body } = payload as any;
     const visibility = (payload as any).visibility === 'private' ? 'private' : 'public';
-    const { data, error } = await db.from(entity).insert({ [ownerColumn[entity]]: user.id, title: (payload as any).title || (payload as any).name, payload: body, visibility }).select('id,title,payload,visibility,created_at').single();
+    const { data, error } = await (v2ReadRepository.schema() as unknown as typeof db).from(entity).insert({ [ownerColumn[entity]]: user.id, title: (payload as any).title || (payload as any).name, payload: body, visibility }).select('id,title,payload,visibility,created_at').single();
     if (error) throw error;
     const rows = await this.list<T>(entity);
     return rows.find((row: any) => row.id === data.id) || ({ ...data.payload, id: data.id, title: data.title, createdAt: data.created_at } as T);
@@ -93,13 +93,11 @@ export const sharedContentService = {
     const state = await v2InteractionRepository.bookmarkState([id]);
     return v2InteractionRepository.setBookmark(id, !state.has(id));
   },
-  async savedOpportunityIds(): Promise<string[]> { const db = requireSupabase(); const { data: { user } } = await db.auth.getUser(); if (!user) return []; const { data, error } = await db.from('saved_opportunities').select('opportunity_id').eq('user_id', user.id); if (error) throw error; return (data || []).map((row: any) => row.opportunity_id); },
   async savedEntityIds(_entity: 'ideas'): Promise<string[]> {
     const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
     if (!user) throw new Error('Sign in to view saved content.');
     return getSavedIdeaIds(user.id);
   },
-  async toggleSavedOpportunity(id: string): Promise<boolean> { const db = requireSupabase(); const { data: { user } } = await db.auth.getUser(); if (!user) throw new Error('Sign in to save opportunities.'); const existing = await db.from('saved_opportunities').select('opportunity_id').eq('user_id', user.id).eq('opportunity_id', id).maybeSingle(); if (existing.error) throw existing.error; const result = existing.data ? await db.from('saved_opportunities').delete().eq('user_id', user.id).eq('opportunity_id', id) : await db.from('saved_opportunities').insert({ user_id: user.id, opportunity_id: id }); if (result.error) throw result.error; return !existing.data; },
   async ideaComments(ideaId: string) {
     const rows = await getIdeaComments(ideaId);
     return rows.map((row) => ({ id: row.id, userId: row.authorId, userName: row.authorName, userAvatar: row.avatarUrl || '', userRole: row.branch || '', content: row.body, createdAt: row.createdAt, likes: 0 }));
@@ -129,62 +127,33 @@ export const sharedContentService = {
     await v2CollaborationRepository.submit({ source: 'v2', id: postId, contentType: item.content.content_type }, role?.trim() || null, note.trim());
     return { success: true, message: 'Your collaboration request has been sent to the post author.' };
   },
-  async applyToTeam(teamId: string, role: string, message = '') {
+  async applyToTeam(_teamId: string, _role: string, _message = '') {
     const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
     if (!user) throw new Error('Sign in to apply to this team.');
-    const { error } = await db.from('team_applications').insert({ team_id: teamId, applicant_id: user.id, requested_role: role, message: message.trim() });
-    if (error?.code === '23505') throw new Error('You have already applied to this team.');
-    if (error) throw error;
-    return { success: true, message: 'Your application has been sent to the team lead.' };
+    throw new Error('Formal team applications require a deployed V2 application contract.');
   },
-  async respondToTeamApplication(teamId: string, applicantId: string, status: 'accepted' | 'declined', role?: string) {
-    const db = requireSupabase();
-    const { error } = await db.rpc('respond_to_team_application_021', {
-      target_team_id: teamId,
-      target_applicant_id: applicantId,
-      decision: status,
-      member_role: role || null,
-    });
-    if (error) throw error;
+  async respondToTeamApplication(_teamId: string, _applicantId: string, _status: 'accepted' | 'declined', _role?: string) {
+    throw new Error('Formal team application review requires a deployed V2 application contract.');
   },
   async students(): Promise<UserProfile[]> {
-    const rows: any[] = []; const db = requireSupabase();
-    for (let offset = 0; ; offset += 500) { const { data, error } = await db.from('profiles').select('id:auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url').not('auth_user_id', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 499); if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 500) break; }
+    const rows: any[] = [];
+    for (let offset = 0; ; offset += 500) { const { data, error } = await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url').not('auth_user_id', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 499); if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 500) break; }
     return rows.map((row: any) => ({ id: row.id, name: [row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ') || 'Student', avatar: row.avatar_url || '', college: row.college || '', branch: row.branch || '', degree: row.degree || '', studyYear: row.study_year ? String(row.study_year) : '', gradYear: row.graduation_year ? String(row.graduation_year) : '', shortBio: row.bio || '', skills: row.skills || [], interests: row.interests || [] })) as UserProfile[];
   },
   async conversations(): Promise<ChatConversation[]> { return chatService.conversations(); },
   async chatRooms(): Promise<ChatRoom[]> {
-    const db = requireSupabase(); const { data, error } = await db.from('chat_rooms').select('id,slug,title,description').order('title', { ascending: true });
+    const { data, error } = await (v2ReadRepository.schema() as unknown as ReturnType<typeof requireSupabase>).from('chat_rooms').select('id,slug,title,description').order('title', { ascending: true });
     if (error) throw error;
     return (data || []).map((row: any) => ({ id: row.id, title: row.title, topic: row.slug, description: row.description || '', icon: 'chatbubbles-outline', isPrivate: false }));
   },
   async messages(conversationId: string): Promise<ChatMessage[]> { return chatService.messages(conversationId); },
   async sendMessage(conversationId: string, content: string) { return chatService.sendMessage(conversationId, content); },
-  async joinChatRoom(roomId: string) { const db = requireSupabase(); const { data: { user } } = await db.auth.getUser(); if (!user) throw new Error('Sign in to join chat rooms.'); const { error } = await db.from('chat_room_members').insert({ room_id: roomId, user_id: user.id }); if (error?.code === '23505') return; if (error) throw error; },
-  async roomMessages(roomId: string): Promise<ChatMessage[]> {
-    const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
-    if (!user) throw new Error('Sign in to view room messages.');
-    const { data, error } = await db.from('chat_room_messages').select('id,room_id,user_id,content,created_at').eq('room_id', roomId).order('created_at', { ascending: true }).limit(500);
-    if (error) throw error;
-    const ids = [...new Set((data || []).map((row: any) => row.user_id))];
-    const profiles = ids.length ? await db.from('profiles').select('id:auth_user_id,first_name,last_name,avatar_url').in('auth_user_id', ids) : { data: [], error: null };
-    if (profiles.error) throw profiles.error;
-    const byId = new Map((profiles.data || []).map((row: any) => [row.id, row]));
-    return (data || []).map((row: any) => { const profile: any = byId.get(row.user_id) || {}; return { id: row.id, conversationId: roomId, senderId: row.user_id, senderName: [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Student', senderAvatar: profile.avatar_url || '', text: row.content, timestamp: row.created_at, isCurrentUser: row.user_id === user.id }; });
-  },
-  async sendRoomMessage(roomId: string, content: string) {
-    const db = requireSupabase(); const { data: { user } } = await db.auth.getUser();
-    if (!user) throw new Error('Sign in to send a room message.');
-    const { error } = await db.from('chat_room_messages').insert({ room_id: roomId, user_id: user.id, content: content.trim() });
-    if (error) throw error;
-  },
-  subscribeRoomMessages(roomId: string, onMessage: () => void, onStatus: (status: string) => void): () => void {
-    const db = requireSupabase();
-    const channel = db
-      .channel(`room-messages:${roomId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_room_messages', filter: `room_id=eq.${roomId}` }, onMessage)
-      .subscribe(onStatus);
-    return () => { void db.removeChannel(channel); };
+  async joinChatRoom(_roomId: string) { throw new Error('Public room membership is unavailable until a V2 membership contract is deployed.'); },
+  async roomMessages(_roomId: string): Promise<ChatMessage[]> { throw new Error('Public room messages require a V2 message contract.'); },
+  async sendRoomMessage(_roomId: string, _content: string) { throw new Error('Public room messages require a V2 message contract.'); },
+  subscribeRoomMessages(_roomId: string, _onMessage: () => void, onStatus: (status: string) => void): () => void {
+    onStatus('CHANNEL_ERROR');
+    return () => {};
   },
 };
 

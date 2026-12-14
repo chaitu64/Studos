@@ -1,4 +1,4 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { requireV2WriteAuthority } from '../core/v2WriteAuthority';
@@ -6,12 +6,12 @@ import { requireV2WriteAuthority } from '../core/v2WriteAuthority';
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type ContentKind = Content['content_type'];
 export type V2Comment = Tables<{ schema: 'studos_v2' }, 'comments'>;
-export type V2PollOption = Tables<{ schema: 'studos_v2' }, 'poll_options'>;
+type V2PollOption = Tables<{ schema: 'studos_v2' }, 'poll_options'>;
 export type V2PollResult = { option_id: string; option_text: string; position: number; vote_count: number };
 export type V2ProblemSolution = Tables<{ schema: 'studos_v2' }, 'problem_solutions'>;
-export type V2SavedContent = { id: string; createdAt: string; authorId: string; kind: ContentKind; title: string; description: string; visibility: Content['visibility'] };
-export type V2ReactionLabel = 'like' | 'spark' | 'upvote';
-export type V2Engagement = { content_id: string; reaction_count: number; comment_count: number; reaction_breakdown: unknown };
+type V2SavedContent = { id: string; createdAt: string; authorId: string; kind: ContentKind; title: string; description: string; visibility: Content['visibility'] };
+type V2ReactionLabel = 'like' | 'spark' | 'upvote';
+type V2Engagement = { content_id: string; reaction_count: number; comment_count: number; reaction_breakdown: unknown };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function id(value: string, label = 'V2 content ID') {

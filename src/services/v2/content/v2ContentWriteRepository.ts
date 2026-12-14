@@ -1,6 +1,6 @@
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
-import type { Database } from '../../../../report/database.generated';
+import type { Database } from '../../../types/v2Database.generated';
 import { requireV2WriteAuthority, type V2WriteDomain } from '../core/v2WriteAuthority';
 
 type Kind = Database['studos_v2']['Enums']['content_kind'];
@@ -123,6 +123,9 @@ export class V2ContentDraft {
   private pending: Promise<string> | null = null;
   private snapshot: string | null = null;
   private attachmentIndex = 0;
+
+  /** True once create_content has returned a draft ID for safe retry. */
+  get hasDraft() { return this.id !== null; }
 
   async submit(input: V2CreateInput, domain: V2WriteDomain = 'content', verifyPublished?: (id: string) => Promise<void>, beforePublish?: (id: string) => Promise<void>): Promise<string> {
     if (this.pending) return this.pending;

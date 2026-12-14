@@ -1,4 +1,4 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { formatStudentName } from '../../../utils/studentName';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
@@ -42,7 +42,7 @@ export const v2IdeaHubRepository = {
       if (!data || data.length < 500) return rows;
     }
   },
-  async page(options: { offset?: number; limit?: number; search?: string; category?: string; skill?: string; collaborationOpen?: boolean; institutionId?: string; authorId?: string; ideaIds?: string[]; cursor?: IdeaCursor | null } = {}): Promise<IdeaPage> {
+  async page(options: { offset?: number; limit?: number; search?: string; category?: string; skill?: string; collaborationOpen?: boolean; institutionId?: string; authorId?: string; excludeAuthorId?: string; visibility?: 'public'; ideaIds?: string[]; cursor?: IdeaCursor | null } = {}): Promise<IdeaPage> {
     const client = requireSupabase();
     const { data: { user }, error: authError } = await client.auth.getUser();
     if (authError) throw authError;
@@ -80,6 +80,8 @@ export const v2IdeaHubRepository = {
     if (categoryId) query = query.eq('category_id', categoryId);
     if (options.institutionId) query = query.eq('institution_id', options.institutionId);
     if (options.authorId) query = query.eq('author_id', options.authorId);
+    if (options.excludeAuthorId) query = query.neq('author_id', options.excludeAuthorId);
+    if (options.visibility) query = query.eq('visibility', options.visibility);
     if (options.ideaIds) {
       if (!options.ideaIds.length) return { items: [], total: 0, hasMore: false, nextCursor: null, interactionErrors: [] };
       query = query.in('id', options.ideaIds);
@@ -169,6 +171,12 @@ export const v2IdeaHubRepository = {
     });
     const last = contents[contents.length - 1];
     return { items, total: count || 0, hasMore: options.cursor ? hasCursorMore : offset + items.length < (count || 0), nextCursor: last?.published_at ? { publishedAt: last.published_at, id: last.id } : null, interactionErrors: [] };
+  },
+  async discover(options: { search?: string; category?: string; cursor?: IdeaCursor | null; limit?: number } = {}): Promise<IdeaPage> {
+    const { data: { user }, error } = await requireSupabase().auth.getUser();
+    if (error) throw error;
+    if (!user) throw new Error('Sign in to discover ideas.');
+    return this.page({ ...options, visibility: 'public', excludeAuthorId: user.id });
   },
   async detail(id: string): Promise<StudentIdea | null> {
     if (!uuidPattern.test(id)) throw new Error('Invalid V2 idea ID.');

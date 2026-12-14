@@ -15,7 +15,7 @@ export function subscribeV2InteractionInvalidations(listener: (event: Invalidati
 }
 function invalidate(event: Invalidation) { for (const listener of [...invalidationListeners]) listener(event); }
 export function notifyV2CommentChanged(contentId: string) { invalidate({ source: 'v2', id: contentId, action: 'comment' }); }
-export function clearV2InteractionState(accountId?: string) {
+function clearV2InteractionState(accountId?: string) {
   const prefix = accountId ? `user:${accountId}:` : 'user:';
   for (const key of [...states.keys()]) if (key.startsWith(prefix)) { states.delete(key); versions.delete(key); emit(key); }
 }
