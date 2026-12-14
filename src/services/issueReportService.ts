@@ -1,4 +1,5 @@
 import { requireSupabase } from './shared/supabase';
+import { v2ReadRepository } from './v2/core/v2ReadRepository';
 import type { IssueReportRow, IssueReportSubmission } from '../types/issueReport';
 import { buildIssueReportInsertPayload, validateIssueReportDraft } from '../utils/issueReportUtils';
 
@@ -35,7 +36,7 @@ export async function submitIssueReport(submission: IssueReportSubmission): Prom
 
   pendingUsers.add(user.id);
   try {
-    const { data, error } = await db
+    const { data, error } = await (v2ReadRepository.schema() as unknown as ReturnType<typeof requireSupabase>)
       .from('app_issue_reports')
       .insert(buildIssueReportInsertPayload(user.id, submission))
       .select('*')

@@ -1,41 +1,35 @@
-import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography } from '../../constants/theme';
 import { Header } from '../navigation/Header';
-import { Avatar } from '../ui/Avatar';
-import { EmptyState } from '../ui/EmptyState';
 import { useApp } from '../../context/AppContext';
-import { StudentDirectoryProfile, CommunityPost } from '../../types/index';
+import { CommunityPost } from '../../types/index';
 import { StudentService } from '../../services/homeDiscoveryData';
-import { studentDirectoryService } from '../../services/studentDirectoryService';
 import { chatService, chatRequestsEnabled } from '../../services/shared/messaging/chatService';
 import { studentServicesService } from '../../services/studentServicesService';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 import { ServiceCategoryPicker } from '../ui/ServiceCategoryPicker';
 import { parseServicePrice } from '../../utils/serviceListing';
 import { subscribeSavedContentChanges } from '../../services/shared/events/savedContentEvents';
-import { studentCommunityService, StudentTeamOpening } from '../../services/studentCommunityService';
-import { DiscoveryItem, SwipeableCardFrame } from '../cards/DiscoverySwipeCard';
-import { matchesConnectSearch } from '../../utils/connectSearch';
-import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
-import { v2SwipeRepository } from '../../services/v2/discovery/v2SwipeRepository';
+import { DiscoveryItem } from '../cards/DiscoverySwipeCard';
 import { v2TeamOpeningRepository } from '../../services/v2/content/v2TeamOpeningRepository';
 import { runSingleFlight } from '../../services/v2/services/submissionGuard.mjs';
-import { V2TeammatesExperience } from './V2TeammatesExperience';
+import { ServiceMarketplace } from '../services/ServiceMarketplace';
+import { servicePublishingDiagnostic, servicePublishingErrorMessage } from '../../services/v2/services/v2ServicePublishingErrors.mjs';
 
 type Section = 'services' | 'teammates';
-const sections: { id: Section; title: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'services', title: 'Services', icon: 'construct-outline' },
-  { id: 'teammates', title: 'Teammates', icon: 'people-outline' },
-];
-const unique = (values: (string | undefined)[]) => [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
-type ServiceFilters = { minimumPrice: string; maximumPrice: string };
-type TeammateFilters = { college: string; branch: string; studyYear: string; skill: string };
-const emptyServiceFilters: ServiceFilters = { minimumPrice: '', maximumPrice: '' };
-const emptyTeammateFilters: TeammateFilters = { college: '', branch: '', studyYear: '', skill: '' };
+
+const serviceFailureMessage = (cause: unknown) => {
+  const failure = cause as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown } | null;
+  if (__DEV__) console.error('[Services discovery] Load failed', { code: failure?.code, message: failure?.message, details: failure?.details, hint: failure?.hint });
+  const message = typeof failure?.message === 'string' ? failure.message : cause instanceof Error ? cause.message : '';
+  if (/failed to fetch|network request failed|networkerror/i.test(message)) return 'You appear to be offline. Check your connection and retry.';
+  if (message) return `${failure?.code ? `[${failure.code}] ` : ''}${message}`;
+  return 'Student services could not be loaded. Retry the request.';
+};
 const postFromService = (service: StudentService): CommunityPost => ({
   id: `service:${service.id}`, type: 'service', title: service.title, content: service.description,
   author: { id: service.provider.id, identity: service.provider.identity, name: service.provider.name, avatar: service.provider.avatar, college: service.provider.branchYear, role: service.provider.role },
@@ -49,28 +43,11 @@ export default function ConnectExperience() {
   const { user, refreshAll } = useApp();
   const [serviceRows, setServiceRows] = useState<StudentService[]>([]);
   const [savedServiceIds, setSavedServiceIds] = useState<Set<string>>(new Set());
-  const [openingRows, setOpeningRows] = useState<StudentTeamOpening[]>([]);
-  const [resultsViewportHeight, setResultsViewportHeight] = useState(0);
   const [serviceState, setServiceState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [openingState, setOpeningState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [serviceError, setServiceError] = useState('');
-  const [openingError, setOpeningError] = useState('');
-  const initialSection: Section = routeParams.section === 'teammates' || routeParams.section === 'people' ? 'teammates' : 'services';
-  const [section, setSection] = useState<Section>(initialSection);
-  const [teamProfiles, setTeamProfiles] = useState<StudentDirectoryProfile[]>([]);
-  const [teamPeopleState, setTeamPeopleState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [teamPeopleError, setTeamPeopleError] = useState('');
-  const [teammateView, setTeammateView] = useState<'students' | 'roles'>('students');
-  const [serviceSearch, setServiceSearch] = useState(initialSection === 'services' && typeof routeParams.search === 'string' ? routeParams.search : '');
-  const [teammateSearch, setTeammateSearch] = useState(initialSection === 'teammates' && typeof routeParams.search === 'string' ? routeParams.search : '');
-  const [serviceCategory, setServiceCategory] = useState('All');
-  const [serviceFilters, setServiceFilters] = useState<ServiceFilters>(emptyServiceFilters);
-  const [teammateFilters, setTeammateFilters] = useState<TeammateFilters>(emptyTeammateFilters);
-  const [filterDraft, setFilterDraft] = useState<ServiceFilters | TeammateFilters>(emptyServiceFilters);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [skipped, setSkipped] = useState<string[]>([]);
+  const [section, setSection] = useState<Section>(routeParams.section === 'teammates' || routeParams.section === 'roles' ? 'teammates' : 'services');
+  const initialCategory: 'find' | 'roles' | 'talent' = ['roles', 'teammates'].includes(routeParams.section || '') ? 'roles' : ['talent', 'people'].includes(routeParams.section || '') ? 'talent' : 'find';
   const [requested, setRequested] = useState<string[]>([]);
-  const [detailItem, setDetailItem] = useState<DiscoveryItem | null>(null);
   const [requestItem, setRequestItem] = useState<DiscoveryItem | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -80,49 +57,48 @@ export default function ConnectExperience() {
   const [formCategory, setFormCategory] = useState<string>();
   const [formDescription, setFormDescription] = useState('');
   const [formPrice, setFormPrice] = useState('');
+  const [formPricingType, setFormPricingType] = useState<'free' | 'fixed' | 'hourly' | 'negotiable'>('fixed');
+  const [formDeliveryMode, setFormDeliveryMode] = useState<'online' | 'offline' | 'hybrid'>('online');
+  const [formCurrency, setFormCurrency] = useState('INR');
+  const [formAvailable, setFormAvailable] = useState(true);
+  const [formDeliveryMin, setFormDeliveryMin] = useState('');
+  const [formDeliveryMax, setFormDeliveryMax] = useState('');
+  const [formRevisions, setFormRevisions] = useState('');
+  const [formDeliverables, setFormDeliverables] = useState('');
+  const [formExclusions, setFormExclusions] = useState('');
+  const [formServiceSkills, setFormServiceSkills] = useState('');
+  const [serviceEvidenceOptions, setServiceEvidenceOptions] = useState<Awaited<ReturnType<typeof studentServicesService.evidenceOptions>>>([]);
+  const [selectedServiceEvidence, setSelectedServiceEvidence] = useState<string[]>([]);
+  const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [formRole, setFormRole] = useState('');
   const [formSkills, setFormSkills] = useState('');
   const [formOpenings, setFormOpenings] = useState('1');
   const [formTeamId, setFormTeamId] = useState('');
   const [ownedTeams, setOwnedTeams] = useState<Awaited<ReturnType<typeof v2TeamOpeningRepository.ownedTeams>>>([]);
   const [teamsLoading, setTeamsLoading] = useState(false);
-  const [formVisibility, setFormVisibility] = useState<ContentVisibility>('public');
+  const [formVisibility, setFormVisibility] = useState<ContentVisibility | 'institution'>('public');
   const [createError, setCreateError] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const discoveryRequestId = React.useRef(0);
   const serviceSubmitPromise = React.useRef<Promise<void> | null>(null);
-  const openingSubmitPromise = React.useRef<Promise<void> | null>(null);
-  const search = section === 'services' ? serviceSearch : teammateSearch;
-  const setSearch = (value: string) => section === 'services' ? setServiceSearch(value) : setTeammateSearch(value);
-
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      if (routeParams.section === 'services') setSection('services');
-      if (routeParams.section === 'teammates' || routeParams.section === 'people') setSection('teammates');
-      if (typeof routeParams.search === 'string') {
-        if (routeParams.section === 'teammates' || routeParams.section === 'people') setTeammateSearch(routeParams.search);
-        else setServiceSearch(routeParams.search);
-      }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [routeParams.section, routeParams.search]);
 
   const loadDiscoveryRecords = React.useCallback(async () => {
-    const requestId = ++discoveryRequestId.current;
-    setServiceState('loading'); setOpeningState('loading'); setServiceError(''); setOpeningError('');
-    const [servicesResult, openingsResult] = await Promise.allSettled([
+    setServiceState('loading'); setServiceError('');
+    const [servicesResult, pendingRequestsResult] = await Promise.allSettled([
       studentServicesService.listDiscoverable(),
-      isV2Enabled('V2_SWIPE') ? v2SwipeRepository.teamOpenings() : studentCommunityService.teamOpenings(),
+      studentServicesService.pendingInterestServiceIds(),
     ]);
-    if (requestId !== discoveryRequestId.current) return;
     if (servicesResult.status === 'fulfilled') { setServiceRows(servicesResult.value); setServiceState('ready'); }
-    else { setServiceError(servicesResult.reason instanceof Error ? servicesResult.reason.message : 'Student services could not be loaded.'); setServiceRows([]); setServiceState('error'); }
-    if (openingsResult.status === 'fulfilled') { setOpeningRows(openingsResult.value); setOpeningState('ready'); }
-    else { setOpeningError(openingsResult.reason instanceof Error ? openingsResult.reason.message : 'Openings could not be loaded.'); setOpeningRows([]); setOpeningState('error'); }
+    else { setServiceError(serviceFailureMessage(servicesResult.reason)); setServiceRows([]); setServiceState('error'); }
+    if (pendingRequestsResult.status === 'fulfilled') setRequested(pendingRequestsResult.value.map((id) => `service:${id}`));
+    else {
+      if (__DEV__) console.warn('[Services discovery] Pending service requests could not be checked', pendingRequestsResult.reason);
+      setServiceState('error');
+      setServiceError('Pending requests could not be checked. Retry before sending a new service request.');
+    }
   }, []);
-  React.useEffect(() => { const timer = setTimeout(() => { void loadDiscoveryRecords(); }, 0); return () => clearTimeout(timer); }, [loadDiscoveryRecords]);
+  useFocusEffect(React.useCallback(() => { void loadDiscoveryRecords(); }, [loadDiscoveryRecords]));
   React.useEffect(() => {
     let active = true;
     const unsubscribe = subscribeSavedContentChanges(({ kind, id, saved }) => {
@@ -133,97 +109,24 @@ export default function ConnectExperience() {
     return () => { active = false; unsubscribe(); };
   }, [user.id]);
 
-  React.useEffect(() => {
-    let alive = true;
-    studentDirectoryService.list({ limit: 300, openToTeams: true, completedOnly: true, excludeAuthUserId: user.id }).then((page) => {
-      if (alive) { setTeamProfiles(page.students); setTeamPeopleState('ready'); }
-    }).catch((cause) => {
-      if (alive) { setTeamPeopleError(cause instanceof Error ? cause.message : 'Could not load team discovery.'); setTeamPeopleState('error'); console.warn('[Connect team discovery] Could not load opted-in profiles.', { code: (cause as any)?.code, message: cause instanceof Error ? cause.message : 'Request failed' }); }
-    });
-    return () => { alive = false; };
-  }, [user.id]);
-
-  const services = useMemo(() => serviceRows.filter((service) => service.isActive === true).map(postFromService), [serviceRows]);
-  const teamPosts = useMemo(() => openingRows.map((opening): CommunityPost => ({
-    id: `opening:${opening.id}`, type: opening.contentKind === 'idea' ? 'idea' : opening.contentKind === 'project' ? 'project' : 'event_collab', title: opening.contentTitle || opening.roleTitle,
-    content: opening.description,
-    author: { id: opening.author.id, identity: opening.author.identity, name: opening.author.name, avatar: opening.author.avatar, college: [opening.author.college, opening.author.degree, opening.author.branch].filter(Boolean).join(' Â· '), role: opening.author.branch || opening.author.degree },
-    createdAt: opening.createdAt, createdAtTimestamp: Date.parse(opening.createdAt) || 0,
-    category: opening.category || opening.eventName, tags: opening.tags || [], links: opening.links || [], skills: opening.skillsNeeded,
-    rolesNeeded: (opening.rolesNeeded?.length ? opening.rolesNeeded : [opening.roleTitle]) as CommunityPost['rolesNeeded'], eventName: opening.eventName, eventRoleNeeded: opening.roleTitle, openPositions: opening.openings ?? undefined,
-    problemStatement: opening.problemStatement || undefined, proposedSolution: opening.proposedSolution || undefined, targetAudience: opening.targetAudience || undefined,
-    stage: opening.stage as CommunityPost['stage'], metadata: { v2ContentKind: opening.contentKind, collaborationOpen: opening.collaborationOpen, teamTitle: opening.teamTitle },
-  })), [openingRows]);
-  const allItems = useMemo<DiscoveryItem[]>(() => {
-    const posts = section === 'services' ? services : teammateView === 'roles' ? teamPosts : [];
-    if (section === 'teammates' && teammateView === 'students') return teamProfiles.map((profile) => ({ kind: 'person', id: `person:${profile.identity.type}:${profile.id}`, person: { id: `${profile.identity.type}:${profile.id}`, identity: profile.identity, profile, author: { id: profile.id, identity: profile.identity, name: profile.name, avatar: profile.avatar, college: [profile.college, profile.degree, profile.branch].filter(Boolean).join(' Â· '), role: profile.branch || profile.degree }, posts: [], skills: profile.skills } }));
-    return posts.map((post) => ({ kind: 'post', id: post.id, post }));
-  }, [section, services, teamPosts, teammateView, teamProfiles]);
-  const serviceCategories = useMemo(() => unique(serviceRows.filter((service) => service.isActive).map((service) => service.category)).sort((a, b) => a.localeCompare(b)), [serviceRows]);
-  const candidates = useMemo(() => {
-    const term = (section === 'services' ? serviceSearch : teammateSearch).trim().toLowerCase();
-    return allItems.filter((item) => {
-      if (skipped.includes(item.id) || requested.includes(item.id)) return false;
-      const tags = item.kind === 'person'
-        ? [...item.person.skills, ...(item.person.profile?.interests || []), item.person.profile?.college || '', item.person.profile?.branch || '']
-        : [...(item.post.skills || []), ...(item.post.rolesNeeded || []), item.post.category || '', item.post.eventName || ''];
-      const text = item.kind === 'person'
-        ? [item.person.author.name, item.person.profile?.college, item.person.profile?.branch, item.person.profile?.degree, item.person.profile?.shortBio, ...tags].join(' ')
-        : [item.post.title, item.post.content, item.post.category, item.post.eventName, item.post.author.name, item.post.author.college, item.post.problemStatement, item.post.proposedSolution, item.post.targetAudience, ...tags].join(' ');
-      if (!matchesConnectSearch(text, tags, term, 'All')) return false;
-      if (section === 'services' && item.kind === 'post') {
-        if (serviceCategory !== 'All' && item.post.category?.toLowerCase() !== serviceCategory.toLowerCase()) return false;
-        const service = serviceRows.find((row) => row.id === item.post.id.replace(/^service:/, ''));
-        const min = Number(serviceFilters.minimumPrice); const max = Number(serviceFilters.maximumPrice);
-        if ((serviceFilters.minimumPrice || serviceFilters.maximumPrice) && service?.startingPrice == null) return false;
-        if (serviceFilters.minimumPrice && service && service.startingPrice! < min) return false;
-        if (serviceFilters.maximumPrice && service && service.startingPrice! > max) return false;
-        return true;
-      }
-      if (section === 'teammates') {
-        const profile = item.kind === 'person' ? item.person.profile : undefined;
-        const openingKey = item.kind === 'post' ? item.post.id.replace(/^opening:/, '') : '';
-        const opening = item.kind === 'post' ? openingRows.find((row) => row.id === openingKey || row.id === openingKey.replace(/^v2:/, '')) : undefined;
-        const college = profile?.college || opening?.author.college || '';
-        const branch = profile?.branch || opening?.author.branch || '';
-        const year = profile?.studyYear || opening?.author.studyYear || '';
-        const skills = item.kind === 'person' ? [...item.person.skills, ...(profile?.interests || [])] : item.post.skills || [];
-        if (teammateFilters.college.trim() && !college.toLowerCase().includes(teammateFilters.college.trim().toLowerCase())) return false;
-        if (teammateFilters.branch.trim() && !branch.toLowerCase().includes(teammateFilters.branch.trim().toLowerCase())) return false;
-        if (teammateFilters.studyYear.trim() && !year.toLowerCase().includes(teammateFilters.studyYear.trim().toLowerCase())) return false;
-        if (teammateFilters.skill.trim() && !skills.some((skill) => skill.toLowerCase().includes(teammateFilters.skill.trim().toLowerCase()))) return false;
-      }
-      return true;
-    });
-  }, [allItems, openingRows, requested, section, serviceCategory, serviceFilters, serviceRows, serviceSearch, skipped, teammateFilters, teammateSearch]);
   const contactTarget = (item: DiscoveryItem): { id?: string; serviceId?: string; demo: boolean } => {
     if (item.kind === 'person') return { id: item.person.identity?.type === 'real' ? item.person.identity.id : undefined, demo: item.person.identity?.type !== 'real' };
     const identity = item.post.author.identity;
     if (item.post.type === 'service') return { id: identity?.type === 'real' ? identity.id : undefined, serviceId: item.post.id.replace(/^service:/, ''), demo: identity?.type !== 'real' };
     return { id: identity?.type === 'real' ? identity.id : undefined, demo: identity?.type !== 'real' };
   };
-  const error = section === 'services' ? serviceState === 'error' ? serviceError : '' : teammateView === 'students' ? teamPeopleState === 'error' ? teamPeopleError : '' : openingState === 'error' ? openingError : '';
-  const loading = section === 'services' ? serviceState === 'loading' : teammateView === 'students' ? teamPeopleState === 'loading' : openingState === 'loading';
-  const sectionTitle = section === 'services' ? 'Services' : teammateView === 'students' ? 'Teammates' : 'Open roles & projects';
-  const activeFilterCount = section === 'services'
-    ? Number(serviceCategory !== 'All') + Number(Boolean(serviceFilters.minimumPrice)) + Number(Boolean(serviceFilters.maximumPrice))
-    : Object.values(teammateFilters).filter((value) => Boolean(value.trim())).length;
-  const openFilters = () => { setFilterDraft(section === 'services' ? { ...serviceFilters } : { ...teammateFilters }); setFiltersOpen(true); };
-  const applyFilters = () => {
-    if (section === 'services') setServiceFilters(filterDraft as ServiceFilters);
-    else setTeammateFilters(filterDraft as TeammateFilters);
-    setFiltersOpen(false);
-  };
-  const clearFilters = () => {
-    if (section === 'services') setServiceFilters(emptyServiceFilters);
-    else setTeammateFilters(emptyTeammateFilters);
-    setFiltersOpen(false);
-  };
-
-  const pass = (item: DiscoveryItem) => setSkipped((currentIds) => currentIds.includes(item.id) ? currentIds : [...currentIds, item.id]);
   const beginRequest = (item: DiscoveryItem) => {
     if (item.kind === 'post' && item.post.id.startsWith('opening:') && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.post.id.replace(/^opening:(?:v2:)?/, ''))) {
       router.push({ pathname: '/v2-content/[id]', params: { id: item.post.id.replace(/^opening:(?:v2:)?/, '') } } as never);
+      return;
+    }
+    if (section === 'services' && item.kind === 'post' && item.post.type === 'service') {
+      const serviceId = item.post.id.replace(/^service:/, '');
+      const listing = serviceRows.find((service) => service.id === serviceId);
+      if (!listing || listing.provider.id === user.id) return;
+      setRequestUnavailable('');
+      setMessage("I'm interested in your service. Can we discuss the details?");
+      setRequestItem(item);
       return;
     }
     if (!chatRequestsEnabled && !(section === 'teammates' && item.kind === 'post')) {
@@ -249,7 +152,10 @@ export default function ConnectExperience() {
     if (!requestItem || busy) return;
     setBusy(true);
     try {
-      if (section === 'teammates' && requestItem.kind === 'post') throw new Error('Team opening applications are not connected to an authorized backend workflow.');
+      if (section === 'services' && requestItem.kind === 'post' && requestItem.post.type === 'service') {
+        const serviceId = requestItem.post.id.replace(/^service:/, '');
+        await studentServicesService.createInterestRequest(serviceId, message);
+      } else if (section === 'teammates' && requestItem.kind === 'post') throw new Error('Team opening applications are not connected to an authorized backend workflow.');
       else {
         const target = contactTarget(requestItem);
         if (!target.id) throw new Error('This student does not have a contactable account.');
@@ -261,15 +167,10 @@ export default function ConnectExperience() {
       }
       setRequested((ids) => ids.includes(requestItem.id) ? ids : [...ids, requestItem.id]);
       setRequestItem(null); setMessage('');
-      Alert.alert('Request sent', 'Your request is pending. This does not confirm acceptance, membership, purchase, or payment.');
+      Alert.alert('Request sent', section === 'services' ? 'Your interest request is pending. The provider must accept it before any conversation can begin.' : 'Your request is pending. This does not confirm acceptance, membership, purchase, or payment.');
     } catch (cause) {
       Alert.alert('Request not sent', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setBusy(false); }
-  };
-  const openDetails = (item: DiscoveryItem) => {
-    if (item.kind === 'person') router.push(`/student/${item.person.identity?.type || 'demo'}/${item.person.profile?.id || item.person.author.id}` as never);
-    else if (item.post.type === 'service') router.push({ pathname: '/service/[id]', params: { id: item.post.id.replace(/^service:/, ''), source: item.post.metadata?.v2Service === true ? 'v2' : 'legacy' } } as never);
-    else setDetailItem(item);
   };
   const toggleServiceSave = async (item: DiscoveryItem) => {
     if (item.kind !== 'post' || item.post.type !== 'service') return;
@@ -278,42 +179,22 @@ export default function ConnectExperience() {
     try { const next = await studentServicesService.toggleSaved(id, item.post.metadata?.v2Service === true ? 'v2' : 'legacy'); setSavedServiceIds((currentIds) => { const updated = new Set(currentIds); if (next) updated.add(id); else updated.delete(id); return updated; }); }
     catch (cause) { setSavedServiceIds((currentIds) => { const updated = new Set(currentIds); if (wasSaved) updated.add(id); else updated.delete(id); return updated; }); Alert.alert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
-  const retryCurrent = () => {
-    if (section === 'teammates' && teammateView === 'students') {
-      setTeamPeopleState('loading'); setTeamPeopleError('');
-      void studentDirectoryService.list({ limit: 300, openToTeams: true, completedOnly: true, excludeAuthUserId: user.id }).then((page) => { setTeamProfiles(page.students); setTeamPeopleState('ready'); }).catch((cause) => { setTeamPeopleError(cause instanceof Error ? cause.message : 'Could not load team discovery.'); setTeamPeopleState('error'); });
-      return;
-    }
-    void loadDiscoveryRecords();
-  };
+  const retryCurrent = () => { void loadDiscoveryRecords(); };
   const onRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
-    try {
-      if (section === 'teammates' && teammateView === 'students') {
-        const page = await studentDirectoryService.list({ limit: 300, openToTeams: true, completedOnly: true, excludeAuthUserId: user.id });
-        setTeamProfiles(page.students);
-        setTeamPeopleState('ready');
-        setTeamPeopleError('');
-      } else {
-        await loadDiscoveryRecords();
-      }
-    } catch (cause) {
-      if (section === 'teammates' && teammateView === 'students') {
-        setTeamPeopleError(cause instanceof Error ? cause.message : 'Could not load team discovery.');
-        setTeamPeopleState('error');
-      }
-    } finally {
-      setRefreshing(false);
-    }
+    try { await loadDiscoveryRecords(); }
+    finally { setRefreshing(false); }
   };
-  const openCreate = (kind: 'service' | 'opening') => {
-    setEditingServiceId(null); setCreateKind(kind); setCreateError(''); setFormTitle(''); setFormCategory(undefined); setFormDescription(''); setFormPrice(''); setFormRole(''); setFormSkills(''); setFormOpenings('1'); setFormVisibility('public'); setFormTeamId('');
-    if (kind === 'opening') {
-      setTeamsLoading(true);
-      void v2TeamOpeningRepository.ownedTeams().then((teams) => { setOwnedTeams(teams); if (teams.length === 1) setFormTeamId(teams[0].id); })
-        .catch((cause) => setCreateError(cause instanceof Error ? cause.message : 'Your teams could not be loaded.'))
-        .finally(() => setTeamsLoading(false));
+  const openCreate = (_kind: 'service' | 'opening') => {
+    setEditingServiceId(null); setCreateKind('service'); setCreateError(''); setFormTitle(''); setFormCategory(undefined); setFormDescription(''); setFormPrice(''); setFormRole(''); setFormSkills(''); setFormOpenings('1'); setFormVisibility('public'); setFormTeamId('');
+    setFormPricingType('fixed'); setFormDeliveryMode('online'); setFormCurrency('INR'); setFormAvailable(true);
+    setFormDeliveryMin(''); setFormDeliveryMax(''); setFormRevisions(''); setFormDeliverables(''); setFormExclusions(''); setFormServiceSkills(''); setSelectedServiceEvidence([]);
+    if (_kind === 'service') {
+      setEvidenceLoading(true);
+      void studentServicesService.evidenceOptions().then(setServiceEvidenceOptions)
+        .catch((cause) => setCreateError(cause instanceof Error ? cause.message : 'Your published work could not be loaded.'))
+        .finally(() => setEvidenceLoading(false));
     }
   };
   const submitServiceContribution = async () => {
@@ -322,7 +203,14 @@ export default function ConnectExperience() {
     const wasEditing = Boolean(editingServiceId);
     try {
       if (!formCategory) throw new Error('Choose a service category.');
-      const input = { title: formTitle, description: formDescription, categoryId: formCategory, priceFrom: parseServicePrice(formPrice), visibility: formVisibility };
+      const priceFrom = formPrice.trim() ? parseServicePrice(formPrice) : null;
+      const input = {
+        title: formTitle, description: formDescription, categoryId: formCategory, priceFrom, visibility: formVisibility,
+        pricingType: formPricingType, currency: formCurrency, deliveryMode: formDeliveryMode, isAvailable: formAvailable,
+        deliveryDaysMin: formDeliveryMin ? Number(formDeliveryMin) : null, deliveryDaysMax: formDeliveryMax ? Number(formDeliveryMax) : null, revisionsIncluded: formRevisions ? Number(formRevisions) : null,
+        deliverables: formDeliverables, exclusions: formExclusions,
+        skills: formServiceSkills.split(',').map((skill) => skill.trim()).filter(Boolean), evidenceIds: selectedServiceEvidence,
+      } as const;
       const saved = wasEditing
         ? await studentServicesService.update(editingServiceId!, { ...input, isActive: true }, 'v2')
         : await studentServicesService.create(input);
@@ -341,31 +229,22 @@ export default function ConnectExperience() {
       Alert.alert(wasEditing ? 'Service updated' : 'Service published',
         formVisibility === 'private' ? 'Your service is private.' : 'Your service is visible in Connect.');
     } catch (cause) {
-      setCreateError(cause instanceof Error ? cause.message : 'Could not save this service.');
+      if (__DEV__) console.error('[Service publishing] Supabase operation failed', servicePublishingDiagnostic(cause));
+      setCreateError(servicePublishingErrorMessage(cause));
     } finally {
       setCreateBusy(false);
     }
   };
-  const submitOpeningContribution = async () => {
-    if (createBusy) return;
-    setCreateBusy(true); setCreateError('');
-    try {
-      const opening = await studentCommunityService.createTeamOpening({ teamId: formTeamId, eventName: formTitle, roleTitle: formRole, description: formDescription, skillsNeeded: formSkills.split(',').map((skill) => skill.trim()).filter(Boolean), openings: Number(formOpenings), visibility: formVisibility });
-      if (opening.visibility === 'public') setOpeningRows((current) => [opening, ...current.filter((row) => row.id !== opening.id)]);
-      setTeammateView('roles'); setCreateKind('');
-      await Promise.allSettled([refreshAll(), loadDiscoveryRecords()]);
-      if (opening.visibility === 'public') setOpeningRows((current) => [opening, ...current.filter((row) => row.id !== opening.id)]);
-      Alert.alert('Role published', opening.visibility === 'private' ? 'Your private teammate role was saved.' : 'Your teammate opening is now visible in Connect.');
-    } catch (cause) { setCreateError(cause instanceof Error ? cause.message : 'Could not save this contribution.'); }
-    finally { setCreateBusy(false); }
-  };
-  const submitContribution = async () => createKind === 'service'
-    ? runSingleFlight(serviceSubmitPromise, submitServiceContribution)
-    : createKind === 'opening' ? runSingleFlight(openingSubmitPromise, submitOpeningContribution) : undefined;
+  const submitContribution = async () => runSingleFlight(serviceSubmitPromise, submitServiceContribution);
   const editService = (service: StudentService) => {
     if (service.source !== 'v2') { Alert.alert('Editing unavailable', 'Historical services remain readable, but editing them in V2 is not supported.'); return; }
     setEditingServiceId(service.id.replace(/^service:/, ''));
-    setFormTitle(service.title); setFormCategory(service.categoryId); setFormDescription(service.description); setFormPrice(service.startingPrice == null ? '' : String(service.startingPrice)); setFormVisibility(service.visibility === 'private' ? 'private' : 'public'); setCreateError(''); setCreateKind('service');
+    setFormTitle(service.title); setFormCategory(service.categoryId); setFormDescription(service.description); setFormPrice(service.startingPrice == null ? '' : String(service.startingPrice));
+    setFormPricingType((service.pricingType as 'free' | 'fixed' | 'hourly' | 'negotiable') || 'negotiable'); setFormCurrency(service.currency || 'INR'); setFormDeliveryMode((service.deliveryMode as 'online' | 'offline' | 'hybrid') || 'online'); setFormAvailable(service.isActive !== false);
+    setFormDeliveryMin(service.deliveryDaysMin == null ? '' : String(service.deliveryDaysMin)); setFormDeliveryMax(service.deliveryDaysMax == null ? '' : String(service.deliveryDaysMax)); setFormRevisions(service.revisionsIncluded == null ? '' : String(service.revisionsIncluded));
+    setFormDeliverables(service.deliverables || ''); setFormExclusions(service.exclusions || ''); setFormServiceSkills(service.skills.join(', ')); setSelectedServiceEvidence((service.portfolioEvidence || []).map((item) => item.id));
+    setEvidenceLoading(true); void studentServicesService.evidenceOptions().then(setServiceEvidenceOptions).catch((cause) => setCreateError(cause instanceof Error ? cause.message : 'Your published work could not be loaded.')).finally(() => setEvidenceLoading(false));
+    setFormVisibility(service.visibility === 'private' ? 'private' : service.visibility === 'institution' ? 'institution' : 'public'); setCreateError(''); setCreateKind('service');
   };
   React.useEffect(() => {
     if (!routeParams.editServiceId) return;
@@ -378,182 +257,76 @@ export default function ConnectExperience() {
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: () => { if (service.source !== 'v2') { Alert.alert('Removal unavailable', 'Historical services remain readable, but V2 removal is only available for V2 service IDs.'); return; } void studentServicesService.remove(service.id.replace(/^service:/, ''), 'v2').then(async () => { await refreshAll(); await loadDiscoveryRecords(); }).catch((cause) => Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.')); } },
   ]);
-  const displayName = (item: DiscoveryItem) => item.kind === 'person' ? item.person.author.name : item.post.type === 'service' ? item.post.title : item.post.eventName || item.post.title;
-  const stretchedListItemStyle = resultsViewportHeight > 0 ? { height: resultsViewportHeight } : undefined;
-  const renderCandidate = ({ item }: { item: DiscoveryItem }) => {
-    if (section === 'services' && item.kind === 'post' && item.post.type === 'service') {
-      const id = item.post.id.replace(/^service:/, '');
-      const service = serviceRows.find((row) => row.id === id);
-      if (!service) return null;
-      const isOwner = service.provider.id === user.id;
-      const saved = savedServiceIds.has(id);
-      const providerMeta = [service.provider.college, service.provider.branchYear || service.provider.role].filter(Boolean).join(' · ');
-      return <SwipeableCardFrame style={[styles.listItem, stretchedListItemStyle]} onSkip={() => pass(item)} onInterest={() => beginRequest(item)} canSwipeRight={!isOwner} rightLabel="Message">
-        <View style={[styles.discoveryCard, styles.serviceCard]}>
-          <View style={styles.serviceKindRow}>
-            <View style={styles.serviceIconTile}><Ionicons name="construct-outline" size={21} color={Colors.textMuted}/></View>
-            <View style={styles.serviceKindCopy}>
-              <Text style={styles.serviceTitle} numberOfLines={2}>{service.title}</Text>
-              <Text style={styles.serviceCategory} numberOfLines={2}>{service.category || 'Student service'}</Text>
-            </View>
-          </View>
-          <View style={styles.serviceDescriptionBlock}>
-            <Text style={styles.serviceSectionLabel}>What&apos;s offered</Text>
-            <Text style={styles.serviceDescription} numberOfLines={4}>{service.description || 'No description provided.'}</Text>
-          </View>
-          {service.startingPrice != null ? <View style={styles.servicePriceRow}><Ionicons name="pricetag-outline" size={17} color={Colors.textMuted}/><Text style={styles.servicePrice}>{service.startingPrice === 0 ? 'Free' : `Starting at ₹${service.startingPrice.toLocaleString('en-IN')}`}</Text></View> : null}
-          <View style={styles.serviceDivider}/>
-          <Pressable accessibilityRole="button" accessibilityLabel={`View ${service.provider.name}'s profile`} onPress={() => router.push(`/student/real/${service.provider.id}` as never)} style={styles.serviceProviderRow}>
-            <Avatar uri={service.provider.avatar} name={service.provider.name} size={46}/>
-            <View style={styles.serviceProviderCopy}>
-              <Text style={styles.serviceProviderName}>{service.provider.name}</Text>
-              {providerMeta ? <Text style={styles.serviceProviderMeta} numberOfLines={2}>{providerMeta}</Text> : null}
-            </View>
-          </Pressable>
-        </View>
-        <View style={[styles.cardActions, styles.serviceCardActions]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Unsave service' : 'Save service'} accessibilityState={{ selected: saved }} onPress={() => void toggleServiceSave(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={saved ? Colors.primary : Colors.textSecondary}/><Text style={styles.serviceCardActionText}>{saved ? 'Saved' : 'Save'}</Text></Pressable>
-          {isOwner ? <>
-            <Pressable accessibilityRole="button" onPress={() => editService(service)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="create-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Edit</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={() => deleteService(service)} style={[styles.cardAction, styles.serviceCardAction, styles.deleteCardAction]}><Ionicons name="trash-outline" size={17} color={Colors.error}/><Text style={[styles.serviceCardActionText, styles.deleteText]}>Delete</Text></Pressable>
-          </> : <Pressable accessibilityRole="button" accessibilityLabel="Contact service provider" accessibilityHint="Swipe right on this card to open an in-app message." disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>Contact</Text></Pressable>}
-          <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.serviceCardAction]}><Ionicons name="arrow-forward" size={17} color={Colors.textSecondary}/><Text style={styles.serviceCardActionText}>View details</Text></Pressable>
-        </View>
-      </SwipeableCardFrame>;
-    }
-    if (item.kind === 'person') {
-      const profile = item.person.profile;
-      const skills = unique(item.person.skills.length ? item.person.skills : profile?.skills || []).slice(0, 5);
-      const interests = unique(profile?.interests || []).join(' · ');
-      const studyDetails = [profile?.degree, profile?.studyYear ? `Year ${profile.studyYear}` : '', profile?.gradYear ? `Class of ${profile.gradYear}` : ''].filter(Boolean).join(' · ');
-      return <SwipeableCardFrame style={[styles.listItem, stretchedListItemStyle]} onSkip={() => pass(item)} onInterest={() => beginRequest(item)} rightLabel="Message">
-        <View style={[styles.discoveryCard, styles.profileCard]}>
-          <View style={styles.profileHero}>
-            <Avatar uri={item.person.author.avatar} name={item.person.author.name} size={52}/>
-            <View style={styles.personCardCopy}>
-              <Text style={styles.personCardName}>{item.person.author.name}</Text>
-              <Text style={styles.personCardBranch}>{profile?.branch || profile?.degree || 'Student'}</Text>
-              <Text style={styles.personCardCollege}>{profile?.college || 'College not provided'}</Text>
-            </View>
-          </View>
-          {profile?.openToTeams ? <View style={[styles.openBadge, styles.profileOpenBadge]}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.openBadgeText}>Open to Teams</Text></View> : null}
-          <Text style={styles.profileSectionTitle}>Student profile</Text>
-          <View style={styles.profileSection}>
-            <Text style={styles.profileLabel}>TOP SKILLS</Text>
-            {skills.length ? <View style={styles.profileSkillRow}>{skills.map((skill) => <Text key={skill} style={styles.profileSkillTag}>{skill}</Text>)}</View> : <Text style={styles.profileDetailText}>No skills listed</Text>}
-          </View>
-          {studyDetails ? <View style={styles.profileStudyCard}>
-            <View style={styles.profileStudyIcon}><Ionicons name="school-outline" size={18} color={Colors.primary}/></View>
-            <View style={styles.profileInfoCopy}><Text style={styles.profileLabel}>STUDY</Text><Text style={styles.profileInfoValue}>{studyDetails}</Text></View>
-          </View> : null}
-          {interests ? <View style={styles.profileSection}>
-            <Text style={styles.profileLabel}>INTERESTS</Text>
-            <Text style={styles.profileDetailText}>{interests}</Text>
-          </View> : null}
-          {profile?.shortBio ? <View style={styles.profileSection}>
-            <Text style={styles.profileLabel}>ABOUT</Text>
-            <Text style={styles.profileDetailText}>{profile.shortBio}</Text>
-          </View> : null}
-        </View>
-        <View style={styles.teamCardActions}>
-          <Pressable accessibilityRole="button" onPress={() => pass(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="close-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>Pass</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="person-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View profile</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable>
-        </View>
-      </SwipeableCardFrame>;
-    }
-    const isOwner = item.post.author.identity?.type === 'real' && item.post.author.identity.id === user.id;
-    const openingSkills = unique(item.post.skills || []).slice(0, 5);
-    const openingId = item.post.id.replace(/^opening:/, '');
-    const opening = openingRows.find((row) => row.id === openingId || row.id === openingId.replace(/^v2:/, ''));
-    return <SwipeableCardFrame style={[styles.listItem, stretchedListItemStyle]} onSkip={() => pass(item)} onInterest={() => beginRequest(item)} canSwipeRight={!isOwner} rightLabel="Message">
-      <View style={[styles.discoveryCard, styles.teamOpeningCard]}>
-        <View style={styles.teamOpeningHeader}>
-          <Avatar uri={item.post.author.avatar} name={item.post.author.name} size={48}/>
-          <View style={styles.personCardCopy}>
-          <Text style={styles.teamOpeningEyebrow}>{typeof item.post.metadata?.teamTitle === 'string' ? item.post.metadata.teamTitle : item.post.eventName || 'Team opening'}</Text>
-            <Text style={styles.teamOpeningAuthor}>{item.post.author.name}</Text>
-            {item.post.author.college ? <Text style={styles.personCardCollege}>{item.post.author.college}</Text> : null}
-          </View>
-        </View>
-        <Text style={styles.teamOpeningTitle}>{item.post.title}</Text>
-        {item.post.content ? <View style={styles.profileSection}>
-          <Text style={styles.profileLabel}>{item.post.type === 'event_collab' ? 'ABOUT THIS TEAM' : 'ABOUT THIS ' + (opening?.contentKind || 'PROJECT').toUpperCase()}</Text>
-          <Text style={styles.serviceDescription}>{item.post.content}</Text>
-        </View> : null}
-        {item.post.problemStatement ? <View style={styles.profileSection}><Text style={styles.profileLabel}>PROBLEM</Text><Text style={styles.serviceDescription}>{item.post.problemStatement}</Text></View> : null}
-        {item.post.proposedSolution ? <View style={styles.profileSection}><Text style={styles.profileLabel}>PROPOSED SOLUTION</Text><Text style={styles.serviceDescription}>{item.post.proposedSolution}</Text></View> : null}
-        {item.post.targetAudience ? <View style={styles.profileSection}><Text style={styles.profileLabel}>TARGET AUDIENCE</Text><Text style={styles.serviceDescription}>{item.post.targetAudience}</Text></View> : null}
-        {openingSkills.length ? <View style={styles.profileSection}>
-          <Text style={styles.profileLabel}>REQUIRED SKILLS</Text>
-          <View style={styles.profileSkillRow}>{openingSkills.map((skill) => <Text key={skill} style={styles.profileSkillTag}>{skill}</Text>)}</View>
-        </View> : null}
-        {item.post.rolesNeeded?.length ? <View style={styles.profileSection}><Text style={styles.profileLabel}>ROLES NEEDED</Text><View style={styles.profileSkillRow}>{unique(item.post.rolesNeeded).slice(0, 6).map((role) => <Text key={role} style={styles.profileSkillTag}>{role}</Text>)}</View></View> : null}
-        {opening?.skillsOffered?.length ? <View style={styles.profileSection}>
-          <Text style={styles.profileLabel}>YOUR SKILLS OFFERED</Text>
-          <View style={styles.profileSkillRow}>{unique(opening.skillsOffered).slice(0, 6).map((skill) => <Text key={skill} style={styles.profileSkillTag}>{skill}</Text>)}</View>
-        </View> : null}
-        {opening?.matchingSkills?.length ? <Text style={styles.profileDetailText}>Matches your skills: {opening.matchingSkills.join(', ')}</Text> : null}
-        {opening?.missingSkills?.length ? <Text style={styles.profileDetailText}>Still needed: {opening.missingSkills.join(', ')}</Text> : null}
-        {item.post.tags?.length ? <View style={styles.profileSkillRow}>{unique(item.post.tags).slice(0, 5).map((tag) => <Text key={tag} style={styles.profileSkillTag}>#{tag}</Text>)}</View> : null}
-        {item.post.links?.map((url) => <Pressable key={url} accessibilityRole="link" onPress={() => { try { const parsed = new URL(url); if (['http:', 'https:'].includes(parsed.protocol)) void Linking.openURL(parsed.toString()); } catch { /* Ignore invalid stored links. */ } }}><Text style={styles.profileDetailText}>{url}</Text></Pressable>)}
-        {opening?.openings != null ? <View style={styles.openingsMetaCard}>
-          <View style={styles.profileStudyIcon}><Ionicons name="people-outline" size={18} color={Colors.primary}/></View>
-          <View style={styles.profileInfoCopy}><Text style={styles.profileLabel}>OPEN POSITIONS</Text><Text style={styles.profileInfoValue}>{item.post.openPositions ?? 1} {item.post.openPositions === 1 ? 'role' : 'roles'} available</Text></View>
-        </View> : opening?.collaborationOpen ? <View style={styles.openBadge}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.openBadgeText}>Open to collaborators</Text></View> : null}
-      </View>
-      <View style={styles.teamCardActions}>
-        <Pressable accessibilityRole="button" onPress={() => pass(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="close-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>Pass</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={() => openDetails(item)} style={[styles.cardAction, styles.teamCardAction]}><Ionicons name="document-text-outline" size={17} color={Colors.textSecondary}/><Text style={styles.teamCardActionText}>View details</Text></Pressable>
-        {!isOwner ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => beginRequest(item)} style={[styles.cardAction, styles.teamCardAction, styles.primaryCardAction]}><Ionicons name="chatbubble-outline" size={17} color={Colors.textOnPrimary}/><Text style={[styles.teamCardActionText, styles.teamPrimaryActionText]}>Message</Text></Pressable> : null}
-      </View>
-    </SwipeableCardFrame>;
+  const toggleServiceAvailability = async (service: StudentService) => {
+    if (service.source !== 'v2' || !service.categoryId) { Alert.alert('Availability unavailable', 'This listing has no editable V2 service identity.'); return; }
+    try {
+      const available = service.isActive === false;
+      const updated = await studentServicesService.update(service.id, {
+        title: service.title, description: service.description, categoryId: service.categoryId,
+        priceFrom: service.startingPrice ?? null,
+        pricingType: (service.pricingType as 'free' | 'fixed' | 'hourly' | 'negotiable') || 'negotiable',
+        visibility: service.visibility || 'public', deliveryMode: service.deliveryMode || 'online',
+        currency: service.currency || 'INR', isAvailable: available,
+        deliveryDaysMin: service.deliveryDaysMin, deliveryDaysMax: service.deliveryDaysMax,
+        revisionsIncluded: service.revisionsIncluded, deliverables: service.deliverables, exclusions: service.exclusions,
+        skills: service.skills, evidenceIds: (service.portfolioEvidence || []).map((work) => work.id), isActive: available,
+      }, 'v2');
+      setServiceRows((current) => current.map((row) => row.id === updated.id ? updated : row));
+      Alert.alert('Availability updated', updated.isActive ? 'Your service is available.' : 'Your service is paused.');
+    } catch (cause) { Alert.alert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.'); }
   };
-
-  const legacyContent = <SafeAreaView style={styles.safe} edges={['top']}>
+  const displayName = (item: DiscoveryItem) => item.kind === 'person' ? item.person.author.name : item.post.type === 'service' ? item.post.title : item.post.eventName || item.post.title;
+  const discoveryScreen = <SafeAreaView style={styles.safe} edges={['top']}>
     <Header hideGreeting showSearch={false} />
     <View testID="connect-active-content" style={styles.content}>
-    <View style={styles.segmentRow}>{sections.map((entry) => <Pressable key={entry.id} accessibilityRole="tab" accessibilityState={{ selected: section === entry.id }} onPress={() => { setSection(entry.id); setSkipped([]); setRequested([]); }} style={[styles.segment, section === entry.id && styles.segmentActive]}><Ionicons name={entry.icon} size={16} color={section === entry.id ? Colors.primary : Colors.textMuted}/><Text style={[styles.segmentText, section === entry.id && styles.segmentTextActive]}>{entry.title}</Text></Pressable>)}</View>
-    <View style={styles.toolbarRow}>
-      <View style={styles.searchRow}><Ionicons name="search-outline" size={18} color={Colors.textMuted}/><TextInput accessibilityLabel={section === 'services' ? 'Search services' : 'Search students and skills'} value={search} onChangeText={setSearch} placeholder={section === 'services' ? 'Search services...' : 'Search students, skills...'} placeholderTextColor={Colors.textMuted} style={styles.search}/>{search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Ionicons name="close-circle" size={18} color={Colors.textMuted}/></Pressable> : null}</View>
-      <Pressable accessibilityRole="button" accessibilityLabel={section === 'services' ? 'Add service' : 'Post role'} accessibilityHint="Opens the creation form" onPress={() => openCreate(section === 'services' ? 'service' : 'opening')} style={styles.addAction}><Ionicons name="add" size={20} color={Colors.textOnPrimary}/></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Open filters'} accessibilityHint="Opens filter options" accessibilityState={{ expanded: filtersOpen }} onPress={openFilters} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}><Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.primary : Colors.textSecondary}/>{activeFilterCount ? <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{activeFilterCount}</Text></View> : null}</Pressable>
+    <ServiceMarketplace
+      initialCategory={initialCategory}
+      initialSearch={typeof routeParams.search === 'string' ? routeParams.search : ''}
+      requestedIds={requested}
+      requestPending={Boolean(requestItem) || busy}
+      services={serviceRows}
+      savedIds={savedServiceIds}
+      onAdd={() => openCreate('service')}
+      onEdit={editService}
+      onDelete={deleteService}
+      onToggleAvailability={toggleServiceAvailability}
+      onToggleSave={(service) => { const post = postFromService(service); void toggleServiceSave({ kind: 'post', id: post.id, post }); }}
+      onInterest={(service) => { const post = postFromService(service); beginRequest({ kind: 'post', id: post.id, post }); }}
+      onRefresh={onRefresh}
+      loading={serviceState === 'loading'}
+      error={serviceState === 'error' ? serviceError : ''}
+      onRetry={retryCurrent}
+    />
+
     </View>
-    {section === 'teammates' ? <View style={styles.subsectionTabs}>{(['students', 'roles'] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: teammateView === value }} onPress={() => { setTeammateView(value); setSkipped([]); setRequested([]); }} style={[styles.subsectionTab, teammateView === value && styles.subsectionTabSelected]}><Text style={[styles.subsectionText, teammateView === value && styles.subsectionTextSelected]}>{value === 'students' ? 'Open to Teams' : 'Open roles'}</Text></Pressable>)}</View> : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll} contentContainerStyle={styles.categoryRow}>{['All', ...serviceCategories].map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: serviceCategory === category }} onPress={() => setServiceCategory(category)} style={[styles.categoryPill, serviceCategory === category && styles.categoryPillActive]}><Text style={[styles.categoryText, serviceCategory === category && styles.categoryTextActive]}>{category}</Text></Pressable>)}</ScrollView>}
-    <View testID="connect-results-area" style={styles.resultsArea}>
-      {loading ? <View style={styles.loadingResults}><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View><View style={styles.skeletonCard}><View style={styles.skeletonLineWide}/><View style={styles.skeletonLineShort}/><View style={styles.skeletonLineMeta}/></View></View>
-        : error ? <View style={styles.emptyResults}><EmptyState icon="cloud-offline-outline" title={`Couldn't load ${sectionTitle.toLowerCase()}`} description={error} actionTitle="Retry" onAction={retryCurrent} style={styles.empty}/></View>
-          : candidates.length === 0 ? <View style={styles.emptyResults}><EmptyState
-            icon={section === 'services' ? 'construct-outline' : 'people-outline'}
-            title={allItems.length ? 'No matching results' : section === 'services' ? 'No services yet' : teammateView === 'students' ? 'No teammates available' : 'No open roles or projects'}
-            description={skipped.length ? 'You have passed all current suggestions.' : allItems.length ? 'Try a different search or adjust your filters.' : section === 'services' ? 'Student services will appear here when they are shared.' : teammateView === 'students' ? 'Students who enable Open to Teams appear here.' : 'Team openings and collaborative ideas or projects appear here when students share them.'}
-            actionTitle={skipped.length ? 'Undo passes' : allItems.length ? 'Clear search and filters' : section === 'services' ? 'Add Service' : 'Refresh'}
-            onAction={() => {
-              if (skipped.length) setSkipped([]);
-              else if (allItems.length) { setSearch(''); setServiceCategory('All'); setServiceFilters(emptyServiceFilters); setTeammateFilters(emptyTeammateFilters); }
-              else if (section === 'services') openCreate('service');
-              else retryCurrent();
-            }}
-            style={styles.empty}
-          /></View>
-            : <FlatList testID="connect-results-list" data={candidates} keyExtractor={(item) => item.id} renderItem={renderCandidate} style={styles.resultsList} contentContainerStyle={styles.resultsContent} onLayout={(event) => setResultsViewportHeight(Math.max(0, Math.round(event.nativeEvent.layout.height)))} pagingEnabled={true} snapToInterval={resultsViewportHeight > 0 ? resultsViewportHeight : undefined} snapToAlignment="start" decelerationRate="fast" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={Colors.primary} colors={[Colors.primary]} />} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={true} bounces={true} alwaysBounceVertical={true} overScrollMode="always" nestedScrollEnabled={true} scrollEventThrottle={16} ListFooterComponent={skipped.length ? <Pressable accessibilityRole="button" onPress={() => setSkipped([])} style={styles.undo}><Ionicons name="arrow-undo-outline" size={15} color={Colors.primary}/><Text style={styles.undoText}>Undo passed suggestions</Text></Pressable> : undefined} />}
-    </View>
-    </View>
-    <Modal visible={filtersOpen} transparent animationType="slide" onRequestClose={() => setFiltersOpen(false)}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.filterSheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Filter services' : 'Filter teammates'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterFields}>{section === 'services' ? <><Text style={styles.inputLabel}>Price range (₹)</Text><View style={styles.priceFields}><TextInput accessibilityLabel="Minimum price" value={(filterDraft as ServiceFilters).minimumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), minimumPrice: value }))} keyboardType="decimal-pad" placeholder="Minimum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/><TextInput accessibilityLabel="Maximum price" value={(filterDraft as ServiceFilters).maximumPrice} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as ServiceFilters), maximumPrice: value }))} keyboardType="decimal-pad" placeholder="Maximum" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.priceInput]}/></View><Text style={styles.sheetMuted}>Category is selected from the chips above the results.</Text></> : <>{([['college', 'College'], ['branch', 'Branch or major'], ['studyYear', 'Study year'], ['skill', 'Skill']] as const).map(([key, label]) => <View key={key}><Text style={styles.inputLabel}>{label}</Text><TextInput accessibilityLabel={label} value={(filterDraft as TeammateFilters)[key]} onChangeText={(value) => setFilterDraft((draft) => ({ ...(draft as TeammateFilters), [key]: value }))} placeholder={`Any ${label.toLowerCase()}`} placeholderTextColor={Colors.textMuted} style={styles.formInput}/></View>)}</>}</ScrollView><View style={styles.filterFooter}><Pressable accessibilityRole="button" onPress={clearFilters} style={styles.clearFilters}><Text style={styles.clearFiltersText}>Clear</Text></Pressable><Pressable accessibilityRole="button" onPress={applyFilters} style={styles.applyFilters}><Text style={styles.applyFiltersText}>Apply filters</Text></Pressable></View></KeyboardAvoidingView></View></Modal>
     <Modal visible={Boolean(requestItem)} transparent animationType="slide" onRequestClose={() => { setRequestItem(null); setRequestUnavailable(''); }}><View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Interested in this service?' : section === 'teammates' && requestItem?.kind === 'post' ? 'Request to join' : 'Send a connect request'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setRequestItem(null); setRequestUnavailable(''); }}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>{requestItem ? <><Text style={styles.sheetSub}>{displayName(requestItem)}</Text>{requestItem.kind === 'post' && requestItem.post.servicePricing ? <Text style={styles.sheetMuted}>{requestItem.post.servicePricing} Â· No purchase or payment is created by this request.</Text> : null}{requestItem.kind === 'person' && requestItem.person.identity?.type === 'demo' ? <Text style={styles.sheetMuted}>This demo profile cannot receive a request through STUDOS.</Text> : null}{requestUnavailable ? <Text style={styles.unavailableNotice}>{requestUnavailable}</Text> : null}<Text style={styles.inputLabel}>{section === 'teammates' && requestItem.kind === 'post' ? 'Introduce your relevant skills' : 'Message'}</Text><TextInput value={message} onChangeText={setMessage} placeholder={section === 'services' ? 'Describe what you need, timeline, and detailsâ€¦' : 'Share a short introductionâ€¦'} placeholderTextColor={Colors.textMuted} multiline maxLength={2000} style={styles.messageInput}/><Text style={styles.sheetMuted}>A request stays pending until the recipient responds. It does not create membership or a purchase.</Text><Pressable accessibilityRole="button" onPress={() => void submitRequest()} disabled={(section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')} style={[styles.submit, ((section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')) && styles.disabled]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Send Request</Text>}</Pressable></> : null}</View></View></Modal>
-    <Modal visible={Boolean(detailItem)} transparent animationType="fade" onRequestClose={() => setDetailItem(null)}><View style={styles.scrim}><View style={styles.detailSheet}><Pressable accessibilityRole="button" onPress={() => setDetailItem(null)} style={styles.closeDetail}><Ionicons name="close" size={21} color={Colors.textMuted}/></Pressable>{detailItem ? <><Text style={styles.sheetTitle}>{displayName(detailItem)}</Text><Text style={styles.sheetSub}>{detailItem.kind === 'person' ? [detailItem.person.profile?.degree, detailItem.person.profile?.branch, detailItem.person.profile?.college].filter(Boolean).join(' Â· ') : [detailItem.post.category, detailItem.post.author.name].filter(Boolean).join(' Â· ')}</Text><ScrollView style={{ maxHeight: 360 }}><Text style={styles.detailBody}>{detailItem.kind === 'person' ? detailItem.person.profile?.shortBio || 'No public biography has been added.' : detailItem.post.content}</Text>{detailItem.kind === 'person' ? <Text style={styles.detailBody}>{unique(detailItem.person.skills).join(' Â· ')}</Text> : <Text style={styles.detailBody}>{unique(detailItem.post.skills || []).join(' Â· ')}</Text>}</ScrollView></> : null}</View></View></Modal>
     <Modal visible={Boolean(createKind)} transparent animationType="slide" onRequestClose={() => { if (!createBusy) setCreateKind(''); }}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{createKind === 'opening' ? 'Add teammate role' : editingServiceId ? 'Edit service' : 'Add service'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close form" disabled={createBusy} onPress={() => setCreateKind('')}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" style={styles.createFields}>
       {createKind === 'opening' ? <><Text style={styles.inputLabel}>Your team</Text>{teamsLoading ? <ActivityIndicator color={Colors.primary}/> : ownedTeams.length ? <View style={styles.teamChoices}>{ownedTeams.map((team) => <Pressable key={team.id} accessibilityRole="radio" accessibilityState={{ checked: formTeamId === team.id }} onPress={() => setFormTeamId(team.id)} style={[styles.teamChoice, formTeamId === team.id && styles.teamChoiceSelected]}><Text style={styles.teamChoiceText}>{team.title}</Text></Pressable>)}</View> : <><Text style={styles.sheetMuted}>Create a V2 open role directly from Teammates → Open Roles.</Text><Pressable accessibilityRole="button" onPress={() => { setCreateKind(''); setSection('teammates'); }} style={styles.teamChoice}><Text style={styles.teamChoiceText}>Open V2 Teammates</Text></Pressable></>}</> : null}
       <Text style={styles.inputLabel}>{createKind === 'opening' ? 'Project or team name' : 'Service title'}</Text><TextInput value={formTitle} onChangeText={setFormTitle} maxLength={120} placeholder={createKind === 'opening' ? 'e.g. Campus navigation app' : 'e.g. Web development'} placeholderTextColor={Colors.textMuted} style={styles.formInput}/>
       {createKind === 'service' ? <><Text style={styles.inputLabel}>Category</Text><ServiceCategoryPicker value={formCategory} preserveExistingId={editingServiceId ? formCategory : undefined} onChange={setFormCategory}/></> : <><Text style={styles.inputLabel}>Role required</Text><TextInput value={formRole} onChangeText={setFormRole} maxLength={120} placeholder="e.g. UI designer" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></>}
       <Text style={styles.inputLabel}>Description</Text><TextInput value={formDescription} onChangeText={setFormDescription} maxLength={2000} multiline placeholder="What are you offering or building?" placeholderTextColor={Colors.textMuted} style={[styles.formInput, styles.formTextarea]}/>
-      {createKind === 'service' ? <><Text style={styles.inputLabel}>Fixed price (₹, enter 0 for free)</Text><TextInput accessibilityLabel="Fixed price in rupees" value={formPrice} onChangeText={setFormPrice} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></> : <><Text style={styles.inputLabel}>Skills needed (comma separated)</Text><TextInput value={formSkills} onChangeText={setFormSkills} placeholder="React, UI design" placeholderTextColor={Colors.textMuted} style={styles.formInput}/><Text style={styles.inputLabel}>Number of openings</Text><TextInput value={formOpenings} onChangeText={setFormOpenings} keyboardType="number-pad" placeholder="1" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></>}
-      <VisibilitySelector compactSegmented value={formVisibility} onChange={setFormVisibility} />
+      {createKind === 'service' ? <>
+        <Text style={styles.inputLabel}>Pricing</Text><View style={styles.formChoiceRow}>{(['fixed','hourly','negotiable','free'] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: formPricingType === value }} onPress={() => { setFormPricingType(value); if (value === 'free') setFormPrice('0'); if (value === 'negotiable') setFormPrice(''); }} style={[styles.formChoice, formPricingType === value && styles.formChoiceSelected]}><Text style={styles.formChoiceText}>{value}</Text></Pressable>)}</View>
+        {formPricingType !== 'negotiable' ? <><Text style={styles.inputLabel}>{formPricingType === 'hourly' ? 'Hourly rate' : formPricingType === 'free' ? 'Price' : 'Fixed price'}</Text><TextInput accessibilityLabel="Service price" editable={formPricingType !== 'free'} value={formPrice} onChangeText={setFormPrice} keyboardType="decimal-pad" placeholder={formPricingType === 'free' ? '0' : 'Amount'} placeholderTextColor={Colors.textMuted} style={styles.formInput}/></> : null}
+        <Text style={styles.inputLabel}>Currency (3-letter code)</Text><TextInput value={formCurrency} onChangeText={setFormCurrency} autoCapitalize="characters" maxLength={3} placeholder="INR" placeholderTextColor={Colors.textMuted} style={styles.formInput}/>
+        <Text style={styles.inputLabel}>Delivery mode</Text><View style={styles.formChoiceRow}>{(['online','offline','hybrid'] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: formDeliveryMode === value }} onPress={() => setFormDeliveryMode(value)} style={[styles.formChoice, formDeliveryMode === value && styles.formChoiceSelected]}><Text style={styles.formChoiceText}>{value}</Text></Pressable>)}</View>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: formAvailable }} onPress={() => setFormAvailable((value) => !value)} style={styles.formToggle}><Ionicons name={formAvailable ? 'checkbox' : 'square-outline'} size={20} color={Colors.primary}/><Text style={styles.formChoiceText}>Available for new requests</Text></Pressable>
+        <View style={styles.formRow}><View style={styles.formColumn}><Text style={styles.inputLabel}>Delivery days min</Text><TextInput value={formDeliveryMin} onChangeText={setFormDeliveryMin} keyboardType="number-pad" placeholder="Optional" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></View><View style={styles.formColumn}><Text style={styles.inputLabel}>Delivery days max</Text><TextInput value={formDeliveryMax} onChangeText={setFormDeliveryMax} keyboardType="number-pad" placeholder="Optional" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></View></View>
+        <Text style={styles.inputLabel}>Revisions included</Text><TextInput value={formRevisions} onChangeText={setFormRevisions} keyboardType="number-pad" placeholder="Optional" placeholderTextColor={Colors.textMuted} style={styles.formInput}/>
+        <Text style={styles.inputLabel}>Deliverables</Text><TextInput value={formDeliverables} onChangeText={setFormDeliverables} maxLength={5000} multiline placeholder="What the student will receive" placeholderTextColor={Colors.textMuted} style={[styles.formInput,styles.formTextarea]}/>
+        <Text style={styles.inputLabel}>Exclusions</Text><TextInput value={formExclusions} onChangeText={setFormExclusions} maxLength={5000} multiline placeholder="What is not included" placeholderTextColor={Colors.textMuted} style={[styles.formInput,styles.formTextarea]}/>
+        <Text style={styles.inputLabel}>Skills (comma separated)</Text><TextInput value={formServiceSkills} onChangeText={setFormServiceSkills} placeholder="React, UI design" placeholderTextColor={Colors.textMuted} style={styles.formInput}/>
+        <Text style={styles.inputLabel}>Link published work (up to 10)</Text>{evidenceLoading ? <ActivityIndicator color={Colors.primary}/> : serviceEvidenceOptions.length ? serviceEvidenceOptions.map((work) => {
+          const selectedIndex = selectedServiceEvidence.indexOf(work.id);
+          return <View key={work.id} style={styles.evidenceChoice}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selectedIndex >= 0 }} onPress={() => setSelectedServiceEvidence((current) => selectedIndex >= 0 ? current.filter((id) => id !== work.id) : current.length < 10 ? [...current, work.id] : current)} style={styles.evidenceSelect}><Ionicons name={selectedIndex >= 0 ? 'checkbox' : 'square-outline'} size={20} color={Colors.primary}/><Text style={styles.formChoiceText} numberOfLines={2}>{work.title} · {work.contentType}</Text></Pressable>{selectedIndex >= 0 ? <View style={styles.evidenceOrder}><Pressable accessibilityLabel="Move work earlier" disabled={selectedIndex === 0} onPress={() => setSelectedServiceEvidence((current) => { const next=[...current]; [next[selectedIndex-1],next[selectedIndex]]=[next[selectedIndex],next[selectedIndex-1]]; return next; })}><Ionicons name="chevron-up" size={18} color={Colors.textSecondary}/></Pressable><Pressable accessibilityLabel="Move work later" disabled={selectedIndex === selectedServiceEvidence.length-1} onPress={() => setSelectedServiceEvidence((current) => { const next=[...current]; [next[selectedIndex+1],next[selectedIndex]]=[next[selectedIndex],next[selectedIndex+1]]; return next; })}><Ionicons name="chevron-down" size={18} color={Colors.textSecondary}/></Pressable></View> : null}</View>;
+        }) : <Text style={styles.sheetMuted}>No published public projects or achievements are available to link.</Text>}
+      </> : <><Text style={styles.inputLabel}>Skills needed (comma separated)</Text><TextInput value={formSkills} onChangeText={setFormSkills} placeholder="React, UI design" placeholderTextColor={Colors.textMuted} style={styles.formInput}/><Text style={styles.inputLabel}>Number of openings</Text><TextInput value={formOpenings} onChangeText={setFormOpenings} keyboardType="number-pad" placeholder="1" placeholderTextColor={Colors.textMuted} style={styles.formInput}/></>}
+      {formVisibility === 'institution' && editingServiceId ? <Text style={styles.sheetMuted}>Institution-only visibility is preserved for this service.</Text> : <VisibilitySelector compactSegmented value={formVisibility === 'institution' ? 'public' : formVisibility} onChange={setFormVisibility} />}
       {createError ? <Text accessibilityRole="alert" style={styles.formError}>{createError}</Text> : null}
       <Pressable accessibilityRole="button" disabled={createBusy} onPress={() => void submitContribution()} style={[styles.submit, createBusy && styles.disabled]}>{createBusy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>{editingServiceId ? 'Save changes' : createKind === 'opening' ? 'Publish role' : 'Publish service'}</Text>}</Pressable>
     </ScrollView></KeyboardAvoidingView></View></Modal>
   </SafeAreaView>;
-  return section === 'teammates' ? <V2TeammatesExperience key={user.id} onServices={() => setSection('services')} /> : legacyContent;
+  return discoveryScreen;
 }
 
 const styles = StyleSheet.create({
@@ -608,6 +381,7 @@ const styles = StyleSheet.create({
   servicePriceRow: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginTop: 12 },
   servicePrice: { color: Colors.textSecondary, fontSize: 14, lineHeight: 19 },
   serviceDivider: { height: StyleSheet.hairlineWidth, backgroundColor: Colors.border, marginTop: 14, marginBottom: 10 },
+  serviceEvidenceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 5 },
   serviceProviderRow: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   serviceProviderCopy: { flex: 1, minWidth: 0, gap: 2 },
   serviceProviderName: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold, flexShrink: 1 },
@@ -690,6 +464,29 @@ const styles = StyleSheet.create({
   teamChoiceSelected: { borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
   teamChoiceText: { color: Colors.textPrimary, fontSize: 13 },
   formInput: { minHeight: 44, borderWidth: 1, borderColor: Colors.border, borderRadius: 11, backgroundColor: Colors.background, color: Colors.textPrimary, paddingHorizontal: 12, fontSize: 13 },
+  formChoiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 8 },
+  formChoice: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
+  formChoiceSelected: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
+  formChoiceText: { color: Colors.textSecondary, fontSize: 12 },
+  formToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  formRow: { flexDirection: 'row', gap: 8 },
+  formColumn: { flex: 1, minWidth: 0 },
+  evidenceChoice: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
+  evidenceSelect: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  evidenceOrder: { flexDirection: 'row', gap: 9, paddingHorizontal: 6 },
+  requestManager: { alignSelf: 'center', width: '100%', maxWidth: 620, maxHeight: '88%', padding: 20, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceElevated },
+  requestTabs: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  requestTab: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: Colors.border },
+  requestTabActive: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
+  requestTabText: { color: Colors.textSecondary, fontSize: 12 },
+  requestList: { gap: 10, paddingBottom: 12 },
+  requestCard: { gap: 7, padding: 13, borderWidth: 1, borderColor: Colors.border, borderRadius: 13, backgroundColor: Colors.surface },
+  requestPerson: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  requestPersonName: { color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold },
+  requestStatus: { color: Colors.primary, textTransform: 'capitalize', fontSize: 11 },
+  requestActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
+  requestSecondary: { minHeight: 42, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 10 },
+  requestPrimary: { minHeight: 42, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 15, backgroundColor: Colors.primary, borderRadius: 10 },
   formTextarea: { minHeight: 90, textAlignVertical: 'top', paddingTop: 11 },
   formError: { color: Colors.error, fontSize: 12, lineHeight: 18, marginTop: 10 },
 });

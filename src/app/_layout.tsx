@@ -45,12 +45,14 @@ export default function RootLayout() {
             name="ideahub/submit"
             options={{ headerShown: false, presentation: 'modal' }}
           />
-          <Stack.Screen name="teams/index" options={{ title: 'Team Finder' }} />
+          <Stack.Screen name="teams/index" options={{ headerShown: false }} />
+          <Stack.Screen name="teams/mine" options={{ headerShown: false }} />
           <Stack.Screen name="teams/[id]" options={{ title: 'Team Details' }} />
           <Stack.Screen
             name="teams/create"
-            options={{ title: 'Recruit Teammates', presentation: 'modal' }}
+            options={{ headerShown: false, presentation: 'modal' }}
           />
+          <Stack.Screen name="teams/create-v2" options={{ headerShown: false }} />
           <Stack.Screen name="opportunities/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="notifications/index" options={{ headerShown: false }} />
           <Stack.Screen name="community/[kind]/[id]" options={{ headerShown: false }} />

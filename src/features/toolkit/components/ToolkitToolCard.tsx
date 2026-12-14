@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Colors, Typography, BorderRadius } from '../../constants/theme';
-import { safeExternalUrl } from '../../services/v2/toolkit/v2ToolkitAdapter';
-import type { ToolkitTool } from '../../services/v2/toolkit/v2ToolkitRepository';
+import { Colors, Typography, BorderRadius } from '../../../constants/theme';
+import { safeExternalUrl } from '../../../services/v2/toolkit/v2ToolkitAdapter';
+import type { ToolkitTool } from '../../../services/v2/toolkit/v2ToolkitRepository';
 
 export function ToolkitToolCard({ tool, bookmarked = false }: { tool: ToolkitTool; bookmarked?: boolean }) {
   const logoUrl = safeExternalUrl(tool.logo_url);

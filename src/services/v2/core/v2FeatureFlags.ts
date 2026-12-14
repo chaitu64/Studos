@@ -1,12 +1,19 @@
-/** V2 read selection is environment controlled and defaults off. Diagnostics stay development-only. */
+/**
+ * V2 is the production read path. An explicit `false` is retained as a
+ * short-lived local rollback switch while the remaining V1 compatibility
+ * readers are migrated and historical records are normalized.
+ * Diagnostics stay development-only and opt-in.
+ */
+const v2DefaultOn = (name: string) => process.env[`EXPO_PUBLIC_${name}`] !== 'false';
+
 export const v2FeatureFlags = Object.freeze({
-  V2_HOME_FEED: process.env.EXPO_PUBLIC_V2_HOME_FEED === 'true',
-  V2_ACADEMIC_RESOURCES: process.env.EXPO_PUBLIC_V2_ACADEMIC_RESOURCES === 'true',
-  V2_IDEA_HUB: process.env.EXPO_PUBLIC_V2_IDEA_HUB === 'true',
-  V2_SWIPE: process.env.EXPO_PUBLIC_V2_SWIPE === 'true',
-  V2_INTERACTIONS: process.env.EXPO_PUBLIC_V2_INTERACTIONS === 'true',
-  V2_PROFILE: process.env.EXPO_PUBLIC_V2_PROFILE === 'true',
-  V2_TOOLKIT: process.env.EXPO_PUBLIC_V2_TOOLKIT === 'true',
+  V2_HOME_FEED: v2DefaultOn('V2_HOME_FEED'),
+  V2_ACADEMIC_RESOURCES: v2DefaultOn('V2_ACADEMIC_RESOURCES'),
+  V2_IDEA_HUB: v2DefaultOn('V2_IDEA_HUB'),
+  V2_SWIPE: v2DefaultOn('V2_SWIPE'),
+  V2_INTERACTIONS: v2DefaultOn('V2_INTERACTIONS'),
+  V2_PROFILE: v2DefaultOn('V2_PROFILE'),
+  V2_TOOLKIT: v2DefaultOn('V2_TOOLKIT'),
   V2_DIAGNOSTICS: __DEV__ && process.env.EXPO_PUBLIC_V2_DIAGNOSTICS === 'true',
 } as const);
 

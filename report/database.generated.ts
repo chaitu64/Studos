@@ -1781,6 +1781,24 @@ export type Database = {
   }
   studos_v2: {
     Tables: {
+      open_to_teams_profiles: {
+        Row: { user_id: string; headline: string; introduction: string; desired_roles: string[]; skills: string[]; interests: string[]; collaboration_preferences: string[]; hours_per_week_min: number | null; hours_per_week_max: number | null; available_from: string | null; available_until: string | null; hackathon_experience: string | null; contribution_preferences: string | null; discoverable: boolean; updated_at: string }
+        Insert: { user_id: string; headline?: string; introduction?: string; desired_roles?: string[]; skills?: string[]; interests?: string[]; collaboration_preferences?: string[]; hours_per_week_min?: number | null; hours_per_week_max?: number | null; available_from?: string | null; available_until?: string | null; hackathon_experience?: string | null; contribution_preferences?: string | null; discoverable?: boolean; updated_at?: string }
+        Update: { user_id?: string; headline?: string; introduction?: string; desired_roles?: string[]; skills?: string[]; interests?: string[]; collaboration_preferences?: string[]; hours_per_week_min?: number | null; hours_per_week_max?: number | null; available_from?: string | null; available_until?: string | null; hackathon_experience?: string | null; contribution_preferences?: string | null; discoverable?: boolean; updated_at?: string }
+        Relationships: []
+      }
+      open_to_teams_evidence: {
+        Row: { user_id: string; content_id: string; sort_order: number }
+        Insert: { user_id: string; content_id: string; sort_order?: number }
+        Update: { user_id?: string; content_id?: string; sort_order?: number }
+        Relationships: []
+      }
+      team_invitations: {
+        Row: { id: string; team_id: string; opening_content_id: string | null; sender_id: string; recipient_id: string; proposed_role: string; message: string; status: string; created_at: string; responded_at: string | null }
+        Insert: { id?: string; team_id: string; opening_content_id?: string | null; sender_id: string; recipient_id: string; proposed_role: string; message: string; status?: string; created_at?: string; responded_at?: string | null }
+        Update: { id?: string; team_id?: string; opening_content_id?: string | null; sender_id?: string; recipient_id?: string; proposed_role?: string; message?: string; status?: string; created_at?: string; responded_at?: string | null }
+        Relationships: []
+      }
       achievement_details: {
         Row: {
           achieved_date: string | null
@@ -1928,6 +1946,8 @@ export type Database = {
       collaboration_requests: {
         Row: {
           applicant_id: string
+          applicant_evidence_url: string | null
+          availability_confirmed: boolean
           content_id: string
           content_type: Database["studos_v2"]["Enums"]["content_kind"]
           created_at: string
@@ -1937,10 +1957,13 @@ export type Database = {
           responded_at: string | null
           reviewed_by: string | null
           status: Database["studos_v2"]["Enums"]["request_state"]
+          terms_acknowledged: boolean
         }
         ComputedFields: never
         Insert: {
           applicant_id: string
+          applicant_evidence_url?: string | null
+          availability_confirmed?: boolean
           content_id: string
           content_type: Database["studos_v2"]["Enums"]["content_kind"]
           created_at?: string
@@ -1950,9 +1973,12 @@ export type Database = {
           responded_at?: string | null
           reviewed_by?: string | null
           status?: Database["studos_v2"]["Enums"]["request_state"]
+          terms_acknowledged?: boolean
         }
         Update: {
           applicant_id?: string
+          applicant_evidence_url?: string | null
+          availability_confirmed?: boolean
           content_id?: string
           content_type?: Database["studos_v2"]["Enums"]["content_kind"]
           created_at?: string
@@ -1962,6 +1988,7 @@ export type Database = {
           responded_at?: string | null
           reviewed_by?: string | null
           status?: Database["studos_v2"]["Enums"]["request_state"]
+          terms_acknowledged?: boolean
         }
         Relationships: [
           {
@@ -3205,9 +3232,15 @@ export type Database = {
           content_type: Database["studos_v2"]["Enums"]["content_kind"]
           currency: string
           delivery_mode: string
+          deliverables: string | null
+          delivery_days_max: number | null
+          delivery_days_min: number | null
+          exclusions: string | null
           is_available: boolean
           price_amount: number | null
           pricing_type: string
+          revisions_included: number | null
+          skills: string[]
         }
         ComputedFields: never
         Insert: {
@@ -3215,18 +3248,30 @@ export type Database = {
           content_type?: Database["studos_v2"]["Enums"]["content_kind"]
           currency?: string
           delivery_mode?: string
+          deliverables?: string | null
+          delivery_days_max?: number | null
+          delivery_days_min?: number | null
+          exclusions?: string | null
           is_available?: boolean
           price_amount?: number | null
           pricing_type?: string
+          revisions_included?: number | null
+          skills?: string[]
         }
         Update: {
           content_id?: string
           content_type?: Database["studos_v2"]["Enums"]["content_kind"]
           currency?: string
           delivery_mode?: string
+          deliverables?: string | null
+          delivery_days_max?: number | null
+          delivery_days_min?: number | null
+          exclusions?: string | null
           is_available?: boolean
           price_amount?: number | null
           pricing_type?: string
+          revisions_included?: number | null
+          skills?: string[]
         }
         Relationships: [
           {
@@ -3236,6 +3281,23 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id", "content_type"]
           },
+        ]
+      }
+      service_interest_requests: {
+        Row: { id: string; service_content_id: string; requester_id: string; message: string; status: string; created_at: string; responded_at: string | null }
+        Insert: { id?: string; service_content_id: string; requester_id: string; message: string; status?: string; created_at?: string; responded_at?: string | null }
+        Update: { id?: string; service_content_id?: string; requester_id?: string; message?: string; status?: string; created_at?: string; responded_at?: string | null }
+        Relationships: [
+          { foreignKeyName: "service_interest_requests_service_content_id_fkey"; columns: ["service_content_id"]; isOneToOne: false; referencedRelation: "contents"; referencedColumns: ["id"] },
+        ]
+      }
+      service_portfolio_evidence: {
+        Row: { id: string; service_content_id: string; evidence_content_id: string; sort_order: number; created_at: string }
+        Insert: { id?: string; service_content_id: string; evidence_content_id: string; sort_order?: number; created_at?: string }
+        Update: { id?: string; service_content_id?: string; evidence_content_id?: string; sort_order?: number; created_at?: string }
+        Relationships: [
+          { foreignKeyName: "service_portfolio_evidence_service_content_id_fkey"; columns: ["service_content_id"]; isOneToOne: false; referencedRelation: "contents"; referencedColumns: ["id"] },
+          { foreignKeyName: "service_portfolio_evidence_evidence_content_id_fkey"; columns: ["evidence_content_id"]; isOneToOne: false; referencedRelation: "contents"; referencedColumns: ["id"] },
         ]
       }
       skills: {
@@ -3276,6 +3338,36 @@ export type Database = {
         }
         Relationships: []
       }
+      teams: {
+        Row: {
+          created_at: string
+          id: string
+          owner_id: string
+          payload: NonNullable<Json>
+          title: string
+          updated_at: string
+          visibility: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          owner_id: string
+          payload?: NonNullable<Json>
+          title: string
+          updated_at?: string
+          visibility?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          owner_id?: string
+          payload?: NonNullable<Json>
+          title?: string
+          updated_at?: string
+          visibility?: string
+        }
+        Relationships: []
+      }
       team_members: {
         Row: {
           joined_at: string
@@ -3301,37 +3393,100 @@ export type Database = {
       team_opening_details: {
         Row: {
           application_deadline: string | null
+          application_instructions: string | null
+          attendance_requirements: string | null
           content_id: string
           content_type: Database["studos_v2"]["Enums"]["content_kind"]
+          credit_and_ownership_terms: string | null
+          eligibility_requirements: string | null
           event_name: string
+          event_organizer: string | null
+          event_format: string | null
+          event_location: string | null
+          event_starts_at: string | null
+          event_ends_at: string | null
           event_url: string | null
+          expense_terms: string | null
+          hours_per_week_min: number | null
+          hours_per_week_max: number | null
+          meeting_schedule: string | null
           opening_status: string
+          preparation_starts_at: string | null
+          preparation_ends_at: string | null
           positions_available: number
+          preferred_skills: string[]
+          project_stage: string | null
+          project_summary: string | null
           role_title: string
+          responsibilities: string | null
+          required_skills: string[]
           team_id: string | null
+          team_expectations: string | null
         }
         ComputedFields: never
         Insert: {
           application_deadline?: string | null
+          application_instructions?: string | null
+          attendance_requirements?: string | null
           content_id: string
           content_type?: Database["studos_v2"]["Enums"]["content_kind"]
+          credit_and_ownership_terms?: string | null
+          eligibility_requirements?: string | null
           event_name: string
+          event_organizer?: string | null
+          event_format?: string | null
+          event_location?: string | null
+          event_starts_at?: string | null
+          event_ends_at?: string | null
           event_url?: string | null
+          expense_terms?: string | null
+          hours_per_week_min?: number | null
+          hours_per_week_max?: number | null
+          meeting_schedule?: string | null
           opening_status?: string
+          preparation_starts_at?: string | null
+          preparation_ends_at?: string | null
           positions_available: number
+          preferred_skills?: string[]
+          project_stage?: string | null
+          project_summary?: string | null
           role_title: string
+          responsibilities?: string | null
+          required_skills?: string[]
           team_id?: string | null
+          team_expectations?: string | null
         }
         Update: {
           application_deadline?: string | null
+          application_instructions?: string | null
+          attendance_requirements?: string | null
           content_id?: string
           content_type?: Database["studos_v2"]["Enums"]["content_kind"]
+          credit_and_ownership_terms?: string | null
+          eligibility_requirements?: string | null
           event_name?: string
+          event_organizer?: string | null
+          event_format?: string | null
+          event_location?: string | null
+          event_starts_at?: string | null
+          event_ends_at?: string | null
           event_url?: string | null
+          expense_terms?: string | null
+          hours_per_week_min?: number | null
+          hours_per_week_max?: number | null
+          meeting_schedule?: string | null
           opening_status?: string
+          preparation_starts_at?: string | null
+          preparation_ends_at?: string | null
           positions_available?: number
+          preferred_skills?: string[]
+          project_stage?: string | null
+          project_summary?: string | null
           role_title?: string
+          responsibilities?: string | null
+          required_skills?: string[]
           team_id?: string | null
+          team_expectations?: string | null
         }
         Relationships: [
           {
@@ -3620,6 +3775,8 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_team_invitation: { Args: { p_invitation_id: string }; Returns: string }
+      list_open_to_teams_discovery: { Args: { p_limit?: number; p_offset?: number }; Returns: { user_id: string }[] }
       accept_problem_solution: {
         Args: { p_problem_id: string; p_solution_id: string }
         Returns: undefined
@@ -3648,6 +3805,28 @@ export type Database = {
           p_title: string
           p_visibility?: Database["studos_v2"]["Enums"]["visibility_kind"]
         }
+        Returns: string
+      }
+      create_formal_team: {
+        Args: { p_payload?: Json; p_title: string; p_visibility?: string }
+        Returns: string
+      }
+      create_team_match_opening: {
+        Args: {
+          p_description: string
+          p_details?: Json
+          p_event_name: string
+          p_positions_available: number
+          p_role_title: string
+          p_skills: string[]
+          p_team_id: string
+          p_title: string
+          p_visibility: Database["studos_v2"]["Enums"]["visibility_kind"]
+        }
+        Returns: string
+      }
+      edit_service: {
+        Args: { p_category_id: string; p_description: string; p_details: Json; p_id: string; p_title: string }
         Returns: string
       }
       edit_comment: { Args: { p_body: string; p_id: string }; Returns: string }
@@ -3686,6 +3865,10 @@ export type Database = {
           vote_count: number
         }[]
       }
+      open_accepted_service_conversation: { Args: { p_request_id: string }; Returns: string }
+      send_conversation_message: { Args: { p_body: string; p_client_message_id?: string | null; p_conversation_id: string }; Returns: Json }
+      set_service_portfolio_evidence: { Args: { p_evidence_ids: string[]; p_service_content_id: string }; Returns: string[] }
+      update_service_details: { Args: { p_content_id: string; p_details: Json }; Returns: string }
       get_tool_review_summaries: {
         Args: { p_tool_ids: string[] }
         Returns: {
@@ -3717,6 +3900,7 @@ export type Database = {
         Args: { p_accept: boolean; p_request_id: string }
         Returns: undefined
       }
+      reopen_team_opening: { Args: { p_id: string }; Returns: string }
       set_bookmark: {
         Args: { p_content_id: string; p_enabled: boolean }
         Returns: boolean
@@ -3756,7 +3940,14 @@ export type Database = {
         Returns: boolean
       }
       submit_collaboration_request: {
-        Args: { p_id: string; p_message?: string; p_role?: string }
+        Args: {
+          p_applicant_evidence_url?: string
+          p_availability_confirmed?: boolean
+          p_id: string
+          p_message?: string
+          p_role?: string
+          p_terms_acknowledged?: boolean
+        }
         Returns: string
       }
       submit_problem_solution: {
@@ -3792,6 +3983,20 @@ export type Database = {
         Returns: string
       }
       update_user_settings: { Args: { p_preferences: Json }; Returns: Json }
+      update_team_opening: {
+        Args: {
+          p_description: string
+          p_details?: Json
+          p_event_name: string
+          p_id: string
+          p_positions_available: number
+          p_role_title: string
+          p_skills?: string[]
+          p_title: string
+          p_visibility: Database["studos_v2"]["Enums"]["visibility_kind"]
+        }
+        Returns: string
+      }
       withdraw_collaboration_request: {
         Args: { p_request_id: string }
         Returns: undefined

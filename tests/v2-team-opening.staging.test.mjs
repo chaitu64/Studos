@@ -67,15 +67,23 @@ test('V2 teammate role persists and rejects another account', { skip: ready ? fa
     assert.equal(content.data.visibility, 'public');
     assert.equal(content.data.status, 'published');
     assert.ok(content.data.published_at);
-    const detail = await owner.schema('studos_v2').from('team_opening_details').select('event_name,role_title,positions_available,opening_status').eq('content_id', publicOpening.id).single();
+    const detail = await owner.schema('studos_v2').from('team_opening_details').select('event_name,event_organizer,event_format,event_location,event_starts_at,event_ends_at,preparation_starts_at,preparation_ends_at,project_summary,project_stage,responsibilities,required_skills,preferred_skills,hours_per_week_min,hours_per_week_max,meeting_schedule,attendance_requirements,eligibility_requirements,team_expectations,credit_and_ownership_terms,expense_terms,application_instructions,role_title,positions_available,opening_status').eq('content_id', publicOpening.id).single();
     assert.ifError(detail.error);
-    assert.deepEqual(detail.data, { event_name: publicOpening.eventName, role_title: publicOpening.title, positions_available: 2, opening_status: 'open' });
+    assert.equal(detail.data.event_name, publicOpening.eventName);
+    assert.equal(detail.data.role_title, publicOpening.title);
+    assert.equal(detail.data.positions_available, 2);
+    assert.equal(detail.data.opening_status, 'open');
+    assert.deepEqual(detail.data.required_skills, []);
+    assert.deepEqual(detail.data.preferred_skills, []);
     const contentSkills = await owner.schema('studos_v2').from('content_skills').select('skill_id,relationship_type').eq('content_id', publicOpening.id);
     assert.ifError(contentSkills.error);
     assert.ok(contentSkills.data.some((row) => row.relationship_type === 'required'));
     const skills = await owner.schema('studos_v2').from('skills').select('name').in('id', contentSkills.data.map((row) => row.skill_id));
     assert.ifError(skills.error);
     assert.ok(skills.data.some((row) => row.name === `Synthetic skill ${token}`));
+    const confirmationColumns = await owner.schema('studos_v2').from('collaboration_requests')
+      .select('availability_confirmed,terms_acknowledged,applicant_evidence_url').eq('content_id', publicOpening.id).limit(1);
+    assert.ifError(confirmationColumns.error);
 
     const publicForOther = await other.schema('studos_v2').from('contents').select('id').eq('id', publicOpening.id).maybeSingle();
     assert.ifError(publicForOther.error);

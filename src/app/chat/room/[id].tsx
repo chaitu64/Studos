@@ -7,11 +7,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatMessage } from '../../../types/index';
 import { sharedContentService } from '../../../services/sharedContentService';
 import { requireSupabase, supabaseConfigured } from '../../../services/shared/supabase';
+import { v2ReadRepository } from '../../../services/v2/core/v2ReadRepository';
 
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [messages, setMessages] = useState<ChatMessage[]>([]); const [title, setTitle] = useState('Student room'); const [text, setText] = useState(''); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [realtimeError, setRealtimeError] = useState('');
-  const refresh = useCallback(async () => { const room = await requireSupabase().from('chat_rooms').select('title').eq('id', id).single(); if (room.error) throw room.error; setTitle(room.data.title); setMessages(await sharedContentService.roomMessages(id)); }, [id]);
+  const refresh = useCallback(async () => { const room = await (v2ReadRepository.schema() as unknown as ReturnType<typeof requireSupabase>).from('chat_rooms').select('title').eq('id', id).single(); if (room.error) throw room.error; setTitle(room.data.title); setMessages(await sharedContentService.roomMessages(id)); }, [id]);
   useEffect(() => {
     if (!supabaseConfigured) return;
     let active = true;

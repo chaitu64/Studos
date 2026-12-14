@@ -44,7 +44,7 @@ interface SwipeableCardFrameProps {
   style?: StyleProp<ViewStyle>;
 }
 
-interface SwipeableCardFrameHandle {
+export interface SwipeableCardFrameHandle {
   swipeLeft: () => void;
   swipeRight: () => void;
 }
@@ -67,14 +67,18 @@ export const SwipeableCardFrame = forwardRef<SwipeableCardFrameHandle, Swipeable
   const swipeThreshold = Math.min(120, Math.max(84, screenWidth * SWIPE_DISTANCE_RATIO));
   const translateX = useSharedValue(0);
   const gestureStartX = useSharedValue(0);
+  const swipeInProgress = useSharedValue(false);
 
   const completeSwipe = (direction: 'left' | 'right') => {
     'worklet';
+    if (swipeInProgress.value) return;
+    swipeInProgress.value = true;
     translateX.value = withTiming(direction === 'right' ? screenWidth + 120 : -screenWidth - 120, { duration: 210 }, (finished) => {
       if (finished) {
         translateX.value = 0;
         runOnJS(direction === 'right' ? onInterest : onSkip)();
       }
+      swipeInProgress.value = false;
     });
   };
 
@@ -88,8 +92,9 @@ export const SwipeableCardFrame = forwardRef<SwipeableCardFrameHandle, Swipeable
     .activeOffsetX([-12, 12])
     .failOffsetY([-18, 18])
     .onBegin(() => { gestureStartX.value = translateX.value; })
-    .onUpdate((event) => { translateX.value = gestureStartX.value + event.translationX; })
+    .onUpdate((event) => { if (!swipeInProgress.value) translateX.value = gestureStartX.value + event.translationX; })
     .onEnd((event) => {
+      if (swipeInProgress.value) return;
       const projectedX = translateX.value + event.velocityX * 0.12;
       const right = projectedX > swipeThreshold || (translateX.value > SWIPE_FLICK_DISTANCE && event.velocityX > SWIPE_FLICK_VELOCITY * 1000);
       const left = projectedX < -swipeThreshold || (translateX.value < -SWIPE_FLICK_DISTANCE && event.velocityX < -SWIPE_FLICK_VELOCITY * 1000);

@@ -189,7 +189,21 @@ export const chatService = {
     }));
   },
 
-  async sendMessage(_conversationId: string, _body: string, _clientMessageId?: string): Promise<{ id: string; timestamp: string }> { return unavailable('Sending messages'); },
+  async sendMessage(conversationId: string, body: string, clientMessageId?: string): Promise<{ id: string; timestamp: string }> {
+    const { user, v2 } = await currentUser();
+    if (!conversationId || conversationId === user.id) throw new Error('Choose a valid conversation.');
+    const clean = body.trim();
+    if (!clean || clean.length > 4000) throw new Error('Messages must be between 1 and 4000 characters.');
+    if (clientMessageId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clientMessageId)) throw new Error('Invalid client message ID.');
+    await requireMembership(v2, user.id, conversationId);
+    const { data, error } = await v2.rpc('send_conversation_message', {
+      p_conversation_id: conversationId, p_body: clean, p_client_message_id: clientMessageId,
+    });
+    if (error) throw error;
+    const result = data as { id?: unknown; created_at?: unknown } | null;
+    if (typeof result?.id !== 'string' || typeof result.created_at !== 'string') throw new Error('The database did not confirm the message.');
+    return { id: result.id, timestamp: result.created_at };
+  },
   async markRead(_conversationId: string, _messageId: string): Promise<void> { return unavailable('Updating message read status'); },
 
   async readReceipts(conversationId: string) {

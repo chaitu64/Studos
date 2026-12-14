@@ -12,7 +12,7 @@ type Author = { id: string; identity: StudentIdentity; name: string; avatar: str
 export type StudentProblem = { id: string; authorId: string; visibility: 'public' | 'private'; title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; status: string; createdAt: string; updatedAt: string; author: Author; engagement?: ProblemEngagement };
 export type StudentHelpRequest = { id: string; authorId: string; visibility: 'public' | 'private'; title: string; description: string; attachments: string[]; category: string; skillsNeeded: string[]; helpType: string; status: string; createdAt: string; updatedAt: string; author: Author; isSavedByViewer?: boolean };
 export type StudentHelpRequestComment = { id: string; helpRequestId: string; authorId: string; authorName: string; authorAvatar: string; body: string; createdAt: string; updatedAt: string; isOwn: boolean };
-export type StudentTeamOpening = { id: string; authorId: string; visibility: 'public' | 'private'; eventName: string; roleTitle: string; description: string; skillsNeeded: string[]; openings: number | null; status: string; contentKind?: 'idea' | 'project' | 'team_opening'; contentTitle?: string; category?: string | null; teamTitle?: string | null; rolesNeeded?: string[]; problemStatement?: string | null; proposedSolution?: string | null; targetAudience?: string | null; stage?: string | null; collaborationOpen?: boolean; tags?: string[]; links?: string[]; skillsOffered?: string[]; matchingSkills?: string[]; missingSkills?: string[]; createdAt: string; author: Author };
+export type StudentTeamOpening = { id: string; authorId: string; visibility: 'public' | 'private'; eventName: string; roleTitle: string; description: string; skillsNeeded: string[]; openings: number | null; status: string; applicationDeadline?: string | null; eventUrl?: string | null; contentKind?: 'idea' | 'project' | 'team_opening'; contentTitle?: string; teamProjectTitle?: string | null; teamTargetSize?: number | null; category?: string | null; teamTitle?: string | null; teamId?: string | null; teamSize?: number | null; rolesNeeded?: string[]; problemStatement?: string | null; proposedSolution?: string | null; targetAudience?: string | null; stage?: string | null; collaborationOpen?: boolean; tags?: string[]; links?: string[]; skillsOffered?: string[]; matchingSkills?: string[]; missingSkills?: string[]; eventOrganizer?: string | null; eventFormat?: string | null; eventLocation?: string | null; eventStartsAt?: string | null; eventEndsAt?: string | null; preparationStartsAt?: string | null; preparationEndsAt?: string | null; projectSummary?: string | null; projectStage?: string | null; responsibilities?: string | null; preferredSkills?: string[]; hoursPerWeekMin?: number | null; hoursPerWeekMax?: number | null; meetingSchedule?: string | null; attendanceRequirements?: string | null; eligibilityRequirements?: string | null; teamExpectations?: string | null; creditAndOwnershipTerms?: string | null; expenseTerms?: string | null; applicationInstructions?: string | null; createdAt: string; author: Author };
 
 const drafts = { problem: new V2ContentDraft(), help: new V2ContentDraft(), opening: new V2ContentDraft() };
 function author(item: V2FeedItem): Author { return { id: item.author.id, identity: { type: 'real', id: item.author.id }, name: item.author.name, avatar: item.author.avatar, college: item.author.college, degree: '', branch: item.author.branch, studyYear: '' }; }
@@ -57,15 +57,16 @@ export const studentCommunityService = {
     if (skills.length > 30 || skills.some((skill) => skill.length > 80)) throw new Error('Use up to 30 skills of 80 characters each.');
     if (input.visibility && input.visibility !== 'public' && input.visibility !== 'private') throw new Error('Choose public or private visibility.');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.teamId)) throw new Error('Select a team you own.');
-    let confirmed: V2FeedItem | null = null;
+    const verification: { item?: V2FeedItem } = {};
     await drafts.opening.submit({ kind: 'team_opening', title: roleTitle, description,
       visibility: input.visibility || 'public', details: { event_name: eventName, role_title: roleTitle, positions_available: input.openings },
       skills, skillRelationship: 'required' }, 'team_opening', async (id) => {
         const published = await detail(id, 'team_opening');
         const persistedSkills = new Set(published.skills.map((skill) => skill.toLowerCase()));
         if (!published.teamOpening || published.teamOpening.team_id !== input.teamId || published.teamOpening.event_name !== eventName || published.teamOpening.role_title !== roleTitle || published.teamOpening.positions_available !== input.openings || published.content.visibility !== (input.visibility || 'public') || skills.some((skill) => !persistedSkills.has(skill.toLowerCase()))) throw new Error('The published teammate role did not match the submitted details. Retry to confirm the saved draft.');
-        confirmed = published;
+        verification.item = published;
       }, (id) => v2TeamOpeningRepository.bindDraft(id, input.teamId, input.visibility || 'public'));
+    const confirmed = verification.item;
     if (!confirmed) throw new Error('The published teammate role could not be confirmed.');
     return opening(confirmed);
   },

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { buildV2ServicePayload } from '../src/services/v2/services/v2ServicePayload.mjs';
 import { runSingleFlight } from '../src/services/v2/services/submissionGuard.mjs';
 import { resolveV2ServiceCategoryById } from '../src/services/v2/services/v2ServiceCategory.mjs';
+import { servicePublishingDiagnostic, servicePublishingErrorMessage } from '../src/services/v2/services/v2ServicePublishingErrors.mjs';
 
 test('service category selection resolves by canonical V2 category ID', () => {
   const slugs = [
@@ -39,6 +40,12 @@ test('service payload maps title, category, description, INR zero price and visi
       currency: 'INR',
       delivery_mode: 'online',
       is_available: true,
+      delivery_days_min: null,
+      delivery_days_max: null,
+      revisions_included: null,
+      deliverables: null,
+      exclusions: null,
+      skills: [],
     },
   });
 });
@@ -54,6 +61,23 @@ test('service payload maps a positive fixed price and rejects invalid prices', (
   }
   assert.throws(() => buildV2ServicePayload({ title: 'Web', description: 'Website development service', category: 'Development', priceFrom: 10, pricingType: 'free' }), /free/i);
   assert.throws(() => buildV2ServicePayload({ title: 'Web', description: 'Website development service', category: '', priceFrom: 0 }), /category/i);
+});
+
+test('service payload supports negotiable pricing and expanded nullable details', () => {
+  const payload = buildV2ServicePayload({
+    title: 'Portfolio review', description: 'I can review student portfolio websites.', category: 'Design',
+    pricingType: 'negotiable', priceFrom: null, currency: 'USD', deliveryMode: 'hybrid',
+    deliveryDaysMin: 2, deliveryDaysMax: 5, revisionsIncluded: 1,
+    deliverables: 'Written review', exclusions: 'Implementation work', skills: ['UX', '  UX ', 'Research'], isAvailable: false,
+  });
+  assert.deepEqual(payload.details, {
+    pricing_type: 'negotiable', price_amount: null, currency: 'USD', delivery_mode: 'hybrid', is_available: false,
+    delivery_days_min: 2, delivery_days_max: 5, revisions_included: 1,
+    deliverables: 'Written review', exclusions: 'Implementation work', skills: ['UX', 'Research'],
+  });
+  assert.throws(() => buildV2ServicePayload({ title:'Service',description:'A valid service description',category:'Design',pricingType:'fixed',priceFrom:null }), /price/i);
+  assert.throws(() => buildV2ServicePayload({ title:'Service',description:'A valid service description',category:'Design',priceFrom:10,deliveryDaysMin:5,deliveryDaysMax:2 }), /maximum/i);
+  assert.throws(() => buildV2ServicePayload({ title:'Service',description:'A valid service description',category:'Design',priceFrom:10,revisionsIncluded:-1 }), /revisions/i);
 });
 
 test('service submission shares an in-flight promise and invokes the operation once', async () => {
@@ -84,4 +108,14 @@ test('submission errors are propagated and a safe retry can run', async () => {
   let retried = false;
   assert.equal(await runSingleFlight(lock, async () => { retried = true; return 'confirmed'; }), 'confirmed');
   assert.equal(retried, true);
+});
+
+test('service publishing errors preserve Supabase diagnostics in development and show safe actionable messages', () => {
+  const databaseError = { code: 'P0001', message: 'Unsupported detail field', details: 'private database detail', hint: 'internal hint' };
+  assert.deepEqual(servicePublishingDiagnostic(databaseError), databaseError);
+  assert.match(servicePublishingErrorMessage(databaseError), /server update/i);
+  assert.equal(servicePublishingErrorMessage({ code: '42501', message: 'permission denied' }), 'Your account cannot publish this service.');
+  assert.equal(servicePublishingErrorMessage({ code: 'P0001', message: 'Invalid pricing amount' }), 'Enter a valid price and currency.');
+  assert.equal(servicePublishingErrorMessage({ code: 'PGRST301', message: 'JWT expired' }), 'Please sign in to publish your service.');
+  assert.equal(servicePublishingErrorMessage({ code: 'XX000', message: 'internal database error' }), 'Service publishing failed. Please try again.');
 });

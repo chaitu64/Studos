@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -35,6 +35,10 @@ export default function StudentServiceDetailsScreen() {
   const [focusedControl, setFocusedControl] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [requestMessage, setRequestMessage] = useState("I'm interested in your service. Can we discuss the details?");
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [detailTab, setDetailTab] = useState<'work' | 'details' | 'trust'>('work');
   const [bookmarkScale] = useState(() => new Animated.Value(1));
   const requestKey = `${id || ''}:${retryKey}`;
   const requestState = loadState?.key === requestKey ? loadState : null;
@@ -112,13 +116,25 @@ export default function StudentServiceDetailsScreen() {
       if (error) throw error;
       if (!user) throw new Error('Sign in to contact this provider.');
       if (user.id === item.provider.id) throw new Error('You cannot message yourself.');
-      router.push({ pathname: '/messages', params: { recipient: item.provider.id, intro: `Hi, I’m interested in your service: ${item.title}.` } });
+      if (item.source !== 'v2') throw new Error('Interest requests are available for V2 services only.');
+      setRequestOpen(true);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Please try again.';
       Alert.alert('Could not contact provider', message);
     } finally {
       setBusyAction(null);
     }
+  };
+  const sendInterestRequest = async () => {
+    if (!item || requestBusy || !requestMessage.trim()) return;
+    setRequestBusy(true);
+    try {
+      await studentServicesService.createInterestRequest(item.id, requestMessage);
+      setRequestOpen(false);
+      setToastMessage('Interest request sent · pending provider response');
+    } catch (cause) {
+      Alert.alert('Request not sent', cause instanceof Error ? cause.message : 'Please try again.');
+    } finally { setRequestBusy(false); }
   };
 
   const edit = () => {
@@ -246,7 +262,7 @@ export default function StudentServiceDetailsScreen() {
         {busyAction === 'contact'
           ? <ActivityIndicator size="small" color={DetailColors.textPrimary} />
           : <Ionicons name="chatbubble-outline" size={18} color={DetailColors.textPrimary} />}
-        <Text style={styles.primaryButtonText}>{busyAction === 'contact' ? 'Opening chat…' : 'Contact Student'}</Text>
+        <Text style={styles.primaryButtonText}>{busyAction === 'contact' ? 'Opening request…' : 'Interested'}</Text>
       </Pressable>
     )
   ) : null;
@@ -344,7 +360,19 @@ export default function StudentServiceDetailsScreen() {
                     </View>
                   ) : null}
                 </View>
-                {providerContent}
+                <View style={styles.detailTabs}>{(['work', 'details', 'trust'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: detailTab === tab }} onPress={() => setDetailTab(tab)} style={[styles.detailTab, detailTab === tab && styles.detailTabActive]}><Text style={[styles.detailTabText, detailTab === tab && styles.detailTabTextActive]}>{tab === 'work' ? 'Work' : tab === 'details' ? 'Details' : 'Trust'}</Text></Pressable>)}</View>
+                {detailTab === 'trust' ? providerContent : null}
+                {detailTab === 'work' ? <View style={styles.workEvidence}>
+                  {item.portfolioEvidence?.length ? item.portfolioEvidence.map((work) => <View key={work.id} style={styles.evidenceCard}><Ionicons name={work.contentType === 'achievement' ? 'trophy-outline' : 'briefcase-outline'} size={18} color={DetailColors.accent}/><View style={styles.evidenceCopy}><Text style={styles.evidenceTitle}>{work.title}</Text>{work.description ? <Text style={styles.detailValue}>{work.description}</Text> : null}{work.links.filter((url) => /^https?:\/\//i.test(url)).map((url) => <Pressable key={url} accessibilityRole="link" onPress={() => void Linking.openURL(url)}><Text style={styles.providerLink}>{url}</Text></Pressable>)}</View></View>) : <Text style={styles.detailValue}>No linked project or achievement evidence is available yet.</Text>}
+                </View> : null}
+                {detailTab === 'details' ? <View style={styles.detailSections}>
+                  <Text style={styles.detailValue}>Pricing: {item.pricingType || 'Not specified'}{price ? ` · ${item.currency || 'INR'} ${price}` : ''}</Text>
+                  <Text style={styles.detailValue}>Delivery: {item.deliveryMode || 'Not specified'}{item.deliveryDaysMin != null || item.deliveryDaysMax != null ? ` · ${item.deliveryDaysMin ?? item.deliveryDaysMax}–${item.deliveryDaysMax ?? item.deliveryDaysMin} days` : ''}</Text>
+                  {item.revisionsIncluded != null ? <Text style={styles.detailValue}>Revisions included: {item.revisionsIncluded}</Text> : null}
+                  {item.deliverables ? <Text style={styles.detailValue}>Deliverables: {item.deliverables}</Text> : null}
+                  {item.exclusions ? <Text style={styles.detailValue}>Exclusions: {item.exclusions}</Text> : null}
+                  {serviceSkills.length ? <Text style={styles.detailValue}>Skills: {serviceSkills.join(' · ')}</Text> : null}
+                </View> : null}
                 {isWide ? <View style={styles.desktopActions}>{saveButton}{primaryButton}</View> : null}
               </View>
             </View>
@@ -368,6 +396,9 @@ export default function StudentServiceDetailsScreen() {
           </View>
         </View>
       ) : null}
+      <Modal visible={requestOpen} transparent animationType="slide" onRequestClose={() => setRequestOpen(false)}>
+        <View style={styles.requestScrim}><View style={styles.requestSheet}><View style={styles.requestHeader}><Text style={styles.providerName}>Send interest request</Text><Pressable accessibilityRole="button" accessibilityLabel="Close request composer" onPress={() => setRequestOpen(false)}><Ionicons name="close" size={22} color={DetailColors.textMuted}/></Pressable></View><Text style={styles.detailValue}>Your request will remain pending until the provider responds. This does not start a conversation.</Text><TextInput accessibilityLabel="Interest request message" value={requestMessage} onChangeText={setRequestMessage} multiline maxLength={2000} placeholder="Write a message" placeholderTextColor={DetailColors.textMuted} style={styles.requestInput}/><Pressable accessibilityRole="button" disabled={requestBusy || !requestMessage.trim()} onPress={() => void sendInterestRequest()} style={[styles.primaryButton, (requestBusy || !requestMessage.trim()) && styles.disabledButton]}>{requestBusy ? <ActivityIndicator color={DetailColors.textPrimary}/> : <Text style={styles.primaryButtonText}>Send request</Text>}</Pressable></View></View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -386,6 +417,20 @@ const styles = StyleSheet.create({
   pageLayout: { width: '100%' },
   mainColumn: { minWidth: 0 },
   serviceOverview: { minWidth: 0 },
+  detailTabs: { flexDirection: 'row', gap: 8, marginTop: Spacing.xxl, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border },
+  detailTab: { minWidth: 72, minHeight: 42, justifyContent: 'center', alignItems: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  detailTabActive: { borderBottomColor: DetailColors.accent },
+  detailTabText: { color: DetailColors.textMuted, fontSize: Typography.subhead },
+  detailTabTextActive: { color: DetailColors.textPrimary, fontWeight: '600' },
+  workEvidence: { gap: Spacing.md, marginTop: Spacing.xl },
+  evidenceCard: { flexDirection: 'row', gap: Spacing.md, padding: Spacing.lg, borderRadius: BorderRadius.md, backgroundColor: DetailColors.surfaceSecondary },
+  evidenceCopy: { flex: 1, gap: Spacing.xs },
+  evidenceTitle: { color: DetailColors.textPrimary, fontSize: Typography.subhead, fontWeight: '600' },
+  detailSections: { gap: Spacing.md, marginTop: Spacing.xl },
+  requestScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' },
+  requestSheet: { gap: Spacing.lg, padding: Spacing.xxl, paddingBottom: Spacing.xxxl, borderTopLeftRadius: BorderRadius.lg, borderTopRightRadius: BorderRadius.lg, backgroundColor: DetailColors.surface },
+  requestHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  requestInput: { minHeight: 120, maxHeight: 200, color: DetailColors.textPrimary, textAlignVertical: 'top', padding: Spacing.md, borderWidth: 1, borderColor: DetailColors.border, borderRadius: BorderRadius.md, backgroundColor: DetailColors.background },
   sectionEyebrow: { marginBottom: Spacing.md, color: DetailColors.textMuted, fontSize: Typography.caption, fontWeight: '600', letterSpacing: 0.9 },
   providerSection: { marginTop: Spacing.xxxl },
   providerButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: Spacing.md, borderRadius: BorderRadius.xs },

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
-import { isV2Enabled } from '../../services/v2/core/v2FeatureFlags';
-import { v2ToolkitRepository, type ToolkitBookmarkCursor, type ToolkitCategory, type ToolkitCursor, type ToolkitReviewSummary, type ToolkitSearch, type ToolkitTool } from '../../services/v2/toolkit/v2ToolkitRepository';
+import { useAuth } from '../../../context/AuthContext';
+import { v2ToolkitRepository, type ToolkitBookmarkCursor, type ToolkitCategory, type ToolkitCursor, type ToolkitReviewSummary, type ToolkitSearch, type ToolkitTool } from '../../../services/v2/toolkit/v2ToolkitRepository';
 
 type ToolkitFilters = Pick<ToolkitSearch, 'search' | 'categoryId' | 'pricingModel' | 'freeOnly' | 'activeOfferOnly'>;
 
@@ -34,7 +33,6 @@ export function useV2Toolkit(filters: ToolkitFilters = {}) {
     setError(''); setCategoryError(''); setBookmarkError('');
     try {
       if (!accountId) throw new Error('Sign in to use the Student Toolkit.');
-      if (!isV2Enabled('V2_TOOLKIT')) throw new Error('The V2 Student Toolkit preview is disabled.');
       const [page, categoryRows] = await Promise.allSettled([
         v2ToolkitRepository.tools(JSON.parse(filterKey) as ToolkitFilters),
         v2ToolkitRepository.categories(),
@@ -63,7 +61,7 @@ export function useV2Toolkit(filters: ToolkitFilters = {}) {
   }, [accountId, load]);
 
   const loadMore = useCallback(async () => {
-    if (!accountId || loadedKey !== stateKey || !hasMore || !cursor || pageInFlight.current || !isV2Enabled('V2_TOOLKIT')) return;
+    if (!accountId || loadedKey !== stateKey || !hasMore || !cursor || pageInFlight.current) return;
     pageInFlight.current = true; setLoadingMore(true); setError('');
     const id = requestId.current;
     try {
@@ -118,7 +116,6 @@ export function useV2ToolDetails(toolId: string | null) {
     setLoading(true); setError(''); setBookmarkError(''); setReviews([]); setMyReview(null); setMyOffers([]); setMyOffersError(''); setReviewSummary(null); setBookmarked(false);
     try {
       if (!accountId) throw new Error('Sign in to view Toolkit details.');
-      if (!isV2Enabled('V2_TOOLKIT')) throw new Error('The V2 Student Toolkit preview is disabled.');
       if (!toolId) throw new Error('This Toolkit link is invalid.');
       const [toolResult, reviewResult, ownReview, ownOffers] = await Promise.all([
         v2ToolkitRepository.tool(toolId), v2ToolkitRepository.reviewPage(toolId), v2ToolkitRepository.myReview(toolId),
@@ -146,7 +143,7 @@ export function useV2ToolDetails(toolId: string | null) {
   }, [load]);
 
   const loadMoreReviews = useCallback(async () => {
-    if (!toolId || loadedKey !== stateKey || !reviewHasMore || !reviewCursor || reviewInFlight.current || !isV2Enabled('V2_TOOLKIT')) return;
+    if (!toolId || loadedKey !== stateKey || !reviewHasMore || !reviewCursor || reviewInFlight.current) return;
     reviewInFlight.current = true; setLoadingMoreReviews(true); setError(''); const id = requestId.current;
     try {
       const page = await v2ToolkitRepository.reviewPage(toolId, reviewCursor);
@@ -185,7 +182,6 @@ export function useV2SavedTools() {
     const id = ++requestId.current; setLoadedKey(stateKey); setTools([]); setCursor(null); setHasMore(false); setLoading(true); setError('');
     try {
       if (!accountId) throw new Error('Sign in to view saved tools.');
-      if (!isV2Enabled('V2_TOOLKIT')) throw new Error('The V2 Student Toolkit preview is disabled.');
       const page = await v2ToolkitRepository.savedTools();
       if (id !== requestId.current) return;
       setTools(page.items); setCursor(page.nextCursor); setHasMore(page.hasMore);
@@ -199,7 +195,7 @@ export function useV2SavedTools() {
     return () => { active = false; requestId.current += 1; inFlight.current = false; };
   }, [load]);
   const loadMore = useCallback(async () => {
-    if (loadedKey !== stateKey || !cursor || !hasMore || inFlight.current || !isV2Enabled('V2_TOOLKIT')) return;
+    if (loadedKey !== stateKey || !cursor || !hasMore || inFlight.current) return;
     inFlight.current = true; setLoadingMore(true); setError(''); const id = requestId.current;
     try {
       const page = await v2ToolkitRepository.savedTools(cursor);
