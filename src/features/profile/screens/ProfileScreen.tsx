@@ -8,7 +8,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Input } from '@/components/ui/Input';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { CommunityPost } from '@/types/index';
+import type { CommunityPost, StudentDirectoryProfile } from '@/types/index';
 import { postService } from '@/services/postService';
 import { Header } from '@/components/navigation/Header';
 import SearchableMultiSelect from '@/components/academic/SearchableMultiSelect';
@@ -434,7 +434,7 @@ export default function ProfileScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{['All', 'Ideas', 'Achievements', 'Posts', 'Problems', 'Help Needed', 'Services', 'PDFs', 'Polls', 'Teams', 'Collaborations', 'Contributions'].map((filter) => <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected: activeFilter === filter }} onPress={() => setActiveFilter(filter)} style={[styles.filterChip, activeFilter === filter && styles.filterChipActive]}><Text style={[styles.filterText, activeFilter === filter && styles.filterTextActive]}>{filter}</Text></Pressable>)}</ScrollView>
         {workLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{activityError ? <View style={styles.errorRow}><Text style={styles.error}>{activityError}</Text><Pressable accessibilityRole="button" onPress={() => void loadPortfolio()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
         {visibleActivityErrors.map(([key, message]) => <View key={key} style={styles.categoryError}><Text style={styles.error}>{key}: {message}</Text><Pressable accessibilityRole="button" hitSlop={8} onPress={() => void loadPortfolio(key === 'Resources' ? 'PDFs' : key === 'Help Needed' ? 'Help Needed' : key)}><Text style={styles.profileRetry}>Retry</Text></Pressable></View>)}
-        {visibleActivity.map((item) => <ActivityCard key={`${item.kind}:${item.id}`} item={item} viewerId={authenticatedId} onRefresh={loadPortfolio}/>)}
+        {visibleActivity.map((item) => <ActivityCard key={`${item.kind}:${item.id}`} item={item} viewerId={authenticatedId} fallbackAuthor={portfolioData?.profile} onRefresh={loadPortfolio}/>)}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Ideas') && portfolioData?.v2Pages.idea?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'idea'} onPress={() => void loadMoreV2Content('idea')} style={styles.moreButton}>{v2PageLoading === 'idea' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more ideas</Text>}</Pressable> : null}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Achievements') && portfolioData?.v2Pages.achievement?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'achievement'} onPress={() => void loadMoreV2Content('achievement')} style={styles.moreButton}>{v2PageLoading === 'achievement' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more achievements</Text>}</Pressable> : null}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'PDFs') && portfolioData?.v2Pages.resource?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'resource'} onPress={() => void loadMoreV2Content('resource')} style={styles.moreButton}>{v2PageLoading === 'resource' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more resources</Text>}</Pressable> : null}
@@ -445,7 +445,7 @@ export default function ProfileScreen() {
       </View> : null}
       {section === 'saved' ? <View style={styles.sectionBody}>
         {savedLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{savedErrors.length ? <View accessibilityRole="alert" style={styles.errorRow}><View style={styles.savedErrorDetails}><Text style={styles.error}>Some saved items could not be loaded.</Text>{savedErrors.map((error, index) => <Text key={`${index}:${error}`} style={styles.savedErrorDetail}>{error}</Text>)}</View><Pressable accessibilityRole="button" onPress={() => void loadSaved()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
-        {savedEntries.map((entry) => entry.kind === 'PDF' ? <ResourceCard key={entry.id} resource={entry.data as StudyResource} compact onOpen={entry.open} onBookmark={() => void removeBookmark(entry)}/> : <ActivityCard key={entry.id} item={{ id: entry.data.id, kind: entry.kind === 'Idea' ? 'idea' : entry.kind === 'Service' ? 'service' : entry.kind === 'Problem' ? 'problem' : entry.kind === 'Help Request' ? 'help' : 'post', title: entry.title, description: entry.description, createdAt: entry.data.createdAt || '', route: '', data: entry.data }} viewerId={authenticatedId} onOpen={entry.open} onRefresh={loadSaved}/>) }
+        {savedEntries.map((entry) => entry.kind === 'PDF' ? <ResourceCard key={entry.id} resource={entry.data as StudyResource} compact onOpen={entry.open} onBookmark={() => void removeBookmark(entry)}/> : <ActivityCard key={entry.id} item={{ id: entry.data.id, kind: entry.kind === 'Idea' ? 'idea' : entry.kind === 'Service' ? 'service' : entry.kind === 'Problem' ? 'problem' : entry.kind === 'Help Request' ? 'help' : 'post', title: entry.title, description: entry.description, createdAt: entry.data.createdAt || '', route: '', data: entry.data }} viewerId={authenticatedId} fallbackAuthor={portfolioData?.profile} onOpen={entry.open} onRefresh={loadSaved}/>) }
         {!savedLoading && !savedErrors.length && !savedEntries.length ? <Text style={styles.muted}>Nothing saved yet.</Text> : null}
       </View> : null}
       {section === 'pdfs' ? <View style={styles.sectionBody}>
@@ -462,12 +462,58 @@ export default function ProfileScreen() {
 }
 
 function SectionTitle({ title }: { title: string }) { return <Text style={styles.sectionTitle}>{title}</Text>; }
-function ActivityCard({ item, onRefresh, onOpen, viewerId }: { item: StudentActivityItem; onRefresh: () => Promise<void>; onOpen?: () => void; viewerId?: string }) {
+const activityPostTypes: Record<string, CommunityPost['type']> = {
+  achievement: 'achievement', event_collab: 'event_collab', help: 'event_collab', help_request: 'event_collab',
+  idea: 'idea', poll: 'poll', problem: 'question', project: 'project', question: 'question',
+  service: 'service', story: 'story', study_material: 'study_material', team_opening: 'event_collab',
+};
+
+function normalizeActivityPost(item: StudentActivityItem, fallbackAuthor?: StudentDirectoryProfile): CommunityPost {
+  const data = (item.data || {}) as Record<string, any>;
+  const rawAuthor = data.author && typeof data.author === 'object' ? data.author : {};
+  if (typeof rawAuthor.name === 'string' && typeof data.type === 'string' && typeof data.content === 'string') return data as CommunityPost;
+
+  const contentType = String(data.content_type || data.kind || data.type || item.category || 'story').toLowerCase();
+  const authorId = String(data.author_id || data.authorId || rawAuthor.id || fallbackAuthor?.authUserId || '');
+  const isFallbackAuthor = Boolean(fallbackAuthor && authorId === fallbackAuthor.authUserId);
+  const createdAt = String(data.published_at || data.created_at || data.createdAt || item.createdAt || '');
+  const metadata = data.metadata && typeof data.metadata === 'object' ? data.metadata : {};
+
+  return {
+    id: item.id,
+    type: activityPostTypes[contentType] || 'story',
+    title: typeof data.title === 'string' ? data.title : item.title,
+    content: typeof data.content === 'string' ? data.content : typeof data.description === 'string' ? data.description : item.description || '',
+    visibility: data.visibility === 'private' ? 'private' : 'public',
+    author: {
+      id: authorId,
+      ...(authorId ? { identity: { type: 'real' as const, id: authorId } } : {}),
+      name: isFallbackAuthor ? fallbackAuthor!.name : typeof rawAuthor.name === 'string' ? rawAuthor.name : 'STUDOS member',
+      avatar: isFallbackAuthor ? fallbackAuthor!.avatar : typeof rawAuthor.avatar === 'string' ? rawAuthor.avatar : '',
+      college: isFallbackAuthor ? fallbackAuthor!.college : typeof rawAuthor.college === 'string' ? rawAuthor.college : '',
+      role: isFallbackAuthor ? fallbackAuthor!.branch : typeof rawAuthor.role === 'string' ? rawAuthor.role : '',
+    },
+    createdAt,
+    createdAtTimestamp: Date.parse(createdAt) || 0,
+    tags: Array.isArray(data.tags) ? data.tags : [],
+    skills: Array.isArray(data.skills) ? data.skills : [],
+    links: Array.isArray(data.links) ? data.links : [],
+    attachments: Array.isArray(data.attachments) ? data.attachments : [],
+    images: Array.isArray(data.images) ? data.images : [],
+    metadata: { ...metadata, v2Preview: data.source === 'v2' || Boolean(data.content_type || data.authorId), v2ContentType: contentType },
+    likesAvailable: false,
+    commentsAvailable: false,
+    savesAvailable: false,
+  };
+}
+
+function ActivityCard({ item, onRefresh, onOpen, viewerId, fallbackAuthor }: { item: StudentActivityItem; onRefresh: () => Promise<void>; onOpen?: () => void; viewerId?: string; fallbackAuthor?: StudentDirectoryProfile }) {
   const act = async (action: () => Promise<unknown>) => { try { await action(); await onRefresh(); } catch (cause) { Alert.alert('Could not update activity', cause instanceof Error ? cause.message : 'Please try again.'); } };
   const open = () => onOpen ? onOpen() : item.resource ? router.push(resourceReaderRoute(item.resource) as never) : router.push(item.route as never);
   if (item.kind === 'resource' && item.resource) return <ResourceCard resource={item.resource} compact onOpen={open} onBookmark={() => void act(() => saveResource(item.resource!.id, !item.resource!.isBookmarked, item.resource!.source === 'v2' ? 'v2' : 'legacy'))}/>;
   if (['idea', 'post', 'problem', 'help', 'service'].includes(item.kind) && item.data) {
-    const entry = { kind: item.kind, id: item.id, createdAt: item.createdAt, data: item.data } as HomeFeedEntry;
+    const data = item.kind === 'post' ? normalizeActivityPost(item, fallbackAuthor) : item.data;
+    const entry = { kind: item.kind, id: item.id, createdAt: item.createdAt, data } as HomeFeedEntry;
     return <HomeFeedItem entry={entry} onOpen={open} onAuthor={() => router.push('/(tabs)/profile' as never)}
       onSpark={item.kind === 'idea' && item.data.source !== 'v2' ? () => void act(() => toggleIdeaSpark(item.id)) : undefined}
       onSaveIdea={item.kind === 'idea' && item.data.source !== 'v2' ? () => void act(() => toggleIdeaSave(item.id)) : undefined}
