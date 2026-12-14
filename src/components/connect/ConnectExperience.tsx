@@ -46,7 +46,7 @@ export default function ConnectExperience() {
   const [serviceState, setServiceState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [serviceError, setServiceError] = useState('');
   const [section, setSection] = useState<Section>(routeParams.section === 'teammates' || routeParams.section === 'roles' ? 'teammates' : 'services');
-  const initialCategory: 'find' | 'roles' | 'talent' = ['roles', 'teammates'].includes(routeParams.section || '') ? 'roles' : ['talent', 'people'].includes(routeParams.section || '') ? 'talent' : 'find';
+  const initialCategory: 'ideas' | 'find' | 'roles' | 'talent' = ['roles', 'teammates'].includes(routeParams.section || '') ? 'roles' : ['talent', 'people'].includes(routeParams.section || '') ? 'talent' : ['services', 'find'].includes(routeParams.section || '') ? 'find' : 'ideas';
   const [requested, setRequested] = useState<string[]>([]);
   const [requestItem, setRequestItem] = useState<DiscoveryItem | null>(null);
   const [message, setMessage] = useState('');

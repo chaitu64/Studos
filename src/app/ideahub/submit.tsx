@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
 import { Input } from '../../components/ui/Input';
@@ -52,7 +52,8 @@ const AVAILABLE_ROLES: StudentRole[] = [
 ];
 
 export default function SubmitIdeaScreen() {
-  const v2Mode = isV2Enabled('V2_IDEA_HUB') || isV2Enabled('V2_HOME_FEED');
+  const routeParams = useLocalSearchParams<{ source?: string }>();
+  const v2Mode = routeParams.source === 'v2' || isV2Enabled('V2_IDEA_HUB') || isV2Enabled('V2_HOME_FEED');
   const v2Draft = useRef(new V2ContentDraft());
   const { submitIdea } = useApp();
   const { width } = useWindowDimensions();
@@ -172,13 +173,14 @@ export default function SubmitIdeaScreen() {
     setIsSubmitting(true);
     try {
       if (v2Mode) {
-        if (selectedRoles.length || roleDraft.trim()) throw new Error('Required roles cannot be saved to V2 yet. Remove selected roles to publish.');
+        const roles = addUniqueStrings(selectedRoles, [roleDraft]);
+        if (roles.length > 30 || roles.some((role) => role.trim().length < 1 || role.trim().length > 120)) throw new Error('Use up to 30 roles, with each role between 1 and 120 characters.');
         const id = await v2Draft.current.submit({
           kind: 'idea', title: title.trim(),
           description: tagline.trim() || proposedSolution.trim() || problemStatement.trim(),
           visibility: visibility === 'private' ? 'private' : 'public',
           details: { problem_statement: problemStatement.trim(), proposed_solution: proposedSolution.trim(),
-            target_audience: targetAudience.trim(), stage: stage.toLowerCase(), collaboration_open: true },
+            target_audience: targetAudience.trim(), stage: stage.toLowerCase(), collaboration_open: true, roles_needed: roles },
           tags: [category, stage], skills: parsedSkills, skillRelationship: 'required', links: parsed.links,
         });
         router.replace({ pathname: '/v2-content/[id]', params: { id } } as never);
@@ -444,7 +446,7 @@ export default function SubmitIdeaScreen() {
 
                   <View style={styles.fieldSection}>
                     <Text style={styles.fieldLabel}>Looking for</Text>
-                    {v2Mode ? <Text style={styles.helperText}>V2 cannot save structured roles or team size yet. Leave roles unselected to publish.</Text> : null}
+                    {v2Mode ? <Text style={styles.helperText}>Choose the roles you hope to collaborate with. These appear on your public idea card.</Text> : null}
                     <View style={styles.rolesGrid}>
                       {AVAILABLE_ROLES.map((role) => {
                         const selected = selectedRoles.includes(role);
