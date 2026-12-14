@@ -42,10 +42,6 @@ export async function getStudyResourceByDriveId(rawUrl: string, excludeResourceI
   return match ? fetchResource(match.content_id) : null;
 }
 
-export async function createStudyResource(input: ResourceInput): Promise<StudyResource> {
-  void input;
-  throw new Error('New academic resources must be submitted through the V2 resource form. V1 resource creation is disabled.');
-}
 
 export async function listStudyHubPdfPage(options: StudyResourceFilters = {}): Promise<StudyResourcePage> {
   if (options.ids?.length === 0) return { items: [], total: 0, hasMore: false, rawCount: 0 };

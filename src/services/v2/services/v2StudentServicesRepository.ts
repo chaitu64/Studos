@@ -1,4 +1,4 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { notifySavedContentChanged } from '../../shared/events/savedContentEvents';
 import { v2ReadRepository } from '../core/v2ReadRepository';
@@ -10,7 +10,7 @@ import { resolveV2ServiceCategoryById } from './v2ServiceCategory.mjs';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type Detail = Tables<{ schema: 'studos_v2' }, 'service_details'>;
-type Profile = Tables<'profiles'>;
+type Profile = Tables<{ schema: 'studos_v2' }, 'profiles'>;
 type Category = Tables<{ schema: 'studos_v2' }, 'categories'>;
 type ServiceContent = Content & { service_details: Detail | Detail[] };
 export type V2ServiceCategory = Pick<Category, 'id' | 'name' | 'slug' | 'parent_id'>;
@@ -155,7 +155,7 @@ export type V2ServiceInput = {
   evidenceIds?: string[];
 };
 
-export type V2ServiceEvidenceOption = { id: string; title: string; contentType: 'project' | 'achievement'; createdAt: string };
+type V2ServiceEvidenceOption = { id: string; title: string; contentType: 'project' | 'achievement'; createdAt: string };
 export type V2ServiceRequest = {
   id: string; serviceContentId: string; requesterId: string; message: string; status: 'pending' | 'accepted' | 'declined' | 'cancelled';
   createdAt: string; respondedAt: string | null; serviceTitle: string; serviceId: string; counterparty: StudentSpotlight;

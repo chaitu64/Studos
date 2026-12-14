@@ -1,6 +1,6 @@
-import type { ToolkitOffer, ToolkitTool } from './v2ToolkitRepository';
+import type { ToolkitOffer } from './v2ToolkitRepository';
 
-export type ToolkitOfferStatus = 'active' | 'expired' | 'no_expiration_date';
+type ToolkitOfferStatus = 'active' | 'expired' | 'no_expiration_date';
 
 export function safeExternalUrl(value: string | null | undefined): string | null {
   if (!value?.trim()) return null;
@@ -21,8 +21,4 @@ export function toolkitOfferStatus(offer: ToolkitOffer, now = Date.now()): Toolk
   if (!offer.expires_at) return 'no_expiration_date';
   const expires = Date.parse(offer.expires_at);
   return Number.isFinite(expires) && expires > now ? 'active' : 'expired';
-}
-
-export function visibleOffers(tool: ToolkitTool, now = Date.now()): ToolkitOffer[] {
-  return tool.activeOffers.filter((offer) => offer.verification_status === 'verified' && toolkitOfferStatus(offer, now) !== 'expired');
 }

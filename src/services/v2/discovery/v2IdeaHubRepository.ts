@@ -1,4 +1,4 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { formatStudentName } from '../../../utils/studentName';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';

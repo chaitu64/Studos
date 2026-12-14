@@ -1,14 +1,14 @@
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 
-export type OpenToTeamsProfile = {
+type OpenToTeamsProfile = {
   user_id: string; headline: string; introduction: string; desired_roles: string[]; skills: string[];
   interests: string[]; collaboration_preferences: string[]; hours_per_week_min: number | null;
   hours_per_week_max: number | null; available_from: string | null; available_until: string | null;
   hackathon_experience: string | null; contribution_preferences: string | null; discoverable: boolean; updated_at: string;
 };
 export type OpenToTeamsProfileInput = Omit<OpenToTeamsProfile, 'user_id' | 'updated_at'>;
-export type OpenToTeamsEvidence = { id: string; title: string; description: string; kind: 'project'|'achievement'; links: string[] };
+type OpenToTeamsEvidence = { id: string; title: string; description: string; kind: 'project'|'achievement'; links: string[] };
 export type OpenToTeamsPerson = OpenToTeamsProfile & {
   name: string; avatar: string; college: string; branch: string; degree: string; githubUrl?: string;
   portfolioUrl?: string; evidence: OpenToTeamsEvidence[];

@@ -1,11 +1,11 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type ResourceDetail = Tables<{ schema: 'studos_v2' }, 'resource_details'>;
 type Attachment = Tables<{ schema: 'studos_v2' }, 'attachments'>;
-type Institution = Tables<'institutions'>;
+type Institution = Tables<{ schema: 'studos_v2' }, 'institutions'>;
 
 export type V2AcademicResourceRow = {
   content: Content;
@@ -15,7 +15,7 @@ export type V2AcademicResourceRow = {
   bookmarked: boolean;
 };
 
-export type V2AcademicResourceFilters = {
+type V2AcademicResourceFilters = {
   id?: string;
   ids?: string[];
   ownerId?: string;
@@ -31,7 +31,7 @@ export type V2AcademicResourceFilters = {
   limit?: number;
 };
 
-export type V2AcademicResourcePage = {
+type V2AcademicResourcePage = {
   rows: V2AcademicResourceRow[];
   total: number;
   hasMore: boolean;

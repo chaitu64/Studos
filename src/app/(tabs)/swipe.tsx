@@ -1,3 +1,3 @@
-import ConnectExperience from '../../components/connect/ConnectExperience';
+import ConnectExperience from '@/features/connect/screens/ConnectScreen';
 
 export default ConnectExperience;

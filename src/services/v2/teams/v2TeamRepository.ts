@@ -1,4 +1,4 @@
-import type { Json, Tables } from '../../../../report/database.generated';
+import type { Json, Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 

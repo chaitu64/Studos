@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing } from '../../constants/theme';
-import { MyTeamsExperience } from '../../components/connect/MyTeamsExperience';
+import { MyTeamsExperience } from '../../features/connect/components/MyTeamsExperience';
 
 export default function MyTeamsScreen() {
   return <SafeAreaView style={styles.safe} edges={['top']}>

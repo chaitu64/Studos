@@ -9,7 +9,7 @@ import { Colors, Spacing, Typography } from '../constants/theme';
 const features = [
   { icon: 'people-outline' as const, title: 'Meet your people', detail: 'Find teammates and collaborators across campuses.' },
   { icon: 'bulb-outline' as const, title: 'Build together', detail: 'Share ideas, projects, and problems worth solving.' },
-  { icon: 'compass-outline' as const, title: "Discover what's next", detail: 'Find learning resources and relevant opportunities.' },
+  { icon: 'compass-outline' as const, title: "Discover what's next", detail: 'Find learning resources and teammates.' },
 ];
 
 export default function WelcomeScreen() {

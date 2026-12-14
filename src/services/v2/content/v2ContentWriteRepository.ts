@@ -1,6 +1,6 @@
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
-import type { Database } from '../../../../report/database.generated';
+import type { Database } from '../../../types/v2Database.generated';
 import { requireV2WriteAuthority, type V2WriteDomain } from '../core/v2WriteAuthority';
 
 type Kind = Database['studos_v2']['Enums']['content_kind'];

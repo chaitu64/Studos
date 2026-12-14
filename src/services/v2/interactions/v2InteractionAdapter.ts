@@ -1,6 +1,6 @@
 import { v2InteractionRepository } from './v2InteractionRepository';
 
-export type ContentSource = 'legacy' | 'v2';
+type ContentSource = 'legacy' | 'v2';
 export type RoutedContent = { source: ContentSource; id: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

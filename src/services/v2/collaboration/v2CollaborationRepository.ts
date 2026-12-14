@@ -1,11 +1,10 @@
-import type { Tables } from '../../../../report/database.generated';
+import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { V2_COLLABORATION_DATABASE_WRITES_APPROVED } from './v2CollaborationFlags';
 
 type RequestRow = Tables<{ schema: 'studos_v2' }, 'collaboration_requests'>;
 type ContentRow = Tables<{ schema: 'studos_v2' }, 'contents'>;
-export type CollaborationStatus = RequestRow['status'];
 export type CollaborationTargetType = 'idea' | 'project' | 'team_opening';
 export type CollaborationTarget = { source: 'v2'; id: string; contentType: CollaborationTargetType };
 export type CollaborationRequest = Pick<RequestRow, 'id' | 'content_id' | 'content_type' | 'applicant_id' | 'requested_role' | 'message' | 'status' | 'created_at' | 'responded_at' | 'reviewed_by' | 'availability_confirmed' | 'terms_acknowledged' | 'applicant_evidence_url'>;
@@ -30,12 +29,12 @@ export type PublicApplicantProfile = {
   studyYear: string | null;
   publicProfileSkills: string[];
 };
-export type CollaborationPage = { rows: CollaborationRequest[]; next: { createdAt: string; id: string } | null; hasMore: boolean };
+type CollaborationPage = { rows: CollaborationRequest[]; next: { createdAt: string; id: string } | null; hasMore: boolean };
 export type ConfirmedCollaborator = { userId: string; role: string | null; joinedAt: string | null; relationship: 'content_collaborator' | 'team_member' };
-export type CollaborationInvalidation = { accountId: string; source: 'v2'; targetId?: string; requestId?: string };
+type CollaborationInvalidation = { accountId: string; source: 'v2'; targetId?: string; requestId?: string };
 export type ProfileCollaborationCursor = { joinedAt: string; contentId: string };
-export type ProfileCollaboration = { contentId: string; contentType: 'idea' | 'project'; title: string; description: string; role: string | null; joinedAt: string; source: 'v2'; route: string };
-export type ProfileCollaborationPage = { rows: ProfileCollaboration[]; nextCursor: ProfileCollaborationCursor | null; hasMore: boolean };
+type ProfileCollaboration = { contentId: string; contentType: 'idea' | 'project'; title: string; description: string; role: string | null; joinedAt: string; source: 'v2'; route: string };
+type ProfileCollaborationPage = { rows: ProfileCollaboration[]; nextCursor: ProfileCollaborationCursor | null; hasMore: boolean };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const pageSize = 30;

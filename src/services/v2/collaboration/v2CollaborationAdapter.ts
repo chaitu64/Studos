@@ -1,10 +1,10 @@
 import { v2CollaborationRepository, type CollaborationTarget, type CollaborationTargetType } from './v2CollaborationRepository';
 
-export type CollaborationSource = 'v2' | 'legacy';
+type CollaborationSource = 'v2' | 'legacy';
 export type CollaborationRoute = { source: CollaborationSource; id: string; contentType?: CollaborationTargetType };
 
 /** Rejects legacy labels and unwraps the explicit V2 IDs used by Connect cards. */
-export function collaborationTarget(route: CollaborationRoute): CollaborationTarget {
+function collaborationTarget(route: CollaborationRoute): CollaborationTarget {
   if (route.source !== 'v2') throw new Error('Legacy collaboration IDs cannot be used by V2 services.');
   const id = route.id.startsWith('opening:v2:') ? route.id.slice('opening:v2:'.length)
     : route.id.startsWith('v2:') ? route.id.slice(3) : route.id;

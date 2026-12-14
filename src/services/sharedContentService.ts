@@ -98,7 +98,6 @@ export const sharedContentService = {
     if (!user) throw new Error('Sign in to view saved content.');
     return getSavedIdeaIds(user.id);
   },
-  async toggleSavedOpportunity(_id: string): Promise<boolean> { throw new Error('Saved opportunities are unavailable until a V2 bookmark contract is deployed.'); },
   async ideaComments(ideaId: string) {
     const rows = await getIdeaComments(ideaId);
     return rows.map((row) => ({ id: row.id, userId: row.authorId, userName: row.authorName, userAvatar: row.avatarUrl || '', userRole: row.branch || '', content: row.body, createdAt: row.createdAt, likes: 0 }));

@@ -1,4 +1,4 @@
-import type { Database, Tables } from '../../../../report/database.generated';
+import type { Database, Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { V2_TOOLKIT_DATABASE_WRITES_APPROVED, V2_TOOL_SUBMISSION_DATABASE_WRITES_APPROVED, V2_TOOL_EDIT_DATABASE_WRITES_APPROVED, V2_TOOL_OFFER_DATABASE_WRITES_APPROVED, assertV2ToolkitWritesBlocked } from './v2ToolkitFlags';
@@ -18,12 +18,12 @@ export type ToolkitTool = Pick<ToolRow, 'id' | 'name' | 'slug' | 'description' |
   activeOffers: ToolkitOffer[];
 };
 export type ToolkitOffer = Pick<OfferRow, 'id' | 'tool_id' | 'title' | 'description' | 'eligibility' | 'redemption_url' | 'expires_at' | 'last_verified_at' | 'verification_status'>;
-export type ToolkitOfferSubmission = ToolkitOffer & { submitted_by: string; tool_name: string | null };
-export type ToolkitReview = Pick<ReviewRow, 'id' | 'tool_id' | 'author_id' | 'rating' | 'use_case' | 'review_text' | 'status' | 'created_at' | 'updated_at'>;
+type ToolkitOfferSubmission = ToolkitOffer & { submitted_by: string; tool_name: string | null };
+type ToolkitReview = Pick<ReviewRow, 'id' | 'tool_id' | 'author_id' | 'rating' | 'use_case' | 'review_text' | 'status' | 'created_at' | 'updated_at'>;
 export type ToolkitReviewSummary = Database['studos_v2']['Functions']['get_tool_review_summaries']['Returns'][number];
-export type ToolkitToolPage = { items: ToolkitTool[]; nextCursor: ToolkitCursor | null; hasMore: boolean };
-export type ToolkitReviewPage = { items: ToolkitReview[]; nextCursor: ToolkitCursor | null; hasMore: boolean };
-export type ToolkitSavedPage = { items: ToolkitTool[]; nextCursor: ToolkitBookmarkCursor | null; hasMore: boolean };
+type ToolkitToolPage = { items: ToolkitTool[]; nextCursor: ToolkitCursor | null; hasMore: boolean };
+type ToolkitReviewPage = { items: ToolkitReview[]; nextCursor: ToolkitCursor | null; hasMore: boolean };
+type ToolkitSavedPage = { items: ToolkitTool[]; nextCursor: ToolkitBookmarkCursor | null; hasMore: boolean };
 export type ToolkitSearch = {
   search?: string;
   categoryId?: string | null;

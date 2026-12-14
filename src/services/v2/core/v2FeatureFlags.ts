@@ -6,7 +6,7 @@
  */
 const v2DefaultOn = (name: string) => process.env[`EXPO_PUBLIC_${name}`] !== 'false';
 
-export const v2FeatureFlags = Object.freeze({
+const v2FeatureFlags = Object.freeze({
   V2_HOME_FEED: v2DefaultOn('V2_HOME_FEED'),
   V2_ACADEMIC_RESOURCES: v2DefaultOn('V2_ACADEMIC_RESOURCES'),
   V2_IDEA_HUB: v2DefaultOn('V2_IDEA_HUB'),
@@ -17,7 +17,7 @@ export const v2FeatureFlags = Object.freeze({
   V2_DIAGNOSTICS: __DEV__ && process.env.EXPO_PUBLIC_V2_DIAGNOSTICS === 'true',
 } as const);
 
-export type V2FeatureFlag = keyof typeof v2FeatureFlags;
+type V2FeatureFlag = keyof typeof v2FeatureFlags;
 
 export function isV2Enabled(flag: V2FeatureFlag): boolean {
   return v2FeatureFlags[flag];
