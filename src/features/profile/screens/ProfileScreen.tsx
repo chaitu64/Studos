@@ -234,10 +234,14 @@ export default function ProfileScreen() {
   const loadSaved = useCallback(async () => {
     if (!authenticatedId) return;
     setSavedLoading(true); setSavedErrors([]);
-    const results = await Promise.allSettled([Promise.resolve([]), listSavedResources(), isV2Enabled('V2_IDEA_HUB') ? v2IdeaHubRepository.savedRows() : studentIdeaBookmarksService.savedRows(), studentServicesService.savedRows(), studentCommunityService.savedHelpRows(), v2InteractionRepository.savedContent()]);
+    const results = await Promise.allSettled([Promise.resolve([]), listSavedResources(), isV2Enabled('V2_IDEA_HUB') ? v2IdeaHubRepository.savedRows() : studentIdeaBookmarksService.savedRows(), studentServicesService.savedRows(), Promise.resolve([]), studentCommunityService.savedHelpRows(), v2InteractionRepository.savedContent()]);
     const failures: string[] = [];
     const value = <T,>(index: number, source: string, migrationHint: string, fallback: T): T => {
       const result = results[index];
+      if (!result) {
+        failures.push(`${source} could not be loaded because its result was unavailable.`);
+        return fallback;
+      }
       if (result.status === 'fulfilled') return result.value as T;
       failures.push(formatSavedContentLoadError(source, result.reason, migrationHint));
       return fallback;
