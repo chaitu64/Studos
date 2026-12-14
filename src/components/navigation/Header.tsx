@@ -38,7 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const unread = conversations.reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
   const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1;
-  const actionGap = 0;
+  const actionGap = 4;
   const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;
   const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
   const actionButtonWidth = searchPosition === 'right'
@@ -90,8 +90,8 @@ export const Header: React.FC<HeaderProps> = ({
 
         <View style={[styles.actionsRight, searchPosition === 'right' && styles.actionsRightSpaced]}>
           {searchPosition === 'right' ? searchAction : null}
-          {onTeammatesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Teammates" style={[styles.iconBtn, actionButtonStyle]} onPress={onTeammatesPress}><Ionicons name="people-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
-          {onServicesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Services" style={[styles.iconBtn, actionButtonStyle]} onPress={onServicesPress}><Ionicons name="briefcase-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
+          {onTeammatesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Teammates" style={[styles.iconBtn, actionButtonStyle]} hitSlop={searchPosition === 'right' ? actionHitSlop : undefined} onPress={onTeammatesPress}><Ionicons name="people-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
+          {onServicesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open student services" style={[styles.iconBtn, actionButtonStyle]} hitSlop={searchPosition === 'right' ? actionHitSlop : undefined} onPress={onServicesPress}><Ionicons name="briefcase-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
           {showChats ? <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={unread ? `Chats, ${unread} unread messages` : 'Chats'}
@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
   },
   topBarCompact: { marginBottom: 0 },
   brandOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', zIndex: 0 },
-  actionsLeft: { flexDirection: 'row', alignItems: 'center', gap: 2, zIndex: 1 },
+  actionsLeft: { flexDirection: 'row', alignItems: 'center', gap: 4, zIndex: 1 },
   brandContainer: {
     minHeight: 44,
     flexDirection: 'row',
@@ -180,10 +180,10 @@ const styles = StyleSheet.create({
   actionsRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 4,
     zIndex: 1,
   },
-  actionsRightSpaced: { gap: 0 },
+  actionsRightSpaced: { gap: 4 },
   iconBtn: {
     width: 44,
     height: 44,

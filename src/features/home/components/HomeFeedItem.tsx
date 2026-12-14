@@ -64,15 +64,8 @@ function readableType(entry: HomeFeedEntry) {
   return labels[entry.data.type] || 'Post';
 }
 
-function categoryTone(entry: HomeFeedEntry) {
-  const label = readableType(entry);
-  if (label === 'Idea') return { color: Colors.accentPurple };
-  if (label === 'Problem') return { color: Colors.accentAmber };
-  if (label === 'Build') return { color: Colors.accentCyan };
-  if (label === 'Help Needed') return { color: Colors.primary };
-  if (label === 'Resource' || label === 'Service') return { color: Colors.info };
-  if (label === 'Poll') return { color: Colors.accentPurple };
-  return { color: Colors.textMuted };
+function categoryTone() {
+  return { color: Colors.primary };
 }
 
 function categoryIcon(entry: HomeFeedEntry): React.ComponentProps<typeof Ionicons>['name'] {
@@ -88,6 +81,7 @@ function categoryIcon(entry: HomeFeedEntry): React.ComponentProps<typeof Ionicon
 export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
   const { width } = useWindowDimensions();
   const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
+  const [measuredDescription, setMeasuredDescription] = useState<{ text: string; lineCount: number } | null>(null);
   const idea = entry.kind === 'idea' ? entry.data : null;
   const post = entry.kind === 'post' ? entry.data : null;
   const v2Record = Boolean(post?.metadata?.v2Preview === true || idea?.source === 'v2');
@@ -118,12 +112,12 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
 
   const title = idea?.title || post?.title || communityRecord?.title || service?.title || '';
   const description = idea?.description || (post?.type === 'poll' && post.content.trim() === post.title.trim() ? '' : post?.content) || communityRecord?.description || service?.description || '';
-  const longText = description.length > 220;
+  const longText = measuredDescription?.text === description && measuredDescription.lineCount > 4;
   const mediaWidth = Math.max(1, Math.min(width - 40, 788));
   const rawTags = idea?.tags || post?.tags || service?.skills || (entry.kind === 'problem' ? entry.data.tags : entry.kind === 'help' ? entry.data.skillsNeeded : []);
   const tagKeys = new Set<string>();
   const tags = rawTags.filter((tag) => { const key = tag.trim().replace(/^#/, '').toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
-  const tone = categoryTone(entry);
+  const tone = categoryTone();
   const isPrivate = idea?.visibility === 'private' || post?.visibility === 'private' || service?.visibility === 'private' || communityRecord?.visibility === 'private';
   const isSaved = v2Record ? interactions.bookmarked : savedOverride ?? (idea ? idea.isSavedByViewer : post ? Boolean(post.isSaved) : service ? Boolean(service.isSavedByViewer) : entry.kind === 'problem' ? Boolean(entry.data.engagement?.isSaved) : entry.kind === 'help' ? Boolean(entry.data.isSavedByViewer) : false);
   const reactionSelected = v2Record ? interactions.reaction : Boolean(post?.isLiked);
@@ -146,11 +140,43 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
     </View>
 
     <View style={styles.content}>
-      {title ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); onOpen(); }}><Text style={styles.title} numberOfLines={2}>{title}</Text></Pressable> : null}
+      {title ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); onOpen(); }}>
+          <Text style={styles.title}>{title}</Text>
+        </Pressable>
+      ) : null}
     </View>
-    {description ? <Text style={styles.description} numberOfLines={4}>
-      {description}{longText ? <Text accessibilityRole="link" onPress={(event) => { stop(event); onOpen(); }} style={styles.readMore}>  Read more</Text> : null}
-    </Text> : null}
+    {description ? <>
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={styles.descriptionMeasure}
+      >
+        <Text
+          style={styles.description}
+          numberOfLines={5}
+          onTextLayout={(event) => {
+            const lineCount = event.nativeEvent.lines.length;
+            setMeasuredDescription((current) => current?.text === description && current.lineCount === lineCount
+              ? current
+              : { text: description, lineCount });
+          }}
+        >
+          {description}
+        </Text>
+      </View>
+      <Text style={styles.description} numberOfLines={4}>{description}</Text>
+      {longText ? <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="See more"
+        accessibilityHint="Opens the full post"
+        onPress={(event) => { stop(event); onOpen(); }}
+        style={styles.seeMoreButton}
+      >
+        <Text style={styles.seeMore}>See more</Text>
+      </Pressable> : null}
+    </> : null}
     {service?.startingPrice != null ? <Text style={styles.attachmentMeta}>Starting at ₹{service.startingPrice.toLocaleString('en-IN')}</Text> : null}
 
     {post?.document ? <Pressable accessibilityRole="button" accessibilityLabel="Open attached study resource" onPress={(event) => { stop(event); onOpen(); }} style={styles.attachment}><Ionicons name="document-text-outline" size={18} color={Colors.textMuted}/><View style={styles.attachmentCopy}><Text numberOfLines={1} style={styles.attachmentTitle}>{post.document.fileName}</Text><Text numberOfLines={1} style={styles.attachmentMeta}>{post.document.subject}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable> : null}
@@ -236,7 +262,7 @@ function FeedActionRow({ children, layout = 'distributed', left, right }: { chil
 function Action({ label, icon, value, busy, selected, primary, showLabel = false, onPress }: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; value?: number | null; busy?: boolean; selected?: boolean; primary?: boolean; showLabel?: boolean; onPress?: () => void }) {
   if (!onPress) return null;
   return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label}${typeof value === 'number' && value > 0 ? `, ${value}` : ''}`} accessibilityState={{ selected, disabled: busy }} disabled={busy} onPress={(event) => { event.stopPropagation(); onPress(); }} style={[styles.action, !showLabel && styles.iconOnlyAction, primary && styles.primaryAction]}>
-    <View style={styles.actionIconSlot}><Ionicons name={icon} size={18} color={selected || primary ? Colors.primary : Colors.textMuted}/></View>
+    <View style={styles.actionIconSlot}><Ionicons name={icon} size={19} color={selected || primary ? Colors.primary : Colors.textMuted}/></View>
     {showLabel ? <Text style={[styles.actionLabel, (selected || primary) && styles.actionSelected]}>{label}</Text> : null}
     {typeof value === 'number' && value > 0 ? <Text numberOfLines={1} style={[styles.actionCount, (selected || primary) && styles.actionSelected]}>{value}</Text> : null}
   </TouchableOpacity>;
@@ -256,9 +282,11 @@ const styles = StyleSheet.create({
   privateBadge: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, borderRadius: 8, backgroundColor: Colors.surfaceElevated },
   privateText: { color: Colors.textMuted, fontSize: 9, fontWeight: Typography.semiBold },
   content: { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 3 },
-  title: { color: Colors.textPrimary, fontSize: 15, lineHeight: 21, fontWeight: Typography.semiBold },
-  description: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 2 },
-  readMore: { color: Colors.primary, fontWeight: Typography.medium },
+  title: { color: Colors.textPrimary, fontSize: 16, lineHeight: 23, fontWeight: Typography.semiBold },
+  description: { color: Colors.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 6 },
+  descriptionMeasure: { position: 'absolute', top: 0, left: 16, right: 16, opacity: 0 },
+  seeMoreButton: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingRight: 12 },
+  seeMore: { color: Colors.primary, fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },
   attachment: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, marginTop: 12, paddingHorizontal: 12, borderRadius: 8, backgroundColor: Colors.surfaceElevated },
   attachmentCopy: { flex: 1, minWidth: 0 }, attachmentTitle: { color: Colors.textPrimary, fontSize: 13, lineHeight: 18, fontWeight: Typography.medium }, attachmentMeta: { color: Colors.textMuted, fontSize: 12, lineHeight: 16 },
   resourceLink: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 2 }, resourceLinkText: { flex: 1, color: Colors.primary, fontSize: 12, lineHeight: 17 },
@@ -270,9 +298,9 @@ const styles = StyleSheet.create({
   distributedActions: { justifyContent: 'space-between' },
   splitActions: { justifyContent: 'space-between' },
   compactActions: { flexDirection: 'row', alignItems: 'center', gap: 0 },
-  action: { minWidth: 36, minHeight: 44, paddingHorizontal: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: 'transparent', borderWidth: 0 },
+  action: { minWidth: 44, minHeight: 44, paddingHorizontal: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: 'transparent', borderWidth: 0 },
   iconOnlyAction: { width: 44, minWidth: 44, maxWidth: 44, minHeight: 44, flexShrink: 0, justifyContent: 'flex-start' },
-  actionIconSlot: { width: 20, height: 22, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  actionIconSlot: { width: 22, height: 24, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   primaryAction: {},
   actionLabel: { color: Colors.textMuted, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
   actionCount: { minWidth: 18, maxWidth: 22, flexShrink: 1, color: Colors.textMuted, fontSize: 12, lineHeight: 16, textAlign: 'left' }, actionSelected: { color: Colors.primary },

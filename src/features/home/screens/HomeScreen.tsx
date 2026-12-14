@@ -527,7 +527,7 @@ export default function HomeScreen() {
   const visibleErrors = Object.entries(sourceErrors).filter(([source]) => v2Home || filter === 'All' || sourceMatchesFilter(source as FeedSource, filter));
   const listHeader = <View style={[styles.filterHeader, { maxWidth: Math.min(width, 840) }]}>
     <View style={styles.filterRow}>
-      <FlatList style={styles.filterList} horizontal data={FILTERS} keyExtractor={(item) => item} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: filter === item }} onPress={() => setFilter(item)} style={[styles.filter, filter === item && styles.filterSelected]}><Text style={[styles.filterText, filter === item && styles.filterTextSelected]}>{item}</Text></Pressable>} />
+      <FlatList style={styles.filterList} horizontal data={FILTERS} keyExtractor={(item) => item} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} renderItem={({ item }) => <Pressable accessibilityRole="tab" accessibilityState={{ selected: filter === item }} onPress={() => setFilter(item)} style={[styles.filter, filter === item && styles.filterSelected]}><Text style={[styles.filterText, filter === item && styles.filterTextSelected]}>{item}</Text></Pressable>} />
       {isV2Enabled('V2_TOOLKIT') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Student Toolkit" onPress={() => router.push('/toolkit' as never)} style={styles.createButton}><Ionicons name="grid-outline" size={17} color={Colors.primary}/><Text style={styles.createText}>Toolkit</Text></TouchableOpacity> : null}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create content" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.createButton}><Ionicons name="add" size={18} color={Colors.primary}/><Text style={styles.createText}>Create</Text></TouchableOpacity>
     </View>
@@ -597,12 +597,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   feedContent: { paddingBottom: 20, flexGrow: 1 },
   filterHeader: { width: '100%', alignSelf: 'center', backgroundColor: Colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
-  filterRow: { width: '100%', minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 },
+  filterRow: { width: '100%', minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 6 },
   filterList: { flex: 1, minWidth: 0 },
-  filters: { alignItems: 'center', gap: 4, paddingVertical: 8 },
-  filter: { minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8 },
-  filterSelected: { backgroundColor: Colors.primarySubtle, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.primaryBorder },
-  filterText: { color: Colors.textMuted, fontSize: 13, lineHeight: 18 },
+  filters: { alignItems: 'center', gap: 2, paddingVertical: 4 },
+  filter: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  filterSelected: { borderBottomColor: Colors.primary },
+  filterText: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },
   filterTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   createButton: { minHeight: 44, flexShrink: 0, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },
   createText: { color: Colors.primary, fontSize: 13, fontWeight: Typography.medium },
