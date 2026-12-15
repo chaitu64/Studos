@@ -12,7 +12,6 @@ import { useApp } from '@/context/AppContext';
 import type { StudentIdentity } from '@/types/index';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 import { validProfileUrl } from '@/data/profileOptions';
-import { fetchPublicRepositories, githubUsernameFromUrl, type GitHubRepository } from '@/services/shared/profiles/githubRepositoryService';
 import { HomeFeedItem, type HomeFeedEntry } from '@/features/home/components/HomeFeedItem';
 import { ResourceCard } from '@/features/study/components/ResourceCard';
 import { studentServicesService } from '@/services/studentServicesService';
@@ -24,7 +23,8 @@ import { problemInteractionService } from '@/services/problemInteractionService'
 import { studentCommunityService } from '@/services/studentCommunityService';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
-import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
+import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
+import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
 
 const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
 const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -40,12 +40,7 @@ export default function StudentPortfolioScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('All');
-  const [section, setSection] = useState<'stats' | 'work' | 'contributions'>('stats');
-  const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
-  const [repoLoading, setRepoLoading] = useState(false);
-  const [repoError, setRepoError] = useState('');
-  const [repoPage, setRepoPage] = useState(1);
-  const [repoHasMore, setRepoHasMore] = useState(false);
+  const [section, setSection] = useState<'portfolio' | 'experience' | 'contributions'>('experience');
   const [error, setError] = useState('');
   const [messaging, setMessaging] = useState(false);
   const [v2PageLoading, setV2PageLoading] = useState<string | null>(null);
@@ -69,14 +64,6 @@ export default function StudentPortfolioScreen() {
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
   useEffect(() => subscribeStudyResourceChanges(() => { void load(); }), [load]);
 
-  const loadRepositories = useCallback(async (username: string | null, page = 1, append = false) => {
-    if (!username) { setRepositories([]); setRepoError(data?.profile.githubUrl ? 'This GitHub profile URL is not valid.' : ''); return; }
-    setRepoLoading(true); setRepoError('');
-    try { const result = await fetchPublicRepositories(username, page); setRepositories((current) => append ? [...current, ...result.repositories] : result.repositories); setRepoPage(page); setRepoHasMore(result.hasMore); }
-    catch (cause) { setRepoError(cause instanceof Error ? cause.message : 'Repositories could not be loaded.'); }
-    finally { setRepoLoading(false); }
-  }, [data?.profile.githubUrl]);
-  useEffect(() => { if (section !== 'work' || !data?.profile.githubUrl) return; const timer = setTimeout(() => { void loadRepositories(githubUsernameFromUrl(data.profile.githubUrl)); }, 0); return () => clearTimeout(timer); }, [section, data?.profile.githubUrl, loadRepositories]);
 
   const messageStudent = async () => {
     if (!data || type !== 'real' || data.profile.id === user.id || messaging) return;
@@ -177,7 +164,6 @@ export default function StudentPortfolioScreen() {
   const { profile } = data;
   const isSelf = type === 'real' && profile.id === user.id;
   const socials = [
-    { kind: 'github' as const, label: 'GitHub', value: profile.githubUrl, icon: 'logo-github' as const },
     { kind: 'linkedin' as const, label: 'LinkedIn', value: profile.linkedinUrl, icon: 'logo-linkedin' as const },
     { kind: 'portfolio' as const, label: 'Portfolio', value: profile.portfolioUrl, icon: 'globe-outline' as const },
   ].filter((link) => link.value && validProfileUrl(link.kind, link.value));
@@ -212,20 +198,9 @@ export default function StudentPortfolioScreen() {
       {profile.interests.length ? <View style={styles.profileSection}><Text style={styles.sectionHeading}>Interests</Text><View style={styles.chips}>{profile.interests.map((interest) => <Text key={interest} style={styles.interestChip}>{interest}</Text>)}</View></View> : null}
       {socials.length ? <View style={styles.socials}>{socials.map(({ kind, label, value, icon }) => <Pressable key={kind} accessibilityRole="link" accessibilityLabel={`Open ${label}`} onPress={() => openLink(kind, value)} style={({ pressed }) => [styles.social, pressed && styles.pressed]}><Ionicons name={icon} size={16} color={Colors.textSecondary}/><Text style={styles.socialText}>{label}</Text><Ionicons name="arrow-up-outline" size={12} color={Colors.textMuted}/></Pressable>)}</View> : null}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs}>{(['stats', 'work', 'contributions'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'stats' ? 'stats-chart-outline' : tab === 'work' ? 'briefcase-outline' : 'albums-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'stats' ? 'Stats' : tab === 'work' ? 'Work' : 'Contributions'}</Text></Pressable>)}</ScrollView>
-      {section === 'stats' ? <ProfileStatsTab mode="public" profileUserId={profile.authUserId} githubUrl={profile.githubUrl}/>: null}
-      {section === 'work' ? <View style={styles.activityList}>
-        {profile.githubUrl ? <><View style={styles.workHeading}><Text style={styles.activityTitle}>GitHub repositories</Text><Pressable accessibilityRole="button" accessibilityLabel="Refresh repositories" hitSlop={8} onPress={() => void loadRepositories(githubUsernameFromUrl(profile.githubUrl))}><Ionicons name="refresh" size={16} color={Colors.textMuted}/></Pressable></View>
-          {repoLoading && !repositories.length ? <ActivityIndicator color={Colors.primary}/> : null}{repoError ? <View style={styles.inlineError}><Text style={styles.inlineErrorText}>{repoError}</Text><Pressable accessibilityRole="button" onPress={() => void loadRepositories(githubUsernameFromUrl(profile.githubUrl))}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
-          {repositories.map((repo) => <Pressable key={repo.id} accessibilityRole="link" onPress={() => void Linking.openURL(repo.html_url)} style={styles.activityCard}><Text style={styles.cardTitle}>{repo.name}</Text>{repo.description ? <Text style={styles.cardDescription} numberOfLines={2}>{repo.description}</Text> : null}<Text style={styles.repoMeta}>{[repo.language, repo.stargazers_count == null ? null : `★ ${repo.stargazers_count}`, repo.forks_count == null ? null : `⑂ ${repo.forks_count}`, new Date(repo.updated_at).toLocaleDateString()].filter(Boolean).join(' · ')}</Text>{repo.homepage ? <Text style={styles.repoLink}>{repo.homepage}</Text> : null}</Pressable>)}
-          {repoHasMore ? <Pressable accessibilityRole="button" disabled={repoLoading} onPress={() => void loadRepositories(githubUsernameFromUrl(profile.githubUrl), repoPage + 1, true)} style={styles.loadMore}>{repoLoading ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.retryText}>View more repositories</Text>}</Pressable> : null}
-        </> : null}
-        <Text style={[styles.activityTitle, { marginTop: 10 }]}>Projects</Text>
-        {[...(data.activity.Builds || [])].sort((a, b) => activityDate(b) - activityDate(a)).map((item) => <Pressable key={`build:${item.id}`} accessibilityRole="button" onPress={() => openActivity(item)} style={({ pressed }) => [styles.activityCard, pressed && styles.pressed]}><Text style={styles.cardTitle}>{item.title}</Text>{item.description ? <Text style={styles.cardDescription} numberOfLines={3}>{item.description}</Text> : null}</Pressable>)}
-        {isV2Enabled('V2_PROFILE') && data.v2Pages.project?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'project'} onPress={() => void loadMoreV2Content('project')} style={styles.loadMore}>{v2PageLoading === 'project' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.retryText}>Load more projects</Text>}</Pressable> : null}
-        {!repositories.length && !(data.activity.Builds || []).length && !repoLoading ? <View style={styles.empty}><Ionicons name="layers-outline" size={20} color={Colors.textMuted}/><Text style={styles.emptyText}>No public work to show yet</Text></View> : null}
-        <View style={{ marginTop: 15, gap: 6 }}><Text style={styles.activityTitle}>Work & Experience</Text><Text style={styles.emptyText}>No separately recorded employment, internships, freelance work, or leadership experience.</Text></View>
-      </View> : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs}>{(['portfolio', 'experience', 'contributions'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'stats-chart-outline' : tab === 'experience' ? 'briefcase-outline' : 'albums-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : 'Contributions'}</Text></Pressable>)}</ScrollView>
+      {section === 'portfolio' ? <PortfolioTab user={profile} profileUserId={profile.authUserId} mode="public"/>: null}
+      {section === 'experience' ? <ExperienceTab mode={isSelf ? 'owner' : 'visitor'} profileUserId={profile.authUserId}/>: null}
       {section === 'contributions' ? <>
       <View style={styles.activityHead}><Text style={styles.activityTitle}>Contributions</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs} accessibilityLabel="Profile contribution filters">

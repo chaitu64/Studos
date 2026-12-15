@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
 import { confirmDestructiveAction } from '@/utils/confirmDestructiveAction';
@@ -27,6 +26,7 @@ export function ProfileStatsTab({ mode, profileUserId, githubUrl, onEditGithub, 
   const [showCommits, setShowCommits] = useState(false);
   const [showTechnology, setShowTechnology] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [showDetailCharts, setShowDetailCharts] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -65,7 +65,7 @@ export function ProfileStatsTab({ mode, profileUserId, githubUrl, onEditGithub, 
   };
 
   return <View style={styles.root}>
-    {loading ? <LoadingState columns={columns}/> : null}
+    {loading ? <LoadingState/> : null}
     {!loading && error && !data ? <ErrorState message={mode === 'public' ? 'Published GitHub analytics are unavailable for this profile.' : error} onRetry={() => void load()}/> : null}
     {!loading && mode === 'owner' && !githubUrl ? <EmptyState title="Connect GitHub" message="Add a public GitHub profile URL to see your portfolio analytics." action="Edit profile" onAction={onEditGithub}/> : null}
     {!loading && mode === 'owner' && data?.cache_state === 'invalid_url' ? <EmptyState title="Check your GitHub URL" message={data.notice || 'Enter a valid public GitHub profile URL.'} action="Edit profile" onAction={onEditGithub}/> : null}
@@ -74,15 +74,19 @@ export function ProfileStatsTab({ mode, profileUserId, githubUrl, onEditGithub, 
       <GitHubIdentityHeader data={data} mode={mode} onRefresh={() => void act('refresh', githubAnalyticsApi.analyze)} onPublish={() => void act('publish', () => githubAnalyticsApi.publish(!data.published))} onDisconnect={() => void act('disconnect', githubAnalyticsApi.disconnect)} busy={busy}/>
       {error ? <Notice text={error} tone="warning"/> : null}
       <GitHubOverviewGrid analytics={data.analytics} columns={columns}/>
-      <LanguageDonutChart shares={data.analytics.language_distribution}/>
-      <LanguagePresenceBars analytics={data.analytics}/>
-      <PublicActivityChart analytics={data.analytics}/>
-      <PersonalCommitChart analytics={data.analytics} expanded={showCommits} onToggle={() => setShowCommits((value) => !value)}/>
+      <View style={styles.section}>
+        <ExpandButton title="Language and activity details" subtitle="Optional charts and recent activity" expanded={showDetailCharts} onPress={() => setShowDetailCharts(value => !value)}/>
+        {showDetailCharts ? <>
+          <LanguageDonutChart shares={data.analytics.language_distribution}/>
+          <LanguagePresenceBars analytics={data.analytics}/>
+          <PublicActivityChart analytics={data.analytics}/>
+          <PersonalCommitChart analytics={data.analytics} expanded={showCommits} onToggle={() => setShowCommits((value) => !value)}/>
+        </> : null}
+      </View>
       <TechnicalHighlights analytics={data.analytics}/>
       <ExpandableTechnologyMatrix analytics={data.analytics} expanded={showTechnology} onToggle={() => setShowTechnology((value) => !value)}/>
       <AnalyticsCoverageDetails data={data} expanded={showAbout} onToggle={() => setShowAbout((value) => !value)}/>
     </> : null}
-    <CompactReputationCard/>
   </View>;
 }
 
@@ -132,7 +136,7 @@ function GitHubOverviewGrid({ analytics, columns }: { analytics: GitHubAnalytics
     { label: 'Languages', value: number(analytics.overview.languages_used), icon: 'code-slash-outline' as const },
   ];
   return <View style={styles.section}>
-    <SectionTitle title="Portfolio overview"/>
+    <SectionTitle title="GitHub overview"/>
     <View style={styles.metricGrid}>{metrics.map((item) => <View key={item.label} style={[styles.metric, { width: `${100 / columns - (columns === 2 ? 3 : 1.5)}%` }]}>
       <View style={styles.metricHead}><Ionicons name={item.icon} size={16} color={Colors.primary}/><Text style={styles.metricLabel}>{item.label}</Text></View>
       <Text style={styles.metricValue}>{item.value}</Text>
@@ -151,22 +155,17 @@ function LanguageDonutChart({ shares }: { shares: GitHubLanguageShare[] }) {
   }, [shares]);
   const [selected, setSelected] = useState<string | null>(null);
   const selectedItem = distribution.find((item) => item.language === selected);
-  const size = 164; const stroke = 18; const radius = (size - stroke) / 2; const circumference = 2 * Math.PI * radius;
   const total = distribution.reduce((sum, item) => sum + item.percentage, 0);
   return <View style={styles.section}>
     <View style={styles.sectionHead}><SectionTitle title="Language mix"/><Text style={styles.sectionAside}>CODE BYTES</Text></View>
     <Text style={styles.sectionCaption}>Share of measured language bytes</Text>
     {!shares.length ? <Unavailable text="Language composition is unavailable."/> : <View style={styles.donutLayout}>
-      <View style={styles.donutWrap}>
-        <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} accessible accessibilityRole="image" accessibilityLabel={`Language composition chart. ${shares.slice(0, 6).map((item) => `${item.language} ${item.percentage.toFixed(1)} percent`).join(', ')}`}>
-          <Circle cx={size / 2} cy={size / 2} r={radius} stroke={Colors.border} strokeWidth={stroke} fill="none"/>
-          {distribution.map((item, index) => {
-            const segment = circumference * item.percentage / Math.max(total, 0.01);
-            const offset = distribution.slice(0, index).reduce((sum, prev) => sum + circumference * prev.percentage / Math.max(total, 0.01), 0);
-            return <Circle key={item.language} cx={size / 2} cy={size / 2} r={radius} stroke={languageColors[index % languageColors.length]} strokeWidth={stroke} strokeDasharray={`${segment} ${circumference - segment}`} strokeDashoffset={-offset} transform={`rotate(-90 ${size / 2} ${size / 2})`} fill="none"/>;
-          })}
-        </Svg>
-        <View pointerEvents="none" style={styles.donutCenter}><Text style={styles.donutValue}>{selectedItem ? `${selectedItem.percentage.toFixed(1)}%` : `${shares.length}`}</Text><Text style={styles.donutCenterLabel}>{selectedItem?.language || 'languages'}</Text></View>
+      <View style={styles.donutWrap} accessibilityRole="image" accessibilityLabel={`Language composition chart. ${shares.slice(0, 6).map((item) => `${item.language} ${item.percentage.toFixed(1)} percent`).join(', ')}`}>
+        <View style={styles.distributionTrack}>
+          {distribution.map((item, index) => <View key={item.language} style={{ width: `${item.percentage / Math.max(total, 0.01) * 100}%`, height: '100%', backgroundColor: languageColors[index % languageColors.length] }}/>) }
+        </View>
+        <Text style={styles.donutValue}>{selectedItem ? `${selectedItem.percentage.toFixed(1)}%` : `${shares.length}`}</Text>
+        <Text style={styles.donutCenterLabel}>{selectedItem?.language || 'languages'}</Text>
       </View>
       <View style={styles.legend}>{distribution.map((item, index) => <Pressable key={item.language} accessibilityRole="button" accessibilityLabel={`${item.language}, ${item.percentage.toFixed(1)} percent of measured code bytes`} accessibilityState={{ selected: selected === item.language }} onPress={() => setSelected((value) => value === item.language ? null : item.language)} style={styles.legendRow}>
         <View style={[styles.legendDot, { backgroundColor: languageColors[index % languageColors.length] }]} /><Text numberOfLines={1} style={styles.legendName}>{item.language}</Text><Text style={styles.legendPercent}>{item.percentage.toFixed(1)}%</Text>
@@ -269,18 +268,12 @@ function AnalyticsCoverageDetails({ data, expanded, onToggle }: { data: DisplayD
   </View>;
 }
 
-function CompactReputationCard() {
-  return <View style={styles.reputation}><View style={styles.reputationIcon}><Ionicons name="people-outline" size={16} color={Colors.textMuted}/></View><View style={styles.reputationCopy}><Text style={styles.reputationTitle}>Community reputation</Text><Text style={styles.reputationText}>No reviews yet</Text></View></View>;
-}
-
-function LoadingState({ columns }: { columns: number }) {
-  return <View style={styles.loadingStack} accessibilityRole="progressbar" accessibilityLabel="Loading GitHub analytics">
-    <View style={styles.skeletonIdentity}/><View style={styles.metricGrid}>{Array.from({ length: 4 }, (_, index) => <View key={index} style={[styles.skeletonMetric, { width: `${100 / columns - 3}%` }]}/>)}</View><View style={styles.skeletonPanel}/><View style={styles.skeletonPanelShort}/>
-  </View>;
+function LoadingState() {
+  return <View style={styles.compactStatus} accessibilityRole="progressbar" accessibilityLabel="Loading GitHub analytics"><ActivityIndicator size="small" color={Colors.primary}/><Text style={styles.quietText}>Loading GitHub analytics…</Text></View>;
 }
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <View accessibilityRole="alert" style={styles.empty}><Ionicons name="cloud-offline-outline" size={22} color={Colors.textMuted}/><Text style={styles.cardTitle}>Analytics unavailable</Text><Text style={styles.quietText}>{message}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Try again</Text></Pressable></View>;
+  return <View accessibilityRole="alert" style={styles.compactStatus}><Ionicons name="cloud-offline-outline" size={16} color={Colors.textMuted}/><Text style={[styles.quietText, { flex: 1 }]}>{message}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.retryCompact}><Text style={styles.textActionLabel}>Retry</Text></Pressable></View>;
 }
 
 function EmptyState({ title, message, action, onAction }: { title: string; message: string; action?: string; onAction?: () => void }) {
@@ -305,7 +298,7 @@ const styles = StyleSheet.create({
   accountDetailsToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: 48, paddingHorizontal: 8 }, followersRow: { flexDirection: 'row', gap: 26, marginLeft: 56, paddingBottom: 4 }, followerMetric: { gap: 2 }, followerValue: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold, fontVariant: ['tabular-nums'] },
   cooldownHint: { marginLeft: 48, color: Colors.textMuted, fontSize: 10 }, ownerActions: { flexDirection: 'row', gap: 8, marginLeft: 48 }, textAction: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8 }, textActionLabel: { color: Colors.textSecondary, fontSize: 11 },
   metricGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }, metric: { minHeight: 86, justifyContent: 'space-between', gap: 10, padding: 12, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surfaceElevated }, metricHead: { flexDirection: 'row', alignItems: 'center', gap: 6 }, metricLabel: { color: Colors.textMuted, fontSize: 10 }, metricValue: { color: Colors.textPrimary, fontSize: 25, lineHeight: 30, fontWeight: Typography.bold },
-  donutLayout: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 10 }, donutWrap: { width: 164, height: 164, alignItems: 'center', justifyContent: 'center' }, donutCenter: { position: 'absolute', width: 92, alignItems: 'center', justifyContent: 'center' }, donutValue: { color: Colors.textPrimary, fontSize: 22, fontWeight: Typography.bold }, donutCenterLabel: { color: Colors.textMuted, fontSize: 10 }, legend: { flex: 1, minWidth: 138, gap: 1 }, legendRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 4, borderRadius: BorderRadius.sm }, legendDot: { width: 8, height: 8, borderRadius: 4 }, legendName: { flex: 1, color: Colors.textSecondary, fontSize: 11 }, legendPercent: { width: 43, color: Colors.textPrimary, fontSize: 11, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  donutLayout: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 10 }, donutWrap: { width: 164, minHeight: 96, alignItems: 'center', justifyContent: 'center', gap: 7 }, distributionTrack: { width: '100%', height: 18, flexDirection: 'row', overflow: 'hidden', borderRadius: 9, backgroundColor: Colors.surfaceHighlight }, donutValue: { color: Colors.textPrimary, fontSize: 22, fontWeight: Typography.bold }, donutCenterLabel: { color: Colors.textMuted, fontSize: 10 }, legend: { flex: 1, minWidth: 138, gap: 1 }, legendRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 4, borderRadius: BorderRadius.sm }, legendDot: { width: 8, height: 8, borderRadius: 4 }, legendName: { flex: 1, color: Colors.textSecondary, fontSize: 11 }, legendPercent: { width: 43, color: Colors.textPrimary, fontSize: 11, textAlign: 'right', fontVariant: ['tabular-nums'] },
   languageRow: { minHeight: 44, justifyContent: 'center', gap: 5, paddingVertical: 3 }, languageRowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, languageName: { color: Colors.textSecondary, fontSize: 12 }, languageCount: { color: Colors.textPrimary, fontSize: 11, fontVariant: ['tabular-nums'] }, barTrack: { height: 6, overflow: 'hidden', borderRadius: 4, backgroundColor: Colors.surfaceHighlight }, barFill: { height: '100%', borderRadius: 4, backgroundColor: Colors.primary }, expandedHint: { color: Colors.textMuted, fontSize: 10 },
   activityChart: { height: 128, flexDirection: 'row', alignItems: 'flex-end', gap: 5, paddingTop: 6 }, activityColumn: { flex: 1, minWidth: 0, height: '100%', alignItems: 'center', justifyContent: 'flex-end', gap: 5 }, activityCount: { color: Colors.textMuted, fontSize: 9, fontVariant: ['tabular-nums'] }, activityTrack: { width: '74%', flex: 1, justifyContent: 'flex-end', overflow: 'hidden', borderRadius: 5, backgroundColor: Colors.surfaceHighlight }, activityBar: { width: '100%', minHeight: 2, borderRadius: 5 }, activityLabel: { color: Colors.textMuted, fontSize: 8 }, chartFootnote: { color: Colors.textMuted, fontSize: 10 }, calendarNote: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingTop: 2 }, calendarNoteText: { color: Colors.textMuted, fontSize: 10 },
   commitSummary: { flexDirection: 'row', alignItems: 'center', gap: 22, paddingVertical: 2 }, commitTotal: { gap: 1 }, commitNumber: { color: Colors.textPrimary, fontSize: 28, lineHeight: 33, fontWeight: Typography.bold, fontVariant: ['tabular-nums'] }, commitSample: { gap: 2 }, sampleNumber: { color: Colors.textSecondary, fontSize: 17, fontWeight: Typography.semiBold, fontVariant: ['tabular-nums'] }, commitBars: { gap: 10 }, commitBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 25 }, commitRepo: { width: '28%', color: Colors.textSecondary, fontSize: 10 }, commitTrack: { flex: 1, height: 7, overflow: 'hidden', borderRadius: 4, backgroundColor: Colors.surfaceHighlight }, commitFill: { height: '100%', borderRadius: 4, backgroundColor: Colors.accentCyan }, commitValue: { width: 34, color: Colors.textPrimary, fontSize: 10, textAlign: 'right', fontVariant: ['tabular-nums'] }, expandButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, expandCopy: { flex: 1, gap: 2 }, expandTitle: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, expandSubtitle: { color: Colors.textMuted, fontSize: 10 }, commitDetails: { gap: 8, paddingTop: 3 }, commitDetailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 }, detailLabel: { flex: 1, color: Colors.textSecondary, fontSize: 11 }, detailValue: { color: Colors.textPrimary, fontSize: 11, fontVariant: ['tabular-nums'] },
@@ -313,6 +306,6 @@ const styles = StyleSheet.create({
   expandCard: { paddingHorizontal: 15, paddingVertical: 4, borderRadius: BorderRadius.lg, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surface }, expandedList: { gap: 2, paddingBottom: 10 }, projectRow: { gap: 6, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, projectHeading: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 }, projectName: { flex: 1, color: Colors.textPrimary, fontSize: 11, fontWeight: Typography.semiBold }, projectCommits: { color: Colors.textMuted, fontSize: 9 }, tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 }, languageTag: { paddingHorizontal: 7, paddingVertical: 4, borderRadius: 6, backgroundColor: Colors.primarySubtle }, languageTagText: { color: Colors.primary, fontSize: 9 },
   aboutList: { gap: 1, paddingBottom: 10 }, aboutRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, aboutLabel: { width: 102, color: Colors.textMuted, fontSize: 10 }, aboutValue: { flex: 1, color: Colors.textSecondary, fontSize: 10, lineHeight: 15 },
   reputation: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceSubtle }, reputationIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: Colors.surfaceHighlight }, reputationCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, reputationTitle: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, reputationText: { color: Colors.textMuted, fontSize: 10 },
-  loadingStack: { gap: 12 }, skeletonIdentity: { height: 62, borderRadius: BorderRadius.lg, backgroundColor: Colors.skeleton }, skeletonMetric: { height: 86, borderRadius: BorderRadius.md, backgroundColor: Colors.skeleton }, skeletonPanel: { height: 230, borderRadius: BorderRadius.lg, backgroundColor: Colors.skeleton }, skeletonPanelShort: { height: 145, borderRadius: BorderRadius.lg, backgroundColor: Colors.skeleton },
+  compactStatus: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceSubtle }, retryCompact: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   empty: { alignItems: 'flex-start', gap: 9, padding: Spacing.lg, borderRadius: BorderRadius.lg, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surface }, cardTitle: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, quietText: { color: Colors.textMuted, fontSize: 11, lineHeight: 16 }, primaryButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: BorderRadius.md, backgroundColor: Colors.primary }, primaryButtonText: { color: Colors.textOnPrimary, fontSize: 11, fontWeight: Typography.semiBold }, disabled: { opacity: 0.45 }, notice: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.infoSubtle }, noticeWarning: { backgroundColor: Colors.warningSubtle }, noticeText: { flex: 1, color: Colors.textSecondary, fontSize: 11, lineHeight: 15 },
 });

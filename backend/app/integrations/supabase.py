@@ -16,6 +16,7 @@ class PrivilegedPurpose(str, Enum):
     GITHUB_CACHE_REFRESH = "github_cache_refresh"
     GITHUB_CACHE_DISCONNECT = "github_cache_disconnect"
     GITHUB_CACHE_PUBLISH = "github_cache_publish"
+    EXPERIENCE_OWNER_WRITE = "experience_owner_write"
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,24 @@ class SupabaseGateway:
             raise SupabaseNotConfigured()
         if operation.actor_user_id != operation.target_user_id or operation.purpose not in set(PrivilegedPurpose):
             raise PermissionError("A matching owner authorization is required for this privileged operation.")
+        if operation.purpose == PrivilegedPurpose.EXPERIENCE_OWNER_WRITE:
+            if schema != "studos_v2" or table not in {"profile_experiences", "profile_experience_attachments"} or method not in {"POST", "PATCH", "DELETE"}:
+                raise PermissionError("Experience authorization only permits owner-scoped Experience table writes.")
+            if method == "POST":
+                owner_field = "user_id" if table == "profile_experiences" else "owner_id"
+                if not isinstance(json_body, dict) or json_body.get(owner_field) != operation.target_user_id:
+                    raise PermissionError("Experience inserts must use the authenticated owner identity.")
+                if table == "profile_experiences" and json_body.get("verification_status", "self_reported") != "self_reported":
+                    raise PermissionError("Credentials cannot be self-declared as verified.")
+            else:
+                owner_field = "user_id" if table == "profile_experiences" else "owner_id"
+                if not params or params.get(owner_field) != f"eq.{operation.target_user_id}":
+                    raise PermissionError("Experience mutations must filter by the authenticated owner.")
+            protected = {"source_work_experience_id", "source_content_id"}
+            if not (method == "POST" and table == "profile_experiences" and json_body.get("verification_status") == "self_reported"):
+                protected.add("verification_status")
+            if json_body and any(key in json_body for key in protected):
+                raise PermissionError("Verification and source relationships are managed by the backend.")
         # A constructed operation object is not proof of authorization. Verify
         # its bearer through Supabase Auth immediately before bypassing RLS.
         verified_user = await self.current_user(operation.access_token)
@@ -128,6 +147,92 @@ class SupabaseGateway:
         try:
             return await self.client.request(
                 method, f"{base_url}/rest/v1/{quote(table, safe='')}", params=params, json=json_body, headers=request_headers
+            )
+        except httpx.TimeoutException as exc:
+            raise UpstreamTimeout("Supabase Data API") from exc
+        except httpx.RequestError as exc:
+            raise BackendError("SUPABASE_UNAVAILABLE", "Supabase Data API is temporarily unavailable.", 502) from exc
+
+    @staticmethod
+    def _experience_storage_path(owner_id: str, experience_id: str, path: str | None = None) -> str:
+        owner = _uuid(owner_id)
+        experience = _uuid(experience_id)
+        prefix = f"{owner}/experiences/{experience}"
+        if path is None:
+            return prefix
+        if not path.startswith(prefix + "/") or ".." in path.split("/") or "\\" in path or len(path) > 1024:
+            raise ValueError("Experience storage path is outside the authorized owner folder.")
+        return path
+
+    async def _experience_storage(self, *, user_id: str, access_token: str, method: str, path: str,
+                                  action: str, json_body: Any = None) -> httpx.Response:
+        base_url, _ = self._require_config()
+        verified_user = await self.current_user(access_token)
+        if verified_user.get("id") != user_id:
+            raise PermissionError("Experience storage requires the matching authenticated owner.")
+        service_key = self._service_key()
+        try:
+            response = await self.client.request(
+                method, f"{base_url}/storage/v1/{action}/{quote('studos-media', safe='')}/{quote(path, safe='/')}",
+                json=json_body,
+                headers={"apikey": service_key, "Authorization": f"Bearer {service_key}", "Accept": "application/json"},
+            )
+        except httpx.TimeoutException as exc:
+            raise UpstreamTimeout("Supabase Storage") from exc
+        except httpx.RequestError as exc:
+            raise BackendError("EXPERIENCE_STORAGE_UNAVAILABLE", "Experience file storage is temporarily unavailable.", 502) from exc
+        return response
+
+    async def create_experience_upload_url(self, *, user_id: str, access_token: str, experience_id: str,
+                                           upload_id: str) -> httpx.Response:
+        owner, experience, upload = _uuid(user_id), _uuid(experience_id), _uuid(upload_id)
+        return await self._experience_storage(user_id=owner, access_token=access_token, method="POST",
+            path=f"{owner}/experiences/{experience}/{upload}", action="object/upload/sign", json_body={"upsert": False})
+
+    async def verify_experience_object(self, *, user_id: str, access_token: str, experience_id: str,
+                                       path: str) -> httpx.Response:
+        safe_path = self._experience_storage_path(user_id, experience_id, path)
+        return await self._experience_storage(user_id=user_id, access_token=access_token, method="GET",
+            path=safe_path, action="object/authenticated")
+
+    async def delete_experience_object(self, *, user_id: str, access_token: str, experience_id: str,
+                                       path: str) -> httpx.Response:
+        safe_path = self._experience_storage_path(user_id, experience_id, path)
+        base_url, _ = self._require_config()
+        verified_user = await self.current_user(access_token)
+        if verified_user.get("id") != user_id:
+            raise PermissionError("Experience storage requires the matching authenticated owner.")
+        service_key = self._service_key()
+        try:
+            return await self.client.delete(f"{base_url}/storage/v1/object/studos-media",
+                json={"prefixes": [safe_path]}, headers={"apikey": service_key, "Authorization": f"Bearer {service_key}"})
+        except httpx.TimeoutException as exc:
+            raise UpstreamTimeout("Supabase Storage") from exc
+        except httpx.RequestError as exc:
+            raise BackendError("EXPERIENCE_STORAGE_UNAVAILABLE", "Experience file storage is temporarily unavailable.", 502) from exc
+
+    async def create_experience_download_url(self, *, user_id: str, access_token: str, experience_id: str,
+                                            path: str, expires_in: int = 300) -> httpx.Response:
+        safe_path = self._experience_storage_path(user_id, experience_id, path)
+        return await self._experience_storage(user_id=user_id, access_token=access_token, method="POST",
+            path=safe_path, action="object/sign", json_body={"expiresIn": min(max(expires_in, 60), 600)})
+
+    async def public_experience_request(
+        self, *, viewer_id: str, viewer_token: str, table: str, params: dict[str, str],
+    ) -> httpx.Response:
+        """Read public portfolio rows after verifying the viewer; never accept client SQL filters."""
+        if table not in {"profile_experiences", "contents", "achievement_details"}:
+            raise ValueError("This table is not available through the public experience reader.")
+        base_url, _ = self._require_config()
+        service_key = self._service_key()
+        verified_user = await self.current_user(viewer_token)
+        if verified_user.get("id") != viewer_id:
+            raise PermissionError("Public experience reads require the matching authenticated viewer.")
+        try:
+            return await self.client.get(
+                f"{base_url}/rest/v1/{quote(table, safe='')}",
+                params=params,
+                headers={"apikey": service_key, "Authorization": f"Bearer {service_key}", "Accept-Profile": "studos_v2"},
             )
         except httpx.TimeoutException as exc:
             raise UpstreamTimeout("Supabase Data API") from exc

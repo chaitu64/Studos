@@ -85,6 +85,8 @@ class BackendFoundationTests(unittest.TestCase):
                 return httpx.Response(200, json=[{"auth_user_id": target, "github_url": "https://github.com/octocat", "college": "Sample University"}])
             if request.url.path == "/rest/v1/github_portfolio_cache":
                 return httpx.Response(200, json=[])
+            if request.url.path in {"/rest/v1/profile_portfolio_details", "/rest/v1/profile_portfolio_projects"}:
+                return httpx.Response(200, json=[])
             if request.url.path == "/rest/v1/user_blocks":
                 return httpx.Response(200, json=[])
             return httpx.Response(404, json={"message": "not found"})
@@ -137,6 +139,29 @@ class BackendFoundationTests(unittest.TestCase):
         response = self.client.get("/api/v1/auth/me?user_id=" + OTHER_USER_ID, headers={"Authorization": f"Bearer {self.valid_token}"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"]["user_id"], USER_ID)
+
+    def test_portfolio_reads_derive_owner_from_verified_session_and_fail_closed_without_auth(self) -> None:
+        self.assertEqual(self.client.get("/api/v1/portfolio").status_code, 401)
+        response = self.client.get(
+            f"/api/v1/portfolio?user_id={OTHER_USER_ID}",
+            headers={"Authorization": f"Bearer {self.valid_token}"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()["data"]["details"])
+        self.assertEqual(response.json()["data"]["projects"], [])
+        reads = [request for request in self.requests if request.url.path in {"/rest/v1/profile_portfolio_details", "/rest/v1/profile_portfolio_projects"}]
+        self.assertEqual(len(reads), 2)
+        self.assertTrue(all(request.url.params["user_id"] == f"eq.{USER_ID}" for request in reads))
+
+    def test_portfolio_mutations_require_auth_and_remain_disabled(self) -> None:
+        self.assertEqual(self.client.patch("/api/v1/portfolio/details", json={"background": "Test"}).status_code, 401)
+        response = self.client.patch(
+            "/api/v1/portfolio/details",
+            json={"background": "Test"},
+            headers={"Authorization": f"Bearer {self.valid_token}"},
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"]["code"], "PORTFOLIO_PERSISTENCE_DISABLED")
 
     def test_github_read_is_owner_scoped_and_writes_stay_disabled_by_default(self) -> None:
         missing = self.client.get("/api/v1/github/analytics")

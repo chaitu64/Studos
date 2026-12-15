@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlparse
+
+from dotenv import load_dotenv
+
 
 
 def _optional(value: str | None) -> str | None:
@@ -23,6 +27,7 @@ class Settings:
     github_api_token: str | None = field(default=None, repr=False)
     github_analytics_writes_enabled: bool = False
     github_analytics_analysis_enabled: bool = True
+    experience_persistence_enabled: bool = False
     github_refresh_cooldown_seconds: int = 900
     github_analytics_cache_ttl_seconds: int = 86400
     github_analytics_cache_max_entries: int = 500
@@ -50,6 +55,13 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        # Load the backend-local file for development. Existing process
+        # environment values (such as deployment secrets) take precedence.
+        backend_env = Path(__file__).resolve().parents[2] / ".env"
+        requested_environment = os.getenv("ENVIRONMENT", "development").strip().lower()
+        if requested_environment != "production":
+            load_dotenv(dotenv_path=backend_env, override=False)
+
         raw_url = _optional(os.getenv("SUPABASE_URL"))
         if raw_url:
             parsed = urlparse(raw_url)
@@ -113,6 +125,8 @@ class Settings:
             # Production cache mutations stay disabled until release authorization is explicitly implemented.
             github_analytics_writes_enabled=(environment != "production" and os.getenv("GITHUB_ANALYTICS_WRITES_ENABLED", "false").strip().lower() == "true"),
             github_analytics_analysis_enabled=os.getenv("GITHUB_ANALYTICS_ANALYSIS_ENABLED", "true").strip().lower() == "true",
+            # Experience writes stay off in production until authenticated lifecycle tests are part of release validation.
+            experience_persistence_enabled=(environment != "production" and os.getenv("EXPERIENCE_PERSISTENCE_ENABLED", "false").strip().lower() == "true"),
             github_refresh_cooldown_seconds=bounded_int("GITHUB_REFRESH_COOLDOWN_SECONDS", 900, 60, 86400),
             github_analytics_cache_ttl_seconds=bounded_int("GITHUB_ANALYTICS_CACHE_TTL_SECONDS", 86400, 60, 604800),
             github_analytics_cache_max_entries=bounded_int("GITHUB_ANALYTICS_CACHE_MAX_ENTRIES", 500, 10, 10000),
