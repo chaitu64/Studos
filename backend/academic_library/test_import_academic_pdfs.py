@@ -1,6 +1,9 @@
 import unittest
 
-from import_academic_pdfs import academic_code, category_for, normalize_url, source_key, title_subject
+try:
+    from .import_academic_pdfs import academic_code, category_for, normalize_url, source_key, title_subject
+except ImportError:  # Preserve direct execution from backend/academic_library.
+    from import_academic_pdfs import academic_code, category_for, normalize_url, source_key, title_subject
 
 
 class ClassificationTests(unittest.TestCase):

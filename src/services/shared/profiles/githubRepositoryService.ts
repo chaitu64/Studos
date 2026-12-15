@@ -7,10 +7,14 @@ export type GitHubRepository = {
   description: string | null;
   html_url: string;
   language: string | null;
-  stargazers_count: number;
-  forks_count: number;
+  stargazers_count: number | null;
+  forks_count: number | null;
   updated_at: string;
   homepage: string | null;
+  additional_languages?: string[];
+  personal_commits?: number | null;
+  archived?: boolean;
+  pushed_at?: string | null;
 };
 
 export function githubUsernameFromUrl(value?: string | null): string | null {

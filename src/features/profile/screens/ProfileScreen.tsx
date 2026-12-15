@@ -8,7 +8,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Input } from '@/components/ui/Input';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import type { CommunityPost, StudentDirectoryProfile } from '@/types/index';
+import type { CommunityPost, StudentDirectoryProfile, StudyResource } from '@/types/index';
 import { postService } from '@/services/postService';
 import { Header } from '@/components/navigation/Header';
 import SearchableMultiSelect from '@/components/academic/SearchableMultiSelect';
@@ -28,7 +28,6 @@ import { formatInstitutionName } from '@/utils/institutionDisplay';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
 import { subscribeStudyResourceChanges } from '@/services/shared/events/studyResourceEvents';
-import type { StudyResource } from '@/types/index';
 import { HomeFeedItem, type HomeFeedEntry } from '@/features/home/components/HomeFeedItem';
 import { ResourceCard } from '@/features/study/components/ResourceCard';
 import type { StudentService } from '@/services/homeDiscoveryData';
@@ -37,8 +36,9 @@ import { confirmDestructiveAction, showActionError } from '@/utils/confirmDestru
 import { v2InteractionRepository } from '@/services/v2/interactions/v2InteractionRepository';
 import { subscribeV2InteractionInvalidations } from '@/hooks/v2/useV2Interactions';
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
+import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
 
-type ProfileSection = 'work' | 'contributions' | 'saved' | 'pdfs';
+type ProfileSection = 'stats' | 'work' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
 const flatWorkStyles = StyleSheet.create({
   row: {
@@ -57,7 +57,7 @@ const flatWorkStyles = StyleSheet.create({
 });
 const validHttps = (value?: string) => Boolean(value && /^https:\/\//i.test(value));
 function portfolioSectionKey(filter: string) {
-  return filter === 'PDFs' ? 'Resources' : filter === 'Help' ? 'Help Needed' : filter;
+  return filter === 'PDFs' || filter === 'My PDFs' ? 'Resources' : filter === 'Help' || filter === 'Help Requests' ? 'Help Needed' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Team Openings' ? 'Teams' : filter;
 }
 function portfolioFiltersFor(section: string) {
   if (section === 'All') return ['Ideas', 'Achievements', 'Posts', 'Problems', 'Help Needed', 'Polls', 'Services', 'Resources', 'Teams', 'Collaborations', 'Contributions'];
@@ -67,7 +67,7 @@ function portfolioFiltersFor(section: string) {
 export default function ProfileScreen() {
   const { user, updateProfile, dataErrors, refreshAll } = useApp();
   const { session } = useAuth();
-  const [section, setSection] = useState<ProfileSection>('work');
+  const [section, setSection] = useState<ProfileSection>('stats');
   const [editing, setEditing] = useState(false);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [workLoading, setWorkLoading] = useState(false);
@@ -209,13 +209,13 @@ export default function ProfileScreen() {
   useEffect(() => { const timer = setTimeout(() => { void loadPortfolio(); }, 0); return () => clearTimeout(timer); }, [loadPortfolio]);
   useEffect(() => subscribeStudyResourceChanges(() => {
     if (section === 'contributions') void loadPortfolio();
-    if (section === 'pdfs') void loadOwnedPdfs();
-  }), [section, loadPortfolio, loadOwnedPdfs]);
+    if (section === 'contributions' && activeFilter === 'My PDFs') void loadOwnedPdfs();
+  }), [section, activeFilter, loadPortfolio, loadOwnedPdfs]);
   useEffect(() => {
-    if (section !== 'pdfs') return;
+    if (section !== 'contributions' || activeFilter !== 'My PDFs') return;
     const timer = setTimeout(() => { void loadOwnedPdfs(); }, 0);
     return () => clearTimeout(timer);
-  }, [section, loadOwnedPdfs]);
+  }, [section, activeFilter, loadOwnedPdfs]);
 
   const loadRepositories = useCallback(async (username: string | null, page = 1, append = false) => {
     if (!username) { setRepositories([]); setRepoError(user.githubUrl ? 'Add a valid GitHub profile URL to show public repositories.' : ''); return; }
@@ -227,7 +227,7 @@ export default function ProfileScreen() {
     } catch (cause) { setRepoError(cause instanceof Error ? cause.message : 'GitHub repositories could not be loaded.'); }
     finally { setRepoLoading(false); }
   }, [user.githubUrl]);
-  useEffect(() => { const timer = setTimeout(() => { void loadRepositories(githubUsernameFromUrl(user.githubUrl)); }, 0); return () => clearTimeout(timer); }, [loadRepositories, user.githubUrl]);
+  useEffect(() => { if (section !== 'work') return; const timer = setTimeout(() => { void loadRepositories(githubUsernameFromUrl(user.githubUrl)); }, 0); return () => clearTimeout(timer); }, [section, loadRepositories, user.githubUrl]);
 
   useEffect(() => { if (authenticatedId) void listFeaturedRepositories().then(setFeaturedRepoIds).catch((error) => { if (__DEV__) console.warn('[Profile repositories] Featured preferences unavailable.', { code: error?.code || 'unknown', message: error?.message }); }); }, [authenticatedId]);
 
@@ -296,22 +296,23 @@ export default function ProfileScreen() {
   const authenticatedPosts = authenticatedId ? posts.filter((post) => post.author.id === authenticatedId) : [];
   const featuredWork = isV2Enabled('V2_PROFILE') ? [] : authenticatedPosts.filter((post) => post.type === 'project');
   const v2Projects = isV2Enabled('V2_PROFILE') ? (portfolioData?.activity.Builds || []).filter((item) => item.data?.source === 'v2') : [];
-  const allActivity = useMemo(() => [...new Map(Object.values(portfolioData?.activity || {}).flat().filter((item) => item.category?.toLowerCase() !== 'project').map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')), [portfolioData]);
+  const allActivity = useMemo(() => [...new Map(Object.values(portfolioData?.activity || {}).flat().map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')), [portfolioData]);
   const orderedRepositories = useMemo(() => [...repositories].sort((a, b) => {
     const ai = featuredRepoIds.indexOf(a.id); const bi = featuredRepoIds.indexOf(b.id);
     if (ai >= 0 || bi >= 0) return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
     return Date.parse(b.updated_at) - Date.parse(a.updated_at);
   }), [repositories, featuredRepoIds]);
   const visibleActivity = activeFilter === 'All' ? allActivity : allActivity.filter((item) => {
-    const kindMap: Record<string, string[]> = { Ideas: ['idea'], Achievements: ['achievement'], Posts: ['post'], Problems: ['problem', 'problem_solution'], 'Help Needed': ['help'], Services: ['service'], PDFs: ['resource'], Polls: ['post'], Teams: ['team'], Collaborations: ['collaboration'], Contributions: ['problem_solution'] };
+    const kindMap: Record<string, string[]> = { Ideas: ['idea'], Stories: ['post'], Achievements: ['achievement'], Projects: ['post'], Problems: ['problem', 'problem_solution'], 'Help Requests': ['help'], Services: ['service'], 'My PDFs': ['resource'], Polls: ['post'], 'Team Openings': ['team'], Teams: ['team'], Collaborations: ['collaboration'], Contributions: ['problem_solution'] };
     const postType = (item.category || '').toLowerCase();
-    if (activeFilter === 'Posts') return item.kind === 'post' && !['project', 'poll', 'question', 'event_collab'].includes(postType);
+    if (activeFilter === 'Stories') return item.kind === 'post' && !['project', 'poll', 'question', 'event_collab'].includes(postType);
+    if (activeFilter === 'Projects') return item.kind === 'post' && postType === 'project';
     if (activeFilter === 'Achievements') return item.kind === 'achievement';
-    if (activeFilter === 'Teams') return item.kind === 'team';
+    if (activeFilter === 'Team Openings') return item.kind === 'team';
     if (activeFilter === 'Contributions') return item.kind === 'problem_solution' || item.kind === 'collaboration' || item.kind === 'team';
     if (activeFilter === 'Polls') return item.kind === 'post' && postType === 'poll';
     if (activeFilter === 'Problems') return item.kind === 'problem' || (item.kind === 'post' && postType === 'question');
-    if (activeFilter === 'Help Needed') return item.kind === 'help' || (item.kind === 'post' && postType === 'event_collab');
+    if (activeFilter === 'Help Requests') return item.kind === 'help' || (item.kind === 'post' && postType === 'event_collab');
     return (kindMap[activeFilter] || []).includes(item.kind);
   });
   const visibleActivityErrors = Object.entries(portfolioData?.sectionErrors || {}).filter(([key]) => portfolioFiltersFor(activeFilter).includes(key));
@@ -324,7 +325,7 @@ export default function ProfileScreen() {
       if (gradYear && (!/^\d{4}$/.test(gradYear) || Number(gradYear) < 2000 || Number(gradYear) > 2200)) { Alert.alert('Check graduation year', 'Enter a valid four-digit year.'); return; }
       if (phone.trim() && !/^[+\d().\-\s]{7,20}$/.test(phone.trim())) { Alert.alert('Check phone number', 'Enter a valid phone number.'); return; }
       const nameParts = name.trim().split(/\s+/).filter(Boolean);
-      const refreshed = await updateProfile({ name: [nameParts[0] || '', middleName.trim(), nameParts.slice(1).join(' ')].filter(Boolean).join(' '), middleName: middleName.trim(), shortBio: bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarUrl.trim(), skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim() });
+      const refreshed = await updateProfile({ givenName: nameParts[0] || '', familyName: nameParts.slice(1).join(' '), middleName: middleName.trim(), shortBio: bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarUrl.trim(), skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim() });
       setEditing(false);
       Alert.alert('Profile updated', refreshed.profileLinksAvailable === false ? 'Your profile details were saved. Professional links will save after migration 010 is deployed.' : 'Your portfolio information has been saved.');
     } catch (error) { Alert.alert('Could not update profile', error instanceof Error ? error.message : 'Please try again.'); }
@@ -336,7 +337,7 @@ export default function ProfileScreen() {
   const openLink = (kind: 'github' | 'linkedin' | 'portfolio', url?: string) => { if (url && validProfileUrl(kind, url)) void Linking.openURL(url); };
   const openEditor = () => {
     if (!session) { router.push('/login' as never); return; }
-    setName(user.name); setMiddleName(user.middleName || ''); setBio(user.shortBio); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
+    setName([user.givenName, user.familyName].filter(Boolean).join(' ') || user.name); setMiddleName(user.middleName || ''); setBio(user.shortBio); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
     setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatar || ''); setSkills(user.skills.join(', ')); setInterests(user.interests.join(', '));
     setGithub(user.githubUrl || ''); setLinkedin(user.linkedinUrl || ''); setPortfolio(user.portfolioUrl || ''); setEditing(true);
   };
@@ -360,7 +361,7 @@ export default function ProfileScreen() {
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <Header hideGreeting showSearch={false} />
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void Promise.all([loadPortfolio(), section === 'saved' ? loadSaved() : Promise.resolve(), section === 'pdfs' ? loadOwnedPdfs() : Promise.resolve(), section === 'work' ? loadRepositories(githubUsernameFromUrl(user.githubUrl)) : Promise.resolve()]); }} tintColor={Colors.primary} colors={[Colors.primary]}/> }>
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void Promise.all([loadPortfolio(), section === 'saved' ? loadSaved() : Promise.resolve(), section === 'contributions' && activeFilter === 'My PDFs' ? loadOwnedPdfs() : Promise.resolve(), section === 'work' ? loadRepositories(githubUsernameFromUrl(user.githubUrl)) : Promise.resolve()]); }} tintColor={Colors.primary} colors={[Colors.primary]}/> }>
       {dataErrors.profile ? <View accessibilityRole="alert" style={styles.profileLoadError}><Text style={styles.error}>{dataErrors.profile}</Text><Pressable accessibilityRole="button" onPress={() => void refreshAll()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
       <View style={styles.identityPanel}>
         <View style={styles.identityTop}><Avatar uri={user.avatar} name={user.name} size={68}/><View style={styles.identityCopy}><Text style={styles.name}>{user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'}</Text>{academicDetails.map((detail, index) => <Text key={`${index}:${detail}`} style={index === 1 ? styles.academicInstitution : styles.academic} numberOfLines={1}>{detail}</Text>)}{user.openToTeams ? <View style={styles.teamBadge}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.teamBadgeText}>Open to Teams</Text></View> : null}</View></View>
@@ -368,7 +369,8 @@ export default function ProfileScreen() {
         {(user.skills.length > 0 || user.interests.length > 0) ? <View style={styles.aboutDetails}>{user.skills.length ? <View><Text style={styles.minorHeading}>Skills</Text><View style={styles.skills}>{user.skills.map((skill) => <View key={skill} style={styles.skill}><Text style={styles.skillText}>{skill}</Text></View>)}</View></View> : null}{user.interests.length ? <View><Text style={styles.minorHeading}>Interests</Text><View style={styles.skills}>{user.interests.map((interest) => <View key={interest} style={styles.interest}><Text style={styles.skillText}>{interest}</Text></View>)}</View></View> : null}</View> : null}
         <View style={styles.profileActions}><Pressable accessibilityRole="button" accessibilityLabel="My Teams" onPress={() => router.push("/teams/mine" as never)} style={styles.shareButton}><Ionicons name="people-circle-outline" size={17} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={() => router.push("/open-to-teams" as never)} style={styles.shareButton}><Ionicons name="people-outline" size={16} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={openEditor} style={styles.editButton}><Ionicons name="create-outline" size={15} color={Colors.textOnPrimary}/><Text style={styles.editText}>Edit Profile</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} style={styles.shareButton}><Ionicons name="share-outline" size={16} color={Colors.textPrimary}/></Pressable>{validProfileUrl('github', user.githubUrl || '') && user.githubUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open GitHub" onPress={() => openLink('github', user.githubUrl)} style={styles.shareButton}><Ionicons name="logo-github" size={16} color={Colors.textPrimary}/></Pressable> : null}{validProfileUrl('linkedin', user.linkedinUrl || '') && user.linkedinUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open LinkedIn" onPress={() => openLink('linkedin', user.linkedinUrl)} style={styles.shareButton}><Ionicons name="logo-linkedin" size={16} color={Colors.textPrimary}/></Pressable> : null}{validProfileUrl('portfolio', user.portfolioUrl || '') && user.portfolioUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open portfolio" onPress={() => openLink('portfolio', user.portfolioUrl)} style={styles.shareButton}><Ionicons name="globe-outline" size={16} color={Colors.textPrimary}/></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings' as never)} style={styles.shareButton}><Ionicons name="settings-outline" size={16} color={Colors.textPrimary}/></Pressable></View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs}>{(['work', 'contributions', 'saved', 'pdfs'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'work' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : tab === 'saved' ? 'bookmark-outline' : 'document-text-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'work' ? 'Work' : tab === 'contributions' ? 'Contributions' : tab === 'saved' ? 'Saved' : 'My PDFs'}</Text></Pressable>)}</ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs} accessibilityLabel="Profile sections">{(['stats', 'work', 'contributions', 'saved'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'stats' ? 'stats-chart-outline' : tab === 'work' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : 'bookmark-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'stats' ? 'Stats' : tab === 'work' ? 'Work' : tab === 'contributions' ? 'Contributions' : 'Saved'}</Text></Pressable>)}</ScrollView>
+      {section === 'stats' ? <ProfileStatsTab mode="owner" profileUserId={authenticatedId} githubUrl={user.githubUrl} onEditGithub={openEditor} onAccountDisconnected={async () => { await refreshAll(); setGithub(''); }}/>: null}
       {section === 'work' ? <View style={styles.sectionBody}>
         {user.githubUrl ? <><View style={styles.workHeading}><SectionTitle title="GitHub repositories"/><Pressable accessibilityRole="button" accessibilityLabel="Refresh repositories" hitSlop={8} onPress={() => void loadRepositories(githubUsernameFromUrl(user.githubUrl))}><Ionicons name="refresh" size={17} color={Colors.textMuted}/></Pressable></View>
           {repoLoading && !repositories.length ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 15 }}/> : null}{repoError ? <View style={styles.errorRow}><Text style={styles.error}>{repoError}</Text><Pressable accessibilityRole="button" onPress={() => void loadRepositories(githubUsernameFromUrl(user.githubUrl))}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
@@ -380,9 +382,12 @@ export default function ProfileScreen() {
                 <Text style={styles.repoDescription} numberOfLines={2}>{repo.description || ''}</Text>
                 <View style={styles.repoMeta}>
                   {repo.language ? <Text style={styles.muted}>{repo.language}</Text> : null}
-                  <Text style={styles.muted}>★ {repo.stargazers_count}</Text>
-                  <Text style={styles.muted}>⑂ {repo.forks_count}</Text>
+                  {repo.additional_languages?.length ? <Text style={styles.muted}>+ {repo.additional_languages.slice(0, 3).join(', ')}</Text> : null}
+                  {repo.stargazers_count == null ? null : <Text style={styles.muted}>★ {repo.stargazers_count}</Text>}
+                  {repo.forks_count == null ? null : <Text style={styles.muted}>⑂ {repo.forks_count}</Text>}
                   <Text style={styles.muted}>{new Date(repo.updated_at).toLocaleDateString()}</Text>
+                  {repo.archived ? <Text style={styles.muted}>Archived</Text> : null}
+                  {repo.personal_commits != null ? <Text style={styles.muted}>{repo.personal_commits} sampled commits</Text> : null}
                 </View>
                 {repo.homepage ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.homepage!)}><Text style={styles.repoLink} numberOfLines={1}>{repo.homepage}</Text></Pressable> : null}
               </Pressable>
@@ -431,30 +436,22 @@ export default function ProfileScreen() {
         <View style={{ marginTop: 15 }}><SectionTitle title="Work & Experience"/><Text style={styles.muted}>No separately recorded employment, internships, freelance work, or leadership experience.</Text></View>
       </View> : null}
       {section === 'contributions' ? <View style={styles.sectionBody}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{['All', 'Ideas', 'Achievements', 'Posts', 'Problems', 'Help Needed', 'Services', 'PDFs', 'Polls', 'Teams', 'Collaborations', 'Contributions'].map((filter) => <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected: activeFilter === filter }} onPress={() => setActiveFilter(filter)} style={[styles.filterChip, activeFilter === filter && styles.filterChipActive]}><Text style={[styles.filterText, activeFilter === filter && styles.filterTextActive]}>{filter}</Text></Pressable>)}</ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'My PDFs'].map((filter) => <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected: activeFilter === filter }} onPress={() => setActiveFilter(filter)} style={[styles.filterChip, activeFilter === filter && styles.filterChipActive]}><Text style={[styles.filterText, activeFilter === filter && styles.filterTextActive]}>{filter}</Text></Pressable>)}</ScrollView>
         {workLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{activityError ? <View style={styles.errorRow}><Text style={styles.error}>{activityError}</Text><Pressable accessibilityRole="button" onPress={() => void loadPortfolio()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
         {visibleActivityErrors.map(([key, message]) => <View key={key} style={styles.categoryError}><Text style={styles.error}>{key}: {message}</Text><Pressable accessibilityRole="button" hitSlop={8} onPress={() => void loadPortfolio(key === 'Resources' ? 'PDFs' : key === 'Help Needed' ? 'Help Needed' : key)}><Text style={styles.profileRetry}>Retry</Text></Pressable></View>)}
-        {visibleActivity.map((item) => <ActivityCard key={`${item.kind}:${item.id}`} item={item} viewerId={authenticatedId} fallbackAuthor={portfolioData?.profile} onRefresh={loadPortfolio}/>)}
+        {activeFilter === 'My PDFs' ? <><Text style={styles.muted}>PDFs you have shared on Study Hub. Deleting an entry does not delete the original file.</Text>{ownedPdfsLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{ownedPdfsError ? <View style={styles.errorRow}><Text style={styles.error}>{ownedPdfsError}</Text><Pressable accessibilityRole="button" onPress={() => void loadOwnedPdfs()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}{ownedPdfs.map((resource) => <ResourceCard key={resource.id} resource={resource} compact onOpen={() => router.push(resourceReaderRoute(resource) as never)} onEdit={() => router.push({ pathname: '/share-resource', params: { id: resource.id } } as never)} onDelete={() => confirmDeleteOwnedPdf(resource)}/>)}{!ownedPdfsLoading && !ownedPdfsError && !ownedPdfs.length ? <Text style={styles.muted}>You have not shared any PDFs yet.</Text> : null}</> : visibleActivity.map((item) => <ActivityCard key={`${item.kind}:${item.id}`} item={item} viewerId={authenticatedId} fallbackAuthor={portfolioData?.profile} onRefresh={loadPortfolio}/>)}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Ideas') && portfolioData?.v2Pages.idea?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'idea'} onPress={() => void loadMoreV2Content('idea')} style={styles.moreButton}>{v2PageLoading === 'idea' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more ideas</Text>}</Pressable> : null}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Achievements') && portfolioData?.v2Pages.achievement?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'achievement'} onPress={() => void loadMoreV2Content('achievement')} style={styles.moreButton}>{v2PageLoading === 'achievement' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more achievements</Text>}</Pressable> : null}
-        {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'PDFs') && portfolioData?.v2Pages.resource?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'resource'} onPress={() => void loadMoreV2Content('resource')} style={styles.moreButton}>{v2PageLoading === 'resource' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more resources</Text>}</Pressable> : null}
+        {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'My PDFs') && portfolioData?.v2Pages.resource?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'resource'} onPress={() => void loadMoreV2Content('resource')} style={styles.moreButton}>{v2PageLoading === 'resource' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more resources</Text>}</Pressable> : null}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Collaborations' || activeFilter === 'Contributions') && portfolioData?.v2CollaborationPages.idea?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === `${authenticatedId}:relationship:idea`} onPress={() => void loadMoreV2Contributions('idea')} style={styles.moreButton}>{v2PageLoading === `${authenticatedId}:relationship:idea` ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more idea collaborations</Text>}</Pressable> : null}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Collaborations' || activeFilter === 'Contributions') && portfolioData?.v2CollaborationPages.project?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === `${authenticatedId}:relationship:project`} onPress={() => void loadMoreV2Contributions('project')} style={styles.moreButton}>{v2PageLoading === `${authenticatedId}:relationship:project` ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more project collaborations</Text>}</Pressable> : null}
         {isV2Enabled('V2_PROFILE') && (activeFilter === 'All' || activeFilter === 'Problems' || activeFilter === 'Contributions') && portfolioData?.v2SolutionPage.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === `${authenticatedId}:relationship:solution`} onPress={() => void loadMoreV2Contributions('solution')} style={styles.moreButton}>{v2PageLoading === `${authenticatedId}:relationship:solution` ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more problem solutions</Text>}</Pressable> : null}
-        {!workLoading && !visibleActivity.length ? <Text style={styles.muted}>{activeFilter === 'All' ? 'No contributions yet.' : `No ${activeFilter.toLowerCase()} yet.`}</Text> : null}
+        {activeFilter !== 'My PDFs' && !workLoading && !visibleActivity.length ? <Text style={styles.muted}>{activeFilter === 'All' ? 'No contributions yet.' : `No ${activeFilter.toLowerCase()} yet.`}</Text> : null}
       </View> : null}
       {section === 'saved' ? <View style={styles.sectionBody}>
         {savedLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{savedErrors.length ? <View accessibilityRole="alert" style={styles.errorRow}><View style={styles.savedErrorDetails}><Text style={styles.error}>Some saved items could not be loaded.</Text>{savedErrors.map((error, index) => <Text key={`${index}:${error}`} style={styles.savedErrorDetail}>{error}</Text>)}</View><Pressable accessibilityRole="button" onPress={() => void loadSaved()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
         {savedEntries.map((entry) => entry.kind === 'PDF' ? <ResourceCard key={entry.id} resource={entry.data as StudyResource} compact onOpen={entry.open} onBookmark={() => void removeBookmark(entry)}/> : <ActivityCard key={entry.id} item={{ id: entry.data.id, kind: entry.kind === 'Idea' ? 'idea' : entry.kind === 'Service' ? 'service' : entry.kind === 'Problem' ? 'problem' : entry.kind === 'Help Request' ? 'help' : 'post', title: entry.title, description: entry.description, createdAt: entry.data.createdAt || '', route: '', data: entry.data }} viewerId={authenticatedId} fallbackAuthor={portfolioData?.profile} onOpen={entry.open} onRefresh={loadSaved}/>) }
         {!savedLoading && !savedErrors.length && !savedEntries.length ? <Text style={styles.muted}>Nothing saved yet.</Text> : null}
-      </View> : null}
-      {section === 'pdfs' ? <View style={styles.sectionBody}>
-        <View style={styles.workHeading}><SectionTitle title="My PDFs"/><Pressable accessibilityRole="button" accessibilityLabel="Add study resource" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addWork}><Ionicons name="add" size={19} color={Colors.primary}/></Pressable></View>
-        <Text style={styles.muted}>Manage your Study Hub entries here. Deleting an entry does not delete the original Google Drive file.</Text>
-        {ownedPdfsLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}
-        {ownedPdfsError ? <View style={styles.errorRow}><Text style={styles.error}>{ownedPdfsError}</Text><Pressable accessibilityRole="button" onPress={() => void loadOwnedPdfs()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
-        {ownedPdfs.map((resource) => <ResourceCard key={resource.id} resource={resource} compact onOpen={() => router.push(resourceReaderRoute(resource) as never)} onEdit={() => router.push({ pathname: '/share-resource', params: { id: resource.id } } as never)} onDelete={() => confirmDeleteOwnedPdf(resource)}/>)}
-        {!ownedPdfsLoading && !ownedPdfsError && ownedPdfs.length === 0 ? <Text style={styles.muted}>You have not shared any PDFs yet.</Text> : null}
       </View> : null}
     </ScrollView>
     <Modal visible={editing} transparent animationType="slide" onRequestClose={() => setEditing(false)}><View style={styles.scrim}><View style={styles.editor}><View style={styles.editorHead}><Text style={styles.editorTitle}>Edit Profile</Text><Pressable accessibilityRole="button" onPress={() => setEditing(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled"><Input label="First and last name" value={name} onChangeText={setName}/><Input label="Middle name (optional)" value={middleName} onChangeText={setMiddleName}/><Input label="College" value={college} onChangeText={setCollege}/><Input label="Degree" value={degree} onChangeText={setDegree}/><Input label="Branch" value={branch} onChangeText={setBranch}/><Input label="Study year" value={year} onChangeText={setYear} keyboardType="numeric"/><Input label="Graduation year" value={gradYear} onChangeText={setGradYear} keyboardType="numeric"/><Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/><Input label="Profile image URL (HTTPS)" value={avatarUrl} onChangeText={setAvatarUrl} autoCapitalize="none"/><Input label="Short bio" value={bio} onChangeText={setBio} multiline/><SearchableMultiSelect label="Skills" values={normalizeSelections(skills.split(','))} suggestions={skillSuggestions} onChange={(values) => setSkills(values.join(', '))}/><SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/><Input label="GitHub URL" value={github} onChangeText={setGithub} autoCapitalize="none"/><Input label="LinkedIn URL" value={linkedin} onChangeText={setLinkedin} autoCapitalize="none"/><Input label="Portfolio URL" value={portfolio} onChangeText={setPortfolio} autoCapitalize="none"/><Pressable accessibilityRole="button" onPress={() => void save()} style={styles.saveButton}><Text style={styles.editText}>Save Profile</Text></Pressable></ScrollView></View></View></Modal>
@@ -539,6 +536,7 @@ function ActivityCard({ item, onRefresh, onOpen, viewerId, fallbackAuthor }: { i
 }
 
 const styles = StyleSheet.create({
+  analyticsNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 12, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
   safe: { flex: 1, backgroundColor: Colors.background }, topBar: { minHeight: 42, maxWidth: 880, width: '100%', alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pageTitle: { color: Colors.textPrimary, fontSize: 19, fontWeight: Typography.bold }, brand: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.bold, letterSpacing: 1.2 }, profileTopBar: { justifyContent: 'flex-end' }, topActions: { flexDirection: 'row', gap: 8 }, iconButton: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
   content: { width: '100%', maxWidth: 880, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingBottom: 50 }, identityPanel: { paddingTop: 6, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: Colors.border }, identityTop: { flexDirection: 'row', alignItems: 'center', gap: 12 }, identityCopy: { flex: 1, minWidth: 0 }, name: { color: Colors.textPrimary, fontSize: 22, lineHeight: 28, fontWeight: Typography.bold }, headline: { color: Colors.primary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold, marginTop: 3 }, academic: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16, marginTop: 2 }, academicInstitution: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, marginTop: 2 }, bio: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 9, maxWidth: 680 }, profileActions: { flexDirection: 'row', gap: 7, marginTop: 9, alignItems: 'center' }, editButton: { minHeight: 38, paddingHorizontal: 12, borderRadius: 11, backgroundColor: Colors.primary, flexDirection: 'row', alignItems: 'center', gap: 7 }, editText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.bold }, shareButton: { minWidth: 38, minHeight: 38, paddingHorizontal: 9, borderRadius: 11, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', gap: 7 }, shareText: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 13 }, linkChip: { minHeight: 34, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, flexDirection: 'row', alignItems: 'center', gap: 6 }, linkText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
