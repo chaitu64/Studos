@@ -24,9 +24,10 @@ import { problemInteractionService } from '@/services/problemInteractionService'
 import { studentCommunityService } from '@/services/studentCommunityService';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
+import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
 
-const contributionFilters = ['All', 'Ideas', 'Achievements', 'Posts', 'Problems', 'Help Needed', 'Services', 'PDFs', 'Polls', 'Teams', 'Collaborations', 'Contributions'];
-const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter;
+const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
+const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
 const activityDate = (item: StudentActivityItem) => Date.parse(item.createdAt || '') || 0;
 const profileSectionFor: Record<V2ProfileContentType, string> = { project: 'Builds', idea: 'Ideas', achievement: 'Achievements', resource: 'Resources' };
 
@@ -39,7 +40,7 @@ export default function StudentPortfolioScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('All');
-  const [section, setSection] = useState<'work' | 'contributions'>('work');
+  const [section, setSection] = useState<'stats' | 'work' | 'contributions'>('stats');
   const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
   const [repoLoading, setRepoLoading] = useState(false);
   const [repoError, setRepoError] = useState('');
@@ -75,7 +76,7 @@ export default function StudentPortfolioScreen() {
     catch (cause) { setRepoError(cause instanceof Error ? cause.message : 'Repositories could not be loaded.'); }
     finally { setRepoLoading(false); }
   }, [data?.profile.githubUrl]);
-  useEffect(() => { if (!data?.profile.githubUrl) return; const timer = setTimeout(() => { void loadRepositories(githubUsernameFromUrl(data.profile.githubUrl)); }, 0); return () => clearTimeout(timer); }, [data?.profile.githubUrl, loadRepositories]);
+  useEffect(() => { if (section !== 'work' || !data?.profile.githubUrl) return; const timer = setTimeout(() => { void loadRepositories(githubUsernameFromUrl(data.profile.githubUrl)); }, 0); return () => clearTimeout(timer); }, [section, data?.profile.githubUrl, loadRepositories]);
 
   const messageStudent = async () => {
     if (!data || type !== 'real' || data.profile.id === user.id || messaging) return;
@@ -96,15 +97,16 @@ export default function StudentPortfolioScreen() {
 
   const visibleItems = useMemo(() => {
     if (!data) return [];
-    const all = [...new Map(Object.values(data.activity).flat().filter((item) => item.category?.toLowerCase() !== 'project').map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => activityDate(b) - activityDate(a));
+    const all = [...new Map(Object.values(data.activity).flat().map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => activityDate(b) - activityDate(a));
     if (activeTab === 'All') return all;
-    if (activeTab === 'Posts') return (data.activity.Posts || []).filter((item) => !['project', 'poll', 'question', 'event_collab'].includes((item.category || '').toLowerCase()));
+    if (activeTab === 'Stories') return (data.activity.Posts || []).filter((item) => !['project', 'poll', 'question', 'event_collab'].includes((item.category || '').toLowerCase()));
+    if (activeTab === 'Projects') return (data.activity.Builds || []).concat(all.filter((item) => item.kind === 'post' && (item.category || '').toLowerCase() === 'project'));
     if (activeTab === 'Problems') return [...(data.activity.Problems || []), ...(data.activity.Contributions || []).filter((item) => item.kind === 'problem_solution')].sort((a, b) => activityDate(b) - activityDate(a));
     if (activeTab === 'Polls') return data.activity.Polls || [];
-    if (activeTab === 'Help Needed') return data.activity['Help Needed'] || [];
+    if (activeTab === 'Help Requests') return data.activity['Help Needed'] || [];
     if (activeTab === 'PDFs') return data.activity.Resources || [];
     if (activeTab === 'Collaborations') return [...(data.activity.Collaborations || [])].sort((a, b) => activityDate(b) - activityDate(a));
-    if (activeTab === 'Teams') return data.activity.Teams || [];
+    if (activeTab === 'Team Openings') return data.activity.Teams || [];
     if (activeTab === 'Contributions') return [...(data.activity.Contributions || []), ...(data.activity.Collaborations || []), ...(data.activity.Teams || [])].sort((a, b) => activityDate(b) - activityDate(a));
     return [...(data.activity[portfolioKey(activeTab)] || [])].sort((a, b) => activityDate(b) - activityDate(a));
   }, [activeTab, data]);
@@ -210,11 +212,12 @@ export default function StudentPortfolioScreen() {
       {profile.interests.length ? <View style={styles.profileSection}><Text style={styles.sectionHeading}>Interests</Text><View style={styles.chips}>{profile.interests.map((interest) => <Text key={interest} style={styles.interestChip}>{interest}</Text>)}</View></View> : null}
       {socials.length ? <View style={styles.socials}>{socials.map(({ kind, label, value, icon }) => <Pressable key={kind} accessibilityRole="link" accessibilityLabel={`Open ${label}`} onPress={() => openLink(kind, value)} style={({ pressed }) => [styles.social, pressed && styles.pressed]}><Ionicons name={icon} size={16} color={Colors.textSecondary}/><Text style={styles.socialText}>{label}</Text><Ionicons name="arrow-up-outline" size={12} color={Colors.textMuted}/></Pressable>)}</View> : null}
 
-      <View style={styles.sectionTabs}>{(['work', 'contributions'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'work' ? 'briefcase-outline' : 'albums-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'work' ? 'Work' : 'Contributions'}</Text></Pressable>)}</View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs}>{(['stats', 'work', 'contributions'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'stats' ? 'stats-chart-outline' : tab === 'work' ? 'briefcase-outline' : 'albums-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'stats' ? 'Stats' : tab === 'work' ? 'Work' : 'Contributions'}</Text></Pressable>)}</ScrollView>
+      {section === 'stats' ? <ProfileStatsTab mode="public" profileUserId={profile.authUserId} githubUrl={profile.githubUrl}/>: null}
       {section === 'work' ? <View style={styles.activityList}>
         {profile.githubUrl ? <><View style={styles.workHeading}><Text style={styles.activityTitle}>GitHub repositories</Text><Pressable accessibilityRole="button" accessibilityLabel="Refresh repositories" hitSlop={8} onPress={() => void loadRepositories(githubUsernameFromUrl(profile.githubUrl))}><Ionicons name="refresh" size={16} color={Colors.textMuted}/></Pressable></View>
           {repoLoading && !repositories.length ? <ActivityIndicator color={Colors.primary}/> : null}{repoError ? <View style={styles.inlineError}><Text style={styles.inlineErrorText}>{repoError}</Text><Pressable accessibilityRole="button" onPress={() => void loadRepositories(githubUsernameFromUrl(profile.githubUrl))}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
-          {repositories.map((repo) => <Pressable key={repo.id} accessibilityRole="link" onPress={() => void Linking.openURL(repo.html_url)} style={styles.activityCard}><Text style={styles.cardTitle}>{repo.name}</Text>{repo.description ? <Text style={styles.cardDescription} numberOfLines={2}>{repo.description}</Text> : null}<Text style={styles.repoMeta}>{[repo.language, `★ ${repo.stargazers_count}`, `⑂ ${repo.forks_count}`, new Date(repo.updated_at).toLocaleDateString()].filter(Boolean).join(' · ')}</Text>{repo.homepage ? <Text style={styles.repoLink}>{repo.homepage}</Text> : null}</Pressable>)}
+          {repositories.map((repo) => <Pressable key={repo.id} accessibilityRole="link" onPress={() => void Linking.openURL(repo.html_url)} style={styles.activityCard}><Text style={styles.cardTitle}>{repo.name}</Text>{repo.description ? <Text style={styles.cardDescription} numberOfLines={2}>{repo.description}</Text> : null}<Text style={styles.repoMeta}>{[repo.language, repo.stargazers_count == null ? null : `★ ${repo.stargazers_count}`, repo.forks_count == null ? null : `⑂ ${repo.forks_count}`, new Date(repo.updated_at).toLocaleDateString()].filter(Boolean).join(' · ')}</Text>{repo.homepage ? <Text style={styles.repoLink}>{repo.homepage}</Text> : null}</Pressable>)}
           {repoHasMore ? <Pressable accessibilityRole="button" disabled={repoLoading} onPress={() => void loadRepositories(githubUsernameFromUrl(profile.githubUrl), repoPage + 1, true)} style={styles.loadMore}>{repoLoading ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.retryText}>View more repositories</Text>}</Pressable> : null}
         </> : null}
         <Text style={[styles.activityTitle, { marginTop: 10 }]}>Projects</Text>
@@ -296,6 +299,7 @@ function PublicActivityItem({ item, viewerId, onOpen, onRefresh }: { item: Stude
 }
 
 const styles = StyleSheet.create({
+  analyticsNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.card },
   safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingTop: 8, paddingBottom: 30, gap: 12 },
   topBar: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, backButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 3 }, backText: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.semiBold }, brandActions: { flexDirection: 'row', alignItems: 'center', gap: 12 }, brand: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.bold, letterSpacing: 1.1 },
   editButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, editText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },

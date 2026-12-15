@@ -104,17 +104,17 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
   }), [entry.id, entry.kind]);
   const service = entry.kind === 'service' ? entry.data : null;
   const communityRecord = entry.kind === 'problem' || entry.kind === 'help' ? entry.data : null;
-  const author = idea ? { name: idea.author.name, avatar: idea.author.avatarUrl || '', college: formatInstitutionName(idea.author.college), branch: idea.author.branch }
-    : post ? { name: post.author.name, avatar: post.author.avatar, college: formatInstitutionName(post.author.college), branch: post.author.role }
-      : service ? { name: service.provider.name, avatar: service.provider.avatar, college: formatInstitutionName(service.provider.college), branch: service.provider.branch || service.provider.degree }
-      : communityRecord ? { name: communityRecord.author.name, avatar: communityRecord.author.avatar, college: communityRecord.author.college, branch: communityRecord.author.branch } : null;
+  const author = idea ? { name: idea.author?.name || 'STUDOS member', avatar: idea.author?.avatarUrl || '', college: formatInstitutionName(idea.author?.college), branch: idea.author?.branch || '' }
+    : post ? { name: post.author?.name || 'STUDOS member', avatar: post.author?.avatar || '', college: formatInstitutionName(post.author?.college), branch: post.author?.role || '' }
+      : service ? { name: service.provider?.name || 'STUDOS member', avatar: service.provider?.avatar || '', college: formatInstitutionName(service.provider?.college), branch: service.provider?.branch || service.provider?.degree || '' }
+      : communityRecord?.author ? { name: communityRecord.author.name || 'STUDOS member', avatar: communityRecord.author.avatar || '', college: communityRecord.author.college || '', branch: communityRecord.author.branch || '' } : null;
   if (!author) return null;
 
   const title = idea?.title || post?.title || communityRecord?.title || service?.title || '';
   const description = idea?.description || (post?.type === 'poll' && post.content.trim() === post.title.trim() ? '' : post?.content) || communityRecord?.description || service?.description || '';
   const longText = measuredDescription?.text === description && measuredDescription.lineCount > 4;
   const mediaWidth = Math.max(1, Math.min(width - 40, 788));
-  const rawTags = idea?.tags || post?.tags || service?.skills || (entry.kind === 'problem' ? entry.data.tags : entry.kind === 'help' ? entry.data.skillsNeeded : []);
+  const rawTags = idea?.tags || post?.tags || service?.skills || (entry.kind === 'problem' ? entry.data.tags : entry.kind === 'help' ? entry.data.skillsNeeded : []) || [];
   const tagKeys = new Set<string>();
   const tags = rawTags.filter((tag) => { const key = tag.trim().replace(/^#/, '').toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
   const tone = categoryTone();

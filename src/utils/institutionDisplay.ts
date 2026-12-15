@@ -1,5 +1,5 @@
 const VERIFIED_INSTITUTION_SHORT_NAMES: Record<string, string> = {
-  'vasireddy venkatadri institute of technology': 'Vasireddy Venkatadri Institute of Technology',
+  'vasireddy venkatadri institute of technology': 'VVIT',
 };
 
 /** Keep stored institution text intact; shorten recognizable address suffixes for display. */

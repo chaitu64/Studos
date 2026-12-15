@@ -831,6 +831,34 @@ export type Database = {
         }
         Relationships: []
       }
+      github_portfolio_cache: {
+        Row: {
+          analytics: NonNullable<Json>
+          fetched_at: string
+          github_account_id: number
+          github_username: string
+          published: boolean
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          analytics: NonNullable<Json>
+          fetched_at?: string
+          github_account_id: number
+          github_username: string
+          published?: boolean
+          user_id: string
+        }
+        Update: {
+          analytics?: NonNullable<Json>
+          fetched_at?: string
+          github_account_id?: number
+          github_username?: string
+          published?: boolean
+          user_id?: string
+        }
+        Relationships: []
+      }
       help_request_details: {
         Row: {
           content_id: string
@@ -2619,6 +2647,65 @@ export type Database = {
         }
         Relationships: []
       }
+      work_completions: {
+        Row: {
+          confirmed_a_at: string | null
+          confirmed_b_at: string | null
+          content_id: string | null
+          created_at: string
+          id: string
+          participant_a: string
+          participant_b: string
+          service_request_id: string | null
+          team_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          confirmed_a_at?: string | null
+          confirmed_b_at?: string | null
+          content_id?: string | null
+          created_at?: string
+          id?: string
+          participant_a: string
+          participant_b: string
+          service_request_id?: string | null
+          team_id?: string | null
+        }
+        Update: {
+          confirmed_a_at?: string | null
+          confirmed_b_at?: string | null
+          content_id?: string | null
+          created_at?: string
+          id?: string
+          participant_a?: string
+          participant_b?: string
+          service_request_id?: string | null
+          team_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_completions_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_completions_service_request_id_fkey"
+            columns: ["service_request_id"]
+            isOneToOne: false
+            referencedRelation: "service_interest_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_completions_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       work_experience: {
         Row: {
           created_at: string
@@ -2662,6 +2749,102 @@ export type Database = {
         }
         Relationships: []
       }
+      work_review_reports: {
+        Row: {
+          created_at: string
+          id: string
+          reason: string
+          reporter_id: string
+          review_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          reason: string
+          reporter_id: string
+          review_id: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          reason?: string
+          reporter_id?: string
+          review_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_review_reports_review_id_fkey"
+            columns: ["review_id"]
+            isOneToOne: false
+            referencedRelation: "work_reviews"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      work_reviews: {
+        Row: {
+          communication_rating: number | null
+          completion_id: string
+          created_at: string
+          id: string
+          overall_rating: number
+          reliability_rating: number | null
+          response_text: string | null
+          review_text: string
+          reviewee_id: string
+          reviewer_id: string
+          status: string
+          teamwork_rating: number | null
+          technical_rating: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          communication_rating?: number | null
+          completion_id: string
+          created_at?: string
+          id?: string
+          overall_rating: number
+          reliability_rating?: number | null
+          response_text?: string | null
+          review_text: string
+          reviewee_id: string
+          reviewer_id: string
+          status?: string
+          teamwork_rating?: number | null
+          technical_rating?: number | null
+          updated_at?: string
+        }
+        Update: {
+          communication_rating?: number | null
+          completion_id?: string
+          created_at?: string
+          id?: string
+          overall_rating?: number
+          reliability_rating?: number | null
+          response_text?: string | null
+          review_text?: string
+          reviewee_id?: string
+          reviewer_id?: string
+          status?: string
+          teamwork_rating?: number | null
+          technical_rating?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_reviews_completion_id_fkey"
+            columns: ["completion_id"]
+            isOneToOne: false
+            referencedRelation: "work_completions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -2677,6 +2860,17 @@ export type Database = {
       }
       add_external_attachment: {
         Args: { p_id: string; p_name?: string; p_url: string }
+        Returns: string
+      }
+      add_storage_attachment: {
+        Args: {
+          p_bucket: string
+          p_file_size: number
+          p_id: string
+          p_mime_type: string
+          p_name: string
+          p_path: string
+        }
         Returns: string
       }
       apply_team_opening_details: {
@@ -3142,4 +3336,110 @@ export type Tables<
       ? R
       : never
     : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  studos_v2: {
+    Enums: {
+      content_kind: [
+        "achievement",
+        "story",
+        "project",
+        "idea",
+        "poll",
+        "help_request",
+        "problem",
+        "service",
+        "team_opening",
+        "resource",
+      ],
+      publication_state: ["draft", "published", "archived", "removed"],
+      request_state: ["pending", "accepted", "rejected", "withdrawn"],
+      visibility_kind: ["public", "institution", "private"],
+    },
+  },
+} as const
 
