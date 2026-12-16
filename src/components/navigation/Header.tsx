@@ -12,6 +12,7 @@ interface HeaderProps {
   showSearch?: boolean;
   showChats?: boolean;
   searchPosition?: 'left' | 'right';
+  brandAlignment?: 'center' | 'left';
   title?: string;
   subtitle?: string;
   hideGreeting?: boolean;
@@ -24,6 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   showSearch = true,
   showChats = true,
   searchPosition = 'left',
+  brandAlignment = 'center',
   title,
   subtitle,
   hideGreeting,
@@ -37,7 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [reportIssueOpen, setReportIssueOpen] = useState(false);
 
   const unread = conversations.reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
-  const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1;
+  const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1 + (brandAlignment === 'left' ? 1 : 0);
   const actionGap = 4;
   const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;
   const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
@@ -59,25 +61,29 @@ export const Header: React.FC<HeaderProps> = ({
       <Ionicons name="search-outline" size={22} color={Colors.textSecondary} />
     </TouchableOpacity>
   ) : null;
+  const reportIssueAction = (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel="Report an issue"
+      accessibilityHint="Opens the issue report form"
+      style={[styles.iconBtn, brandAlignment === 'left' && styles.reportIssueRight, brandAlignment === 'left' && actionButtonStyle]}
+      hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
+      onPress={() => setReportIssueOpen(true)}
+    >
+      <Ionicons name="flag-outline" size={22} color={Colors.textSecondary} />
+    </TouchableOpacity>
+  );
 
   return (
     <>
     <View style={[styles.container, hideGreeting && styles.containerCompact]}>
       <View style={[styles.topBar, hideGreeting && styles.topBarCompact]}>
         <View style={styles.actionsLeft}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Report an issue"
-            accessibilityHint="Opens the issue report form"
-            style={styles.iconBtn}
-            onPress={() => setReportIssueOpen(true)}
-          >
-            <Ionicons name="flag-outline" size={22} color={Colors.textSecondary} />
-          </TouchableOpacity>
+          {brandAlignment === 'center' ? reportIssueAction : null}
           {searchPosition === 'left' ? searchAction : null}
         </View>
 
-        <View pointerEvents="box-none" style={styles.brandOverlay}>
+        <View pointerEvents="box-none" style={[styles.brandOverlay, brandAlignment === 'left' && styles.brandOverlayLeft]}>
           <TouchableOpacity
             style={styles.brandContainer}
             activeOpacity={0.8}
@@ -117,6 +123,7 @@ export const Header: React.FC<HeaderProps> = ({
               </View>
             ) : null}
           </TouchableOpacity>
+          {brandAlignment === 'left' ? reportIssueAction : null}
 
         </View>
       </View>
@@ -160,7 +167,9 @@ const styles = StyleSheet.create({
   },
   topBarCompact: { marginBottom: 0 },
   brandOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', zIndex: 0 },
+  brandOverlayLeft: { alignItems: 'flex-start', paddingLeft: 2 },
   actionsLeft: { flexDirection: 'row', alignItems: 'center', gap: 4, zIndex: 1 },
+  reportIssueRight: { marginTop: 8 },
   brandContainer: {
     minHeight: 44,
     flexDirection: 'row',
