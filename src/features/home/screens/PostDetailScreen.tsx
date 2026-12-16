@@ -292,7 +292,34 @@ export default function PostDetailScreen() {
         {commentSuccess ? <Text accessibilityLiveRegion="polite" style={styles.commentSuccess}>{commentSuccess}</Text> : null}
         {commentsLoading ? <View style={styles.inlineState}><ActivityIndicator size="small" color={DetailColors.accent} /><Text style={styles.muted}>Loading comments…</Text></View>
           : commentsError ? <View style={styles.inlineError}><Text style={styles.errorText}>{commentsError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => void loadComments()} style={styles.retry}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View>
-            : comments.length ? comments.map((comment) => <View key={comment.id} style={styles.commentRow}><Avatar uri={comment.userAvatar} name={comment.userName} size={38} /><View style={styles.commentCopy}><View style={styles.commentMeta}><Text style={styles.commentName}>{comment.userName}</Text>{comment.userRole ? <Text style={styles.commentRole}> · {comment.userRole}</Text> : null}</View>{editingCommentId === comment.id ? <><TextInput accessibilityLabel="Edit comment" value={editingCommentText} onChangeText={setEditingCommentText} multiline maxLength={3000} selectionColor={DetailColors.accent} style={styles.editCommentInput} /><View style={styles.commentActions}><TouchableOpacity accessibilityRole="button" disabled={!editingCommentText.trim() || commentActionBusy} onPress={() => void saveCommentEdit()}><Text style={styles.commentActionPrimary}>{commentActionBusy ? 'Saving…' : 'Save'}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => { setEditingCommentId(null); setEditingCommentText(''); }}><Text style={styles.commentAction}>Cancel</Text></TouchableOpacity></View></> : <><Text style={styles.commentBody}>{comment.content}</Text><Text style={styles.commentTime}>{formatDate(comment.createdAt)}{comment.updatedAt && comment.updatedAt !== comment.createdAt ? ' · edited' : ''}</Text>{comment.isOwn ? <View style={styles.commentActions}><TouchableOpacity accessibilityRole="button" onPress={() => { setEditingCommentId(comment.id); setEditingCommentText(comment.content); }}><Text style={styles.commentAction}>Edit</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={commentActionBusy} onPress={() => deleteComment(comment.id)}><Text style={styles.commentActionDanger}>Delete</Text></TouchableOpacity></View> : null}</>}</View></View>)
+            : comments.length ? comments.map((comment) => {
+              const openAuthor = () => router.push(`/student/real/${comment.userId}` as never);
+              return <View key={comment.id} style={styles.commentRow}>
+                <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}>
+                  <Avatar uri={comment.userAvatar} name={comment.userName} size={38} />
+                </TouchableOpacity>
+                <View style={styles.commentCopy}>
+                  <View style={styles.commentMeta}>
+                    <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}><Text style={styles.commentName}>{comment.userName}</Text></TouchableOpacity>
+                    {comment.userRole ? <Text style={styles.commentRole}> · {comment.userRole}</Text> : null}
+                  </View>
+                  {editingCommentId === comment.id ? <>
+                    <TextInput accessibilityLabel="Edit comment" value={editingCommentText} onChangeText={setEditingCommentText} multiline maxLength={3000} selectionColor={DetailColors.accent} style={styles.editCommentInput} />
+                    <View style={styles.commentActions}>
+                      <TouchableOpacity accessibilityRole="button" disabled={!editingCommentText.trim() || commentActionBusy} onPress={() => void saveCommentEdit()}><Text style={styles.commentActionPrimary}>{commentActionBusy ? 'Saving…' : 'Save'}</Text></TouchableOpacity>
+                      <TouchableOpacity accessibilityRole="button" onPress={() => { setEditingCommentId(null); setEditingCommentText(''); }}><Text style={styles.commentAction}>Cancel</Text></TouchableOpacity>
+                    </View>
+                  </> : <>
+                    <Text style={styles.commentBody}>{comment.content}</Text>
+                    <Text style={styles.commentTime}>{formatDate(comment.createdAt)}{comment.updatedAt && comment.updatedAt !== comment.createdAt ? ' · edited' : ''}</Text>
+                    {comment.isOwn ? <View style={styles.commentActions}>
+                      <TouchableOpacity accessibilityRole="button" onPress={() => { setEditingCommentId(comment.id); setEditingCommentText(comment.content); }}><Text style={styles.commentAction}>Edit</Text></TouchableOpacity>
+                      <TouchableOpacity accessibilityRole="button" disabled={commentActionBusy} onPress={() => deleteComment(comment.id)}><Text style={styles.commentActionDanger}>Delete</Text></TouchableOpacity>
+                    </View> : null}
+                  </>}
+                </View>
+              </View>;
+            })
               : <View accessibilityLabel="No comments yet. Be the first to share your thoughts." style={styles.emptyComments}><Ionicons name="chatbubbles-outline" size={20} color={DetailColors.textMuted} accessible={false} /><View style={styles.emptyCopy}><Text style={styles.emptyTitle}>No comments yet</Text><Text style={styles.muted}>Be the first to share your thoughts.</Text></View></View>}
       </>}
     </ScrollView>

@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography } from '@/constants/theme';
+import { Avatar } from '@/components/ui/Avatar';
 import { useAuth } from '@/context/AuthContext';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2InteractionRepository, type V2Comment } from '@/services/v2/interactions/v2InteractionRepository';
+import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
+import { formatStudentName } from '@/utils/studentName';
 import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
 
 const PAGE_SIZE = 30;
@@ -18,6 +22,8 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
   const { session } = useAuth();
   const [rows, setRows] = useState<V2Comment[]>([]);
   const [replies, setReplies] = useState<Map<string, V2Comment[]>>(() => new Map());
+  const [authorProfiles, setAuthorProfiles] = useState<Map<string, V2DirectoryProfile>>(() => new Map());
+  const [authorError, setAuthorError] = useState('');
   const [reactions, setReactions] = useState<Map<string, string>>(() => new Map());
   const [expandedReplies, setExpandedReplies] = useState<Set<string>>(() => new Set());
   const [replyTo, setReplyTo] = useState<V2Comment | null>(null);
@@ -30,6 +36,18 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
   const [error, setError] = useState('');
   const [hasMore, setHasMore] = useState(false);
   const canWrite = isV2Enabled('V2_INTERACTIONS');
+
+  const loadAuthors = useCallback(async (comments: V2Comment[]) => {
+    const authorIds = [...new Set(comments.map((comment) => comment.author_id))];
+    if (!authorIds.length) return;
+    try {
+      const profiles = await v2ProfileDirectoryRepository.byAuthIds(authorIds);
+      setAuthorProfiles((current) => new Map([...current, ...profiles]));
+      setAuthorError('');
+    } catch (cause) {
+      setAuthorError(cause instanceof Error ? cause.message : 'Comment author names could not be loaded.');
+    }
+  }, []);
 
   const load = useCallback(async (append = false) => {
     if (append && (loadingMore || !hasMore || !rows.length)) return;
@@ -46,22 +64,23 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
       setHasMore(page.length === PAGE_SIZE);
       const current = await v2InteractionRepository.currentCommentReactions(next.map((row) => row.id));
       setReactions(current);
+      void loadAuthors(page);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Comments could not be loaded.');
     } finally { setLoading(false); setLoadingMore(false); }
-  }, [contentId, hasMore, loadingMore, rows]);
+  }, [contentId, hasMore, loadAuthors, loadingMore, rows]);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       void v2InteractionRepository.comments(contentId, { limit: PAGE_SIZE }).then(async (page) => {
         const current = await v2InteractionRepository.currentCommentReactions(page.map((row) => row.id));
-        if (active) { setRows(page); setReactions(current); setHasMore(page.length === PAGE_SIZE); setError(''); }
+        if (active) { setRows(page); setReactions(current); setHasMore(page.length === PAGE_SIZE); setError(''); void loadAuthors(page); }
       }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Comments could not be loaded.'); })
         .finally(() => { if (active) setLoading(false); });
     }, 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [contentId]);
+  }, [contentId, loadAuthors]);
 
   const submit = async () => {
     const body = draft.trim();
@@ -73,6 +92,7 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
       if (created) {
         if (replyTo) setReplies((current) => new Map(current).set(replyTo.id, [...(current.get(replyTo.id) || []), created]));
         else setRows((current) => [created, ...current]);
+        void loadAuthors([created]);
       }
       setDraft(''); setReplyTo(null);
       notifyV2CommentChanged(contentId);
@@ -90,6 +110,7 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
         setReplies((current) => new Map(current).set(parent.id, loaded));
         const currentReactions = await v2InteractionRepository.currentCommentReactions(loaded.map((row) => row.id));
         setReactions((current) => new Map([...current, ...currentReactions]));
+        void loadAuthors(loaded);
       } catch (cause) { setError(cause instanceof Error ? cause.message : 'Replies could not be loaded.'); return; }
     }
     setExpandedReplies((current) => new Set(current).add(parent.id));
@@ -138,7 +159,13 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
   const renderComment = (comment: V2Comment, nested = false) => {
     const own = comment.author_id === session?.user.id;
     const isEditing = editing?.id === comment.id;
+    const authorProfile = authorProfiles.get(comment.author_id);
+    const authorName = formatStudentName(authorProfile);
     return <View key={comment.id} style={[styles.comment, nested && styles.reply]}>
+      <Pressable accessibilityRole="link" accessibilityLabel={`View ${authorName}'s profile`} onPress={() => router.push(`/student/real/${comment.author_id}` as never)} style={styles.authorLink}>
+        <Avatar uri={authorProfile?.avatar_url || ''} name={authorName} size={32}/>
+        <Text style={styles.authorName}>{authorName}</Text>
+      </Pressable>
       {isEditing ? <TextInput accessibilityLabel="Edit comment" multiline maxLength={5000} value={editDraft} onChangeText={setEditDraft} style={styles.input} /> : <Text selectable style={styles.body}>{comment.body}</Text>}
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" accessibilityLabel={reactions.get(comment.id) ? 'Remove like from comment' : 'Like comment'} accessibilityState={{ selected: Boolean(reactions.get(comment.id)), disabled: !canWrite || busy }} disabled={!canWrite || busy} onPress={() => void toggleReaction(comment)} style={styles.action}><Ionicons name={reactions.get(comment.id) ? 'heart' : 'heart-outline'} size={15} color={reactions.get(comment.id) ? Colors.primary : Colors.textMuted}/><Text style={styles.actionText}>Like</Text></Pressable>
@@ -156,13 +183,14 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
     {hasMore && !loading ? <Pressable accessibilityRole="button" disabled={loadingMore} onPress={() => void load(true)} style={styles.more}>{loadingMore ? <ActivityIndicator size="small" color={Colors.primary}/> : <Text style={styles.actionAccent}>Load older comments</Text>}</Pressable> : null}
     {replyTo ? <Text style={styles.replying}>Replying to a comment <Pressable onPress={() => setReplyTo(null)}><Text style={styles.actionAccent}>Cancel</Text></Pressable></Text> : null}
     {canWrite ? <View style={styles.composer}><TextInput accessibilityLabel={replyTo ? 'Write a reply' : 'Write a comment'} multiline maxLength={5000} value={draft} onChangeText={setDraft} placeholder={replyTo ? 'Write a reply…' : 'Add to the discussion…'} placeholderTextColor={Colors.textMuted} style={styles.input}/><Pressable accessibilityRole="button" accessibilityLabel={replyTo ? 'Post reply' : 'Post comment'} accessibilityState={{ disabled: busy || !draft.trim() }} disabled={busy || !draft.trim()} onPress={() => void submit()} style={styles.send}>{busy ? <ActivityIndicator size="small" color={Colors.textOnPrimary}/> : <Ionicons name="arrow-up" size={18} color={Colors.textOnPrimary}/>}</Pressable></View> : null}
+    {authorError ? <Text accessibilityRole="alert" style={styles.error}>Commenter names unavailable: {authorError}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </View>;
 }
 
 const styles = StyleSheet.create({
   container: { marginTop: 20, gap: 12 }, heading: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.bold },
-  comment: { gap: 7, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.divider },
+  comment: { gap: 7, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.divider }, authorLink: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8 }, authorName: { color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold },
   reply: { marginLeft: 16, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: Colors.divider },
   body: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, alignItems: 'center' }, action: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 4 }, actionText: { color: Colors.textMuted, fontSize: 12 }, actionAccent: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
   empty: { color: Colors.textMuted, fontSize: 13 }, more: { minHeight: 40, justifyContent: 'center', alignItems: 'center' }, replying: { color: Colors.textMuted, fontSize: 12 },

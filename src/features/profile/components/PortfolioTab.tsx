@@ -17,44 +17,45 @@ const options: { kind: FormKind; label: string; icon: keyof typeof Ionicons.glyp
 ];
 
 export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onEditGithub }: { user: UserProfile; ownerId?: string; profileUserId?: string; mode?: 'owner' | 'public'; onEditGithub?: () => void }) {
+  const isOwner = mode === 'owner' && Boolean(ownerId);
   const [details, setDetails] = useState<Details>(empty); const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true); const [loadError, setLoadError] = useState(''); const [picker, setPicker] = useState(false); const [form, setForm] = useState<FormKind | null>(null); const [githubOpen, setGithubOpen] = useState(false);
+  const [loading, setLoading] = useState(true); const [loadError, setLoadError] = useState(''); const [picker, setPicker] = useState(false); const [form, setForm] = useState<FormKind | null>(null); const [githubOpen, setGithubOpen] = useState(mode === 'public');
   const load = useCallback(async () => {
-    if (!ownerId) { setLoading(false); return; }
+    if (!isOwner) { setLoading(false); return; }
     setLoading(true); setLoadError('');
     try {
       const portfolio = await readOwnerPortfolio();
       setDetails({ ...empty, ...(portfolio.details || {}) }); setProjects(portfolio.projects);
     } catch (error) { setLoadError(error instanceof Error ? error.message : 'Portfolio details are unavailable.'); }
     finally { setLoading(false); }
-  }, [ownerId]);
+  }, [isOwner]);
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
   const hasBackground = Boolean(details.background || details.career_goals || details.strengths?.length);
   const roles = details.preferred_roles || []; const interests = details.career_interests || [];
 
   return <View style={styles.root}>
-    <View style={styles.pageHead}><View style={styles.pageCopy}><Text style={styles.pageTitle}>Portfolio</Text><Text style={styles.subtitle}>Your background, work and career journey</Text></View>{ownerId ? <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.addButton}><Ionicons name="add" size={18} color={Colors.textOnPrimary}/><Text style={styles.addText}>Add</Text></Pressable> : null}</View>
+    <View style={styles.pageHead}><View style={styles.pageCopy}><Text style={styles.pageTitle}>Portfolio</Text><Text style={styles.subtitle}>{isOwner ? 'Your background, work and career journey' : `${user.name}'s background, work and career journey`}</Text></View>{isOwner ? <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.addButton}><Ionicons name="add" size={18} color={Colors.textOnPrimary}/><Text style={styles.addText}>Add</Text></Pressable> : null}</View>
     {loading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 20 }}/> : null}
     {loadError ? <Text accessibilityRole="alert" style={styles.notice}>Portfolio details could not be loaded. {loadError}</Text> : null}
 
-    <Section title="Background & Goals" onEdit={ownerId && hasBackground ? () => setForm('background') : undefined}>
-      {hasBackground ? <><Text style={styles.body}>{details.background}</Text>{details.strengths?.length ? <Chips values={details.strengths}/> : null}{details.career_goals ? <View style={styles.goal}><Text style={styles.label}>CAREER GOAL</Text><Text style={styles.body}>{details.career_goals}</Text></View> : null}</> : <Empty owner={Boolean(ownerId)} onAdd={() => setForm('background')} text="Add a short background, strengths and career goals."/>}
+    <Section title="Background & Goals" onEdit={isOwner && hasBackground ? () => setForm('background') : undefined}>
+      {hasBackground ? <><Text style={styles.body}>{details.background}</Text>{details.strengths?.length ? <Chips values={details.strengths}/>: null}{details.career_goals ? <View style={styles.goal}><Text style={styles.label}>CAREER GOAL</Text><Text style={styles.body}>{details.career_goals}</Text></View> : null}</> : <Empty owner={isOwner} onAdd={() => setForm('background')} text="Add a short background, strengths and career goals."/>}
     </Section>
 
-    <Section title="Education" onEdit={ownerId ? () => setForm('education') : undefined}>
+    <Section title="Education" onEdit={isOwner ? () => setForm('education') : undefined}>
       <Text style={styles.degree}>{[user.degree, user.branch].filter(Boolean).join(' · ') || 'Degree not added'}</Text>
       <Text style={styles.muted}>{[user.college, user.studyYear && `Year ${user.studyYear}`, user.gradYear && `Graduation ${user.gradYear}`].filter(Boolean).join(' · ') || 'College details not added'}</Text>
       {details.cgpa != null && (mode === 'owner' || details.cgpa_public) ? <Text style={styles.cgpa}>CGPA <Text style={styles.body}>{details.cgpa} / {details.cgpa_scale || 10}</Text></Text> : null}
       {details.education_notes ? <Text style={styles.body}>{details.education_notes}</Text> : null}
-      {!user.degree && !user.college && details.cgpa == null ? <Empty owner={Boolean(ownerId)} onAdd={() => setForm('education')} text="Add optional CGPA and education notes."/> : null}
+      {!user.degree && !user.college && details.cgpa == null ? <Empty owner={isOwner} onAdd={() => setForm('education')} text="Add optional CGPA and education notes."/> : null}
     </Section>
 
-    <Section title="Featured Projects" onEdit={ownerId ? () => setForm('project') : undefined}>
-      {projects.length ? projects.map(project => <View key={project.id} style={styles.project}><Text style={styles.projectTitle}>{project.title}</Text>{project.summary ? <Text style={styles.body}>{project.summary}</Text> : null}{project.role_title ? <Text style={styles.muted}>Contribution · {project.role_title}</Text> : null}{project.technologies?.length ? <Chips values={project.technologies}/> : null}<View style={styles.links}>{project.project_url ? <Text style={styles.link}>{project.project_url}</Text> : null}{project.demo_url ? <Text style={styles.link}>Live demo · {project.demo_url}</Text> : null}</View></View>) : <Empty owner={Boolean(ownerId)} onAdd={() => setForm('project')} text="Feature up to three projects you have worked on."/>}
+    <Section title="Featured Projects" onEdit={isOwner ? () => setForm('project') : undefined}>
+      {projects.length ? projects.map(project => <View key={project.id} style={styles.project}><Text style={styles.projectTitle}>{project.title}</Text>{project.summary ? <Text style={styles.body}>{project.summary}</Text> : null}{project.role_title ? <Text style={styles.muted}>Contribution · {project.role_title}</Text> : null}{project.technologies?.length ? <Chips values={project.technologies}/>: null}<View style={styles.links}>{project.project_url ? <Text style={styles.link}>{project.project_url}</Text> : null}{project.demo_url ? <Text style={styles.link}>Live demo · {project.demo_url}</Text> : null}</View></View>) : <Empty owner={isOwner} onAdd={() => setForm('project')} text="Feature up to three projects you have worked on."/>}
     </Section>
 
-    <Section title="Career Interests" onEdit={ownerId ? () => setForm('interests') : undefined}>
-      {roles.length || interests.length ? <><Chips values={roles}/><Chips values={interests}/></> : <Empty owner={Boolean(ownerId)} onAdd={() => setForm('interests')} text="Choose your preferred roles and areas of interest."/>}
+    <Section title="Career Interests" onEdit={isOwner ? () => setForm('interests') : undefined}>
+      {roles.length || interests.length ? <><Chips values={roles}/><Chips values={interests}/></> : <Empty owner={isOwner} onAdd={() => setForm('interests')} text="Choose your preferred roles and areas of interest."/>}
     </Section>
 
     {(mode === 'owner' || Boolean(user.githubUrl)) ? <Section title="GitHub Portfolio">
@@ -88,7 +89,7 @@ function PortfolioForm({ kind, details, onClose }: { kind: FormKind | null; deta
 }
 
 function Section({ title, children, onEdit }: { title: string; children: React.ReactNode; onEdit?: () => void }) { return <View style={styles.section}><View style={styles.sectionHead}><Text style={styles.sectionTitle}>{title}</Text>{onEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${title}`} onPress={onEdit} style={styles.edit}><Ionicons name="create-outline" size={17} color={Colors.textMuted}/></Pressable> : null}</View>{children}</View>; }
-function Empty({ owner, onAdd, text }: { owner: boolean; onAdd: () => void; text: string }) { return <View style={styles.empty}><Text style={styles.muted}>{text}</Text>{owner ? <Pressable accessibilityRole="button" onPress={onAdd} style={styles.inlineAction}><Ionicons name="add-circle-outline" size={17} color={Colors.primary}/><Text style={styles.actionText}>Add details</Text></Pressable> : null}</View>; }
+function Empty({ owner, onAdd, text }: { owner: boolean; onAdd: () => void; text: string }) { return <View style={styles.empty}><Text style={styles.muted}>{owner ? text : 'No details have been shared here yet.'}</Text>{owner ? <Pressable accessibilityRole="button" onPress={onAdd} style={styles.inlineAction}><Ionicons name="add-circle-outline" size={17} color={Colors.primary}/><Text style={styles.actionText}>Add details</Text></Pressable> : null}</View>; }
 function Chips({ values }: { values: string[] }) { return <View style={styles.chips}>{values.map(value => <View key={value} style={styles.chip}><Text style={styles.chipText}>{value}</Text></View>)}</View>; }
 
 const styles = StyleSheet.create({

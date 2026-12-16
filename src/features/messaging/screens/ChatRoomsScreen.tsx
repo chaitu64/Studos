@@ -6,7 +6,6 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
-import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing, BorderRadius } from '@/constants/theme';
@@ -18,14 +17,8 @@ import { supabaseConfigured } from '@/services/shared/supabase';
 import { ChatRoom } from '@/types/index';
 
 export default function ChatRoomsScreen() {
-  const [rooms, setRooms] = useState<ChatRoom[]>([]); const [loading, setLoading] = useState(supabaseConfigured); const [error, setError] = useState(supabaseConfigured ? '' : 'Configure Supabase to load chat rooms.'); const [reload, setReload] = useState(0); const [joiningRoomId, setJoiningRoomId] = useState('');
+  const [rooms, setRooms] = useState<ChatRoom[]>([]); const [loading, setLoading] = useState(supabaseConfigured); const [error, setError] = useState(supabaseConfigured ? '' : 'Configure Supabase to load chat rooms.'); const [reload, setReload] = useState(0);
   useEffect(() => { if (!supabaseConfigured) return; let active = true; void sharedContentService.chatRooms().then((rows) => { if (active) { setRooms(rows); setError(''); } }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load chat rooms.'); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; }; }, [reload]);
-  const handleJoinRoom = async (roomId: string) => {
-    if (joiningRoomId) return; setJoiningRoomId(roomId); setError('');
-    try { await sharedContentService.joinChatRoom(roomId); router.push({ pathname: '/chat/room/[id]', params: { id: roomId } } as never); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not join this room.'); }
-    finally { setJoiningRoomId(''); }
-  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
@@ -39,6 +32,7 @@ export default function ChatRoomsScreen() {
 
         {loading ? <ActivityIndicator color={Colors.primary} style={{ margin: 30 }} /> : null}
         {error ? <View style={styles.errorBox}><Text style={styles.subtitle}>{error}</Text><Button title="Try again" variant="outline" size="sm" onPress={() => { setLoading(true); setReload((value) => value + 1); }} /></View> : null}
+        <View style={styles.unavailableNotice}><Ionicons name="information-circle-outline" size={17} color={Colors.warning}/><Text style={styles.subtitle}>Joining and sending in public rooms are unavailable until the secure room-membership and messaging contracts are deployed.</Text></View>
         <View style={styles.roomsList}>
           {rooms.map((room) => (
             <Card key={room.id} variant="default" style={styles.roomCard}>
@@ -69,12 +63,11 @@ export default function ChatRoomsScreen() {
                 </View>
 
                 <Button
-                  title="Enter Room"
-                  variant="primary"
+                  title="Unavailable"
+                  variant="outline"
                   size="sm"
-                  loading={joiningRoomId === room.id}
-                  disabled={Boolean(joiningRoomId)}
-                  onPress={() => { void handleJoinRoom(room.id); }}
+                  disabled
+                  onPress={() => null}
                 />
               </View>
             </Card>
@@ -113,6 +106,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   errorBox: { gap: 10, padding: 14, marginBottom: 14, borderRadius: BorderRadius.md, backgroundColor: Colors.errorSubtle },
+  unavailableNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 12, marginBottom: 14, borderRadius: BorderRadius.md, backgroundColor: Colors.warningSubtle },
   roomCard: {
     padding: 16,
   },

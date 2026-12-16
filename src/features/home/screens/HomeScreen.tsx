@@ -17,7 +17,7 @@ import { studentCommunityService, StudentHelpRequest, StudentProblem } from '@/s
 import { problemInteractionService } from '@/services/problemInteractionService';
 import { studentServicesService } from '@/services/studentServicesService';
 import { parseServicePrice } from '@/utils/serviceListing';
-import { chatService } from '@/services/shared/messaging/chatService';
+import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 import type { StudentService } from '@/services/homeDiscoveryData';
 import { postService } from '@/services/postService';
 import type { CommunityPost, CommunityPostType } from '@/types/index';
@@ -102,6 +102,8 @@ export default function HomeScreen() {
   const [collaborationPost, setCollaborationPost] = useState<CommunityPost | null>(null);
   const [collaborationNote, setCollaborationNote] = useState('');
   const [collaborationBusy, setCollaborationBusy] = useState(false);
+  const feedListRef = useRef<FlatList<HomeFeedEntry>>(null);
+  const discoveryHeaderHeight = useRef(0);
   const requestVersion = useRef(0);
   const loadingMoreRef = useRef(false);
   const offsets = useRef<Record<FeedSource, number>>({ ideas: 0, problems: 0, help: 0, posts: 0, services: 0 });
@@ -575,9 +577,9 @@ export default function HomeScreen() {
     onSaveProblem={!v2Home && item.kind === 'problem' ? () => void onProblemSave(item.data) : undefined}
     onSuggestProblem={!v2Home && item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, suggest: '1' } } as never) : undefined}
     onSaveHelp={!v2Home && item.kind === 'help' ? () => void onHelpSave(item.data) : undefined}
-    onOfferHelp={!v2Home && item.kind === 'help' ? () => void offerHelp(item.data) : undefined}
+    onOfferHelp={chatRequestsEnabled && !v2Home && item.kind === 'help' ? () => void offerHelp(item.data) : undefined}
     onSaveService={!v2Home && item.kind === 'service' ? () => void onServiceSave(item.data) : undefined}
-    onContactService={!v2Home && item.kind === 'service' ? () => void contactService(item.data) : undefined}
+    onContactService={chatRequestsEnabled && !v2Home && item.kind === 'service' ? () => void contactService(item.data) : undefined}
     onServiceDetails={!v2Home && item.kind === 'service' ? () => router.push({ pathname: '/service/[id]', params: { id: item.id, source: item.data.source === 'v2' ? 'v2' : 'legacy' } } as never) : undefined}
     onManageService={!v2Home && item.kind === 'service' && item.data.provider.id === session?.user.id && item.data.source === 'v2' ? () => manageService(item.data) : undefined}
     isServiceOwner={!v2Home && item.kind === 'service' && item.data.provider.id === session?.user.id && item.data.source === 'v2'}
@@ -586,11 +588,14 @@ export default function HomeScreen() {
   const visibleErrors = Object.entries(sourceErrors).filter(([source]) => v2Home || filter === 'All' || sourceMatchesFilter(source as FeedSource, filter));
   const columns = 3;
   const discoveryGap = 8;
-  const discoveryWidth = Math.min(width - 32, 520);
+  const discoveryWidth = Math.min(width - 32, 420);
   const tileWidth = (discoveryWidth - (discoveryGap * (columns - 1))) / columns;
   const featuredCardWidth = width >= 840 ? 248 : Math.min(248, width - 72);
 
-  const listHeader = <View style={[styles.discoveryHeader, { maxWidth: Math.min(width, 552) }]}>
+  const listHeader = <View
+    onLayout={(event) => { discoveryHeaderHeight.current = event.nativeEvent.layout.height; }}
+    style={[styles.discoveryHeader, { maxWidth: Math.min(width, 452) }]}
+  >
     <View style={styles.discoveryTopRow}>
       <Text style={styles.discoveryTitle}>Explore</Text>
       <View style={styles.headerActions}>
@@ -607,7 +612,10 @@ export default function HomeScreen() {
           accessibilityRole="button"
           accessibilityState={{ selected }}
           accessibilityLabel={`Filter feed by ${tile.label}`}
-          onPress={() => setFilter(tile.label)}
+          onPress={() => {
+            setFilter(tile.label);
+            feedListRef.current?.scrollToOffset({ offset: discoveryHeaderHeight.current, animated: true });
+          }}
           style={[styles.categoryTile, { width: tileWidth, backgroundColor: selected ? tile.tint : Colors.surface }, selected && { borderColor: tile.accent }]}
         >
           <View style={[styles.categoryIcon, { backgroundColor: tile.tint }]}>
@@ -667,6 +675,7 @@ export default function HomeScreen() {
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <Header hideGreeting searchPosition="right" brandAlignment="left" />
     <FlatList
+      ref={feedListRef}
       data={entries}
       renderItem={renderEntry}
       keyExtractor={(item) => `${item.kind}:${item.id}`}
@@ -829,9 +838,9 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center' },
-  categoryTile: { height: 92, borderRadius: 16, borderWidth: 1, borderColor: Colors.border, padding: 9, justifyContent: 'space-between' },
-  categoryIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  categoryName: { color: Colors.textPrimary, fontSize: 12, lineHeight: 15, fontWeight: Typography.semiBold },
+  categoryTile: { height: 78, borderRadius: 14, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  categoryIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  categoryName: { color: Colors.textPrimary, fontSize: 11, lineHeight: 14, fontWeight: Typography.semiBold, textAlign: 'center' },
   featuredSection: { marginTop: 22, marginHorizontal: -16, paddingTop: 4 },
   sectionHeading: { minHeight: 48, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingHorizontal: 16 },
   sectionTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold },

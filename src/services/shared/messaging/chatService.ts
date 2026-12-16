@@ -12,7 +12,10 @@ export type ChatRequest = {
 export const chatRequestsEnabled = false;
 
 function displayName(profile?: Partial<V2DirectoryProfile>) {
-  return [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'STUDOS student';
+  return [profile?.first_name, profile?.middle_name, profile?.last_name]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(' ') || 'STUDOS student';
 }
 
 async function currentUser() {
@@ -52,7 +55,7 @@ export const chatService = {
     const rows = conversationRows.data || [];
     const members = memberRows.data || [];
     const profileIds = [...new Set(members.map((row) => row.user_id).filter((id) => id !== user.id))];
-    const profiles = await v2ProfileDirectoryRepository.byAuthIds(profileIds);
+    const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds(profileIds);
     return rows.map((row) => {
       const otherIds = members.filter((member) => member.conversation_id === row.id && member.user_id !== user.id).map((member) => member.user_id);
       const isDirect = (row.conversation_type || row.kind) === 'direct';
@@ -92,7 +95,7 @@ export const chatService = {
   },
 
   async messageRecipientsByIds(ids: string[]) {
-    const profiles = await v2ProfileDirectoryRepository.byAuthIds(ids);
+    const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds(ids);
     return Object.fromEntries([...profiles].map(([id, profile]) => [id, {
       id, name: displayName(profile), avatar: profile.avatar_url || '',
       college: profile.college || '', branch: profile.branch || '', degree: profile.degree || '',
@@ -168,7 +171,7 @@ export const chatService = {
     const { data, error } = await v2.from('conversation_members').select('user_id').eq('conversation_id', conversationId).limit(100);
     if (error) throw error;
     const ids = [...new Set((data || []).map((row) => row.user_id))];
-    const profiles = await v2ProfileDirectoryRepository.byAuthIds(ids);
+    const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds(ids);
     return ids.map((id) => ({ id, name: displayName(profiles.get(id)), avatar: profiles.get(id)?.avatar_url || '' }));
   },
 
@@ -181,7 +184,7 @@ export const chatService = {
     const { data, error } = await query;
     if (error) throw error;
     const rows = [...(data || [])].reverse();
-    const profiles = await v2ProfileDirectoryRepository.byAuthIds([...new Set(rows.map((row) => row.sender_id))]);
+    const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds([...new Set(rows.map((row) => row.sender_id))]);
     return rows.map((row) => ({
       id: row.id, conversationId: row.conversation_id, senderId: row.sender_id,
       senderName: displayName(profiles.get(row.sender_id)), senderAvatar: profiles.get(row.sender_id)?.avatar_url || '',
@@ -215,9 +218,90 @@ export const chatService = {
     return (data || []).map((row) => ({ at: String(row.last_read_at || ''), id: String(row.last_read_message_id || '') }));
   },
 
-  subscribeInbox(_userId: string, _refresh: () => void) { return () => {}; },
+  subscribeInbox(userId: string, refresh: () => void) {
+    const db = requireSupabase();
+    let active = true;
+    let generation = 0;
+    let channel: ReturnType<typeof db.channel> | undefined;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    const startFallback = () => {
+      if (!fallback) fallback = setInterval(() => { if (active) refresh(); }, 15000);
+    };
+    const stopFallback = () => {
+      if (fallback) clearInterval(fallback);
+      fallback = undefined;
+    };
+    const subscribe = async () => {
+      const request = ++generation;
+      try {
+        const { user, v2 } = await currentUser();
+        if (user.id !== userId) throw new Error('The active account changed while opening Messages.');
+        const { data, error } = await v2.from('conversation_members').select('conversation_id')
+          .eq('user_id', userId).limit(200);
+        if (error) throw error;
+        if (!active || request !== generation) return;
+        if (channel) void db.removeChannel(channel);
+        let next = db.channel(`chat-inbox:${userId}:${request}`);
+        const conversationIds = [...new Set((data || []).map((row) => row.conversation_id))];
+        for (const conversationId of conversationIds) {
+          next = next.on('postgres_changes', {
+            event: 'INSERT', schema: 'studos_v2', table: 'messages', filter: `conversation_id=eq.${conversationId}`,
+          }, () => { if (active) refresh(); });
+        }
+        next = next.on('postgres_changes', {
+          event: 'INSERT', schema: 'studos_v2', table: 'conversation_members', filter: `user_id=eq.${userId}`,
+        }, () => { if (active) { refresh(); void subscribe(); } });
+        channel = next;
+        next.subscribe((status, error) => {
+          if (!active || request !== generation) return;
+          if (status === 'SUBSCRIBED') {
+            stopFallback();
+            refresh();
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            startFallback();
+            if (__DEV__) console.warn('[STUDOS chat] Inbox realtime unavailable; using periodic refresh.', error);
+          }
+        });
+      } catch (cause) {
+        if (active && request === generation) {
+          startFallback();
+          if (__DEV__) console.warn('[STUDOS chat] Could not subscribe to inbox updates; using periodic refresh.', cause);
+        }
+      }
+    };
+    void subscribe();
+    return () => {
+      active = false;
+      generation += 1;
+      stopFallback();
+      if (channel) void db.removeChannel(channel);
+    };
+  },
   subscribeRequests(_userId: string, _refresh: () => void) { return () => {}; },
-  subscribeMessages(_conversationId: string, _onMessage: () => void, _onStatus?: (status: string, error?: Error) => void, _onReceipt?: () => void) {
-    return () => {};
+  subscribeMessages(conversationId: string, onMessage: () => void, onStatus?: (status: string, error?: Error) => void, onReceipt?: () => void) {
+    const db = requireSupabase();
+    let active = true;
+    let channel: ReturnType<typeof db.channel> | undefined;
+    void currentUser().then(async ({ user, v2 }) => {
+      if (!conversationId) throw new Error('Choose a valid conversation.');
+      await requireMembership(v2, user.id, conversationId);
+      if (!active) return;
+      channel = db.channel(`chat-thread:${user.id}:${conversationId}`)
+        .on('postgres_changes', {
+          event: 'INSERT', schema: 'studos_v2', table: 'messages', filter: `conversation_id=eq.${conversationId}`,
+        }, () => { if (active) onMessage(); })
+        .on('postgres_changes', {
+          event: 'UPDATE', schema: 'studos_v2', table: 'conversation_members', filter: `conversation_id=eq.${conversationId}`,
+        }, () => { if (active) onReceipt?.(); })
+        .subscribe((status, error) => {
+          if (active) onStatus?.(status, error ? new Error(error.message) : undefined);
+        });
+    }).catch((cause) => {
+      if (active) onStatus?.('CHANNEL_ERROR', cause instanceof Error ? cause : new Error('Could not subscribe to conversation updates.'));
+    });
+    return () => {
+      active = false;
+      if (channel) void db.removeChannel(channel);
+    };
   },
 };

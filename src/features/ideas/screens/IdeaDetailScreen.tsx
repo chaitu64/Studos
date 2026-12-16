@@ -517,11 +517,22 @@ export default function IdeaDetailScreen() {
 
           <View style={styles.discussion}>
             <View style={styles.discussionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>DISCUSSION</Text><Text style={styles.discussionCount}>{engagement ? commentCount : '—'}</Text></View>
-            {commentsLoading ? <ActivityIndicator color={Colors.primary} style={styles.commentLoading} /> : commentError ? <View style={styles.errorState}><Text accessibilityRole="alert" style={styles.errorText}>{commentError}</Text><TouchableOpacity onPress={() => { void loadComments(); }}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View> : comments.length ? comments.map((comment) => <View key={comment.id} style={styles.commentRow}>
-              <Avatar uri={comment.userAvatar} name={comment.userName} size={36} />
-              <View style={styles.commentContent}><View style={styles.commentHeader}><Text style={styles.commentName}>{comment.userName}</Text><Text style={styles.commentTime}>{relativeTime(comment.createdAt)}</Text></View><Text selectable style={styles.commentText}>{comment.content}</Text></View>
-              {comment.userId === user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete your comment" style={styles.deleteComment} onPress={() => Alert.alert('Delete comment?', 'This removes your comment from the discussion.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deleteIdeaComment(comment.id).then(() => { setComments((rows) => rows.filter((row) => row.id !== comment.id)); void loadEngagement(); }).catch((cause) => Alert.alert('Comment not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted} /></TouchableOpacity> : null}
-            </View>) : <Text style={styles.emptyComments}>Be the first to share a useful question or suggestion.</Text>}
+            {commentsLoading ? <ActivityIndicator color={Colors.primary} style={styles.commentLoading} /> : commentError ? <View style={styles.errorState}><Text accessibilityRole="alert" style={styles.errorText}>{commentError}</Text><TouchableOpacity onPress={() => { void loadComments(); }}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View> : comments.length ? comments.map((comment) => {
+              const openAuthor = () => router.push(`/student/real/${comment.userId}` as never);
+              return <View key={comment.id} style={styles.commentRow}>
+                <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}>
+                  <Avatar uri={comment.userAvatar} name={comment.userName} size={36} />
+                </TouchableOpacity>
+                <View style={styles.commentContent}>
+                  <View style={styles.commentHeader}>
+                    <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}><Text style={styles.commentName}>{comment.userName}</Text></TouchableOpacity>
+                    <Text style={styles.commentTime}>{relativeTime(comment.createdAt)}</Text>
+                  </View>
+                  <Text selectable style={styles.commentText}>{comment.content}</Text>
+                </View>
+                {comment.userId === user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete your comment" style={styles.deleteComment} onPress={() => Alert.alert('Delete comment?', 'This removes your comment from the discussion.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deleteIdeaComment(comment.id).then(() => { setComments((rows) => rows.filter((row) => row.id !== comment.id)); void loadEngagement(); }).catch((cause) => Alert.alert('Comment not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted} /></TouchableOpacity> : null}
+              </View>;
+            }) : <Text style={styles.emptyComments}>Be the first to share a useful question or suggestion.</Text>}
 
             <View style={styles.composer}>
               <Avatar uri={user.avatar} name={user.name} size={34} />

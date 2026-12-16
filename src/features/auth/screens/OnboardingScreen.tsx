@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,6 +13,7 @@ import { interestSuggestions, normalizeSelections, skillSuggestions, validProfil
 import { uploadProfileAvatar } from '@/services/shared/profiles/profileMediaService';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
 import { findAcademicProgram } from '@/data/academicCatalog';
+import { Avatar } from '@/components/ui/Avatar';
 
 type Fields = { first: string; middle: string; last: string; college: string; degree: string; branch: string; year: string; gradYear: string; duration: string; phone: string; avatar: string; bio: string; skills: string; interests: string; github: string; linkedin: string; portfolio: string; openToTeams: boolean };
 const normalizeList = (value: string) => normalizeSelections(value.split(','));
@@ -25,7 +26,7 @@ const fieldsFromUser = (user: ReturnType<typeof useApp>['user']): Fields => {
   const givenName = realName(user.givenName) || nameParts[0] || '';
   return {
     first: givenName, middle: realName(user.middleName) || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : ''),
-    last: realName(user.familyName) || nameParts.slice(1).join(' '), college: user.college || '', degree: user.degree || '', branch: user.branch || '',
+    last: realName(user.familyName) || (nameParts.length > 1 ? nameParts[nameParts.length - 1] : ''), college: user.college || '', degree: user.degree || '', branch: user.branch || '',
     year: user.studyYear || '', gradYear: user.gradYear || '', duration: '', phone: user.phoneNumber || '', avatar: user.avatar || '', bio: user.shortBio || '',
     skills: user.skills.join(', '), interests: user.interests.join(', '), github: user.githubUrl || '', linkedin: user.linkedinUrl || '', portfolio: user.portfolioUrl || '', openToTeams: user.openToTeams || false,
   };
@@ -210,7 +211,7 @@ export default function OnboardingRoute() {
     {step === 2 ? <View style={styles.form}>
       <View style={styles.photoBlock}>
         <Pressable accessibilityRole="button" accessibilityLabel={avatarAsset || fields.avatar || avatarStoragePath ? 'Change profile photo' : 'Add profile photo'} disabled={busy} onPress={() => void pickAvatar()} style={styles.avatarTap}>
-          {avatarAsset || fields.avatar ? <Image source={{ uri: avatarAsset?.uri || fields.avatar }} style={styles.avatarPreview}/> : <View style={styles.avatarPlaceholder}><Ionicons name="person" size={34} color={Colors.textMuted}/></View>}
+          <Avatar uri={avatarAsset?.uri || avatarStoragePath || fields.avatar} name={[fields.first, fields.middle, fields.last].filter(Boolean).join(' ')} size={82}/>
           <View style={styles.avatarCamera}><Ionicons name="camera" size={15} color="#FFF"/></View>
         </Pressable>
         {avatarAsset || fields.avatar || avatarStoragePath ? <Pressable accessibilityRole="button" accessibilityLabel="Remove profile photo" disabled={busy} onPress={removeAvatar} style={styles.removePhoto}><Text style={styles.removePhotoText}>Remove photo</Text></Pressable> : null}
@@ -240,7 +241,7 @@ const styles = StyleSheet.create({
   logo: { color: Colors.primary, fontWeight: Typography.bold, letterSpacing: 3, fontSize: 13 }, title: { color: Colors.textPrimary, fontSize: 27, lineHeight: 33, fontWeight: Typography.bold }, compactTitle: { fontSize: 26, lineHeight: 32 }, eyebrow: { color: Colors.textMuted, fontSize: 10, letterSpacing: 1.5, marginTop: 4 },
   progress: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 4 }, compactProgress: { marginVertical: 3 }, progressItem: { alignItems: 'center', gap: 4 }, progressDot: { width: 25, height: 25, borderRadius: 13, backgroundColor: Colors.surfaceHighlight, alignItems: 'center', justifyContent: 'center' }, activeDot: { backgroundColor: Colors.primary }, dotText: { color: '#FFF', fontSize: 11, fontWeight: Typography.bold }, progressLabel: { color: Colors.textSubtle, fontSize: 9 }, currentLabel: { color: Colors.textPrimary },
   form: { gap: 8 }, field: { gap: 4 }, label: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold }, input: { minHeight: 44, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, color: Colors.textPrimary, paddingHorizontal: 12, fontSize: 14 }, multiline: { minHeight: 70, paddingTop: 9, textAlignVertical: 'top' },
-  photoBlock: { alignItems: 'center', gap: 6, marginBottom: 2 }, avatarTap: { width: 82, height: 82, borderRadius: 41, position: 'relative', alignItems: 'center', justifyContent: 'center' }, avatarPlaceholder: { width: 82, height: 82, borderRadius: 41, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' }, avatarPreview: { width: 82, height: 82, borderRadius: 41, backgroundColor: Colors.surfaceHighlight }, avatarCamera: { position: 'absolute', right: 0, bottom: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: Colors.primary, borderWidth: 2, borderColor: Colors.background, alignItems: 'center', justifyContent: 'center' }, removePhoto: { minHeight: 32, paddingHorizontal: 10, justifyContent: 'center' }, removePhotoText: { color: Colors.textMuted, fontSize: 11 },
+  photoBlock: { alignItems: 'center', gap: 6, marginBottom: 2 }, avatarTap: { width: 82, height: 82, borderRadius: 41, position: 'relative', alignItems: 'center', justifyContent: 'center' }, avatarCamera: { position: 'absolute', right: 0, bottom: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: Colors.primary, borderWidth: 2, borderColor: Colors.background, alignItems: 'center', justifyContent: 'center' }, removePhoto: { minHeight: 32, paddingHorizontal: 10, justifyContent: 'center' }, removePhotoText: { color: Colors.textMuted, fontSize: 11 },
   phoneLabel: { flexDirection: 'row', alignItems: 'center', gap: 8 }, privateLabel: { flexDirection: 'row', alignItems: 'center', gap: 3 }, privateText: { color: Colors.textMuted, fontSize: 10 },
   linksSection: { gap: 6 }, linksHeading: { minHeight: 22, flexDirection: 'row', alignItems: 'center', gap: 7 }, linksTitle: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold }, optionalLabel: { color: Colors.textMuted, fontSize: 10 }, linkField: { minHeight: 42, paddingHorizontal: 11, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, flexDirection: 'row', alignItems: 'center', gap: 9 }, linkInput: { flex: 1, minWidth: 0, height: 42, padding: 0, color: Colors.textPrimary, fontSize: 13 },
   teamOptIn: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 3 }, teamCheck: { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' }, teamCheckSelected: { backgroundColor: Colors.primary, borderColor: Colors.primary }, teamOptInText: { gap: 3 }, helper: { color: Colors.textMuted, fontSize: 11, lineHeight: 15 },

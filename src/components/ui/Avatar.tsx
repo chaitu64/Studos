@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Image, Text, StyleSheet, ViewStyle } from 'react-native';
 import { Colors, Typography } from '../../constants/theme';
+import { resolveProfileAvatar } from '../../services/shared/profiles/profileMediaService';
 
 interface AvatarProps {
   uri?: string;
@@ -19,14 +20,30 @@ export const Avatar: React.FC<AvatarProps> = ({
   isVerified = false,
   style,
 }) => {
-  const [hasError, setHasError] = useState(false);
+  const [failedUri, setFailedUri] = useState<string>();
+  const [resolvedImage, setResolvedImage] = useState<{ source: string; uri: string }>();
+  const directImageUri = uri && /^(https?:\/\/|file:|data:|blob:)/i.test(uri) ? uri : undefined;
+  const imageUri = directImageUri || (resolvedImage && resolvedImage.source === uri ? resolvedImage.uri || undefined : undefined);
+
+  useEffect(() => {
+    let active = true;
+    if (!uri || directImageUri) return () => { active = false; };
+    void resolveProfileAvatar(uri).then(({ url }) => {
+      if (active) setResolvedImage({ source: uri, uri: url });
+    }).catch((error: unknown) => {
+      if (!active) return;
+      setResolvedImage({ source: uri, uri: '' });
+      if (__DEV__) console.warn('[STUDOS avatar]', error instanceof Error ? error.message : 'Could not resolve profile image.');
+    });
+    return () => { active = false; };
+  }, [directImageUri, uri]);
 
   const getInitials = (n: string): string => {
-    const parts = n.trim().split(' ');
+    const parts = n.trim().split(/\s+/).filter(Boolean);
     if (parts.length >= 2) {
       return (parts[0][0] + parts[1][0]).toUpperCase();
     }
-    return n.slice(0, 2).toUpperCase();
+    return (parts[0] || 'U').slice(0, 2).toUpperCase();
   };
 
   const containerStyle: ViewStyle = {
@@ -44,11 +61,11 @@ export const Avatar: React.FC<AvatarProps> = ({
   return (
     <View style={[{ position: 'relative' }, style]}>
       <View style={containerStyle}>
-        {uri && !hasError ? (
+        {imageUri && failedUri !== uri ? (
           <Image
-            source={{ uri, cache: 'force-cache' }}
+            source={{ uri: imageUri, cache: 'force-cache' }}
             style={{ width: size, height: size }}
-            onError={() => setHasError(true)}
+            onError={() => { if (uri) setFailedUri(uri); }}
           />
         ) : (
           <Text

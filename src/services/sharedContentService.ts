@@ -48,7 +48,7 @@ export const sharedContentService = {
     }
     const memberIds = visibleMemberships.map((membership) => membership.user_id);
     const profileIds = [...new Set([...ownerIds, ...memberIds])];
-    const profiles = profileIds.length ? await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,first_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
+    const profiles = profileIds.length ? await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
     if (profiles.error) throw profiles.error;
     const byId = new Map((profiles.data || []).map((profile: any) => [profile.id, profile]));
     // A team remains visible to its owner even when the owner's personal
@@ -56,7 +56,7 @@ export const sharedContentService = {
     const visibleRows = entity === 'teams' ? rows.filter((row) => row[ownerColumn] === user?.id || Boolean((byId.get(row[ownerColumn]) as any)?.open_to_teams)) : rows;
     return visibleRows.map((row) => {
       const profile: any = byId.get(row[ownerColumn]) || {};
-      const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Student';
+      const name = [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ') || 'Student';
       const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
       const mapped: any = { ...payload, id: row.id, title: payload.title || row.title, visibility: row.visibility === 'private' ? 'private' : 'public', createdAt: row.created_at };
       if (entity === 'teams') {
@@ -68,7 +68,7 @@ export const sharedContentService = {
         const lead = { id: row[ownerColumn], identity: { type: 'real' as const, id: row[ownerColumn] }, name, avatar: profile.avatar_url || '', role: profile.branch || '', isLead: true };
         mapped.members = [lead, ...(membershipsByTeam.get(row.id) || []).filter((membership) => membership.user_id !== row[ownerColumn]).map((membership) => {
           const memberProfile: any = byId.get(membership.user_id) || {};
-          return { id: membership.user_id, identity: { type: 'real' as const, id: membership.user_id }, name: [memberProfile.first_name, memberProfile.last_name].filter(Boolean).join(' ') || 'Student', avatar: memberProfile.avatar_url || '', role: membership.role || memberProfile.branch || 'Member', isLead: false };
+          return { id: membership.user_id, identity: { type: 'real' as const, id: membership.user_id }, name: [memberProfile.first_name, memberProfile.middle_name, memberProfile.last_name].filter(Boolean).join(' ') || 'Student', avatar: memberProfile.avatar_url || '', role: membership.role || memberProfile.branch || 'Member', isLead: false };
         })];
         mapped.lead = lead;
       }

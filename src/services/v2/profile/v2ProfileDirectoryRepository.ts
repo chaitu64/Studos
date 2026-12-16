@@ -26,6 +26,33 @@ export const v2ProfileDirectoryRepository = {
     return new Map((data || []).map((row) => [row.auth_user_id, row]));
   },
 
+  async byAuthOrProfileIds(identities: string[]): Promise<Map<string, V2DirectoryProfile>> {
+    const ids = [...new Set(identities.filter(Boolean))].slice(0, 100);
+    if (!ids.length) return new Map();
+    const v2 = v2ReadRepository.schema();
+    const { data: authRows, error: authError } = await v2.from('profiles')
+      .select(safeColumns).in('auth_user_id', ids);
+    if (authError) throw authError;
+
+    const profiles = new Map<string, V2DirectoryProfile>();
+    for (const row of authRows || []) {
+      profiles.set(row.auth_user_id, row);
+      if (!profiles.has(row.id)) profiles.set(row.id, row);
+    }
+
+    const unresolvedIds = ids.filter((id) => !profiles.has(id));
+    if (unresolvedIds.length) {
+      const { data: profileRows, error: profileError } = await v2.from('profiles')
+        .select(safeColumns).in('id', unresolvedIds);
+      if (profileError) throw profileError;
+      for (const row of profileRows || []) {
+        if (!profiles.has(row.id)) profiles.set(row.id, row);
+        if (!profiles.has(row.auth_user_id)) profiles.set(row.auth_user_id, row);
+      }
+    }
+    return profiles;
+  },
+
   async ownByAuthId(authId: string): Promise<V2DirectoryProfile | null> {
     const { data, error } = await v2ReadRepository.schema().from('profiles')
       .select(safeColumns).eq('auth_user_id', authId).maybeSingle();

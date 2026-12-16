@@ -1,7 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 import { UserProfile } from '../../../types/index';
 import { requireSupabase } from '../supabase';
-import { normalizeSelections, validProfileUrl } from '../../../data/profileOptions';
+import { normalizeProfileUrl, normalizeSelections, validProfileUrl } from '../../../data/profileOptions';
 import { resolveProfileAvatar } from './profileMediaService';
 import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
@@ -10,15 +10,27 @@ import { profilePrivateLookupId } from './profilePrivateIdentity.mjs';
 export const authIdentityProfile = (user: User): UserProfile => {
   const metadata = user.user_metadata || {};
   const fullName = String(metadata.full_name || metadata.name || '').trim();
-  const givenName = String(metadata.given_name || metadata.first_name || '').trim();
-  const familyName = String(metadata.family_name || metadata.last_name || '').trim();
-  const name = [givenName, metadata.middle_name, familyName].filter(Boolean).join(' ').trim() || fullName;
+  const fullNameParts = fullName.split(/\s+/).filter(Boolean);
+  const providerGivenName = String(metadata.given_name || metadata.first_name || '').trim();
+  const providerFamilyName = String(metadata.family_name || metadata.last_name || '').trim();
+  const givenName = providerGivenName || fullNameParts[0] || '';
+  const familyName = providerFamilyName || (fullNameParts.length > 1 ? fullNameParts[fullNameParts.length - 1] : '');
+  const givenNameParts = givenName.split(/\s+/).filter(Boolean);
+  const familyNameParts = familyName.split(/\s+/).filter(Boolean);
+  const hasMatchingNameParts = givenNameParts.length > 0 && familyNameParts.length > 0
+    && fullNameParts.slice(0, givenNameParts.length).join(' ').toLocaleLowerCase() === givenNameParts.join(' ').toLocaleLowerCase()
+    && fullNameParts.slice(-familyNameParts.length).join(' ').toLocaleLowerCase() === familyNameParts.join(' ').toLocaleLowerCase();
+  const inferredMiddleName = hasMatchingNameParts
+    ? fullNameParts.slice(givenNameParts.length, fullNameParts.length - familyNameParts.length).join(' ')
+    : '';
+  const middleName = String(metadata.middle_name || inferredMiddleName).trim();
+  const name = [givenName, middleName, familyName].filter(Boolean).join(' ').trim() || fullName;
   return {
     id: user.id,
     name: name || 'Not provided',
-    middleName: String(metadata.middle_name || ''),
-    givenName: givenName || fullName.split(/\s+/)[0] || '',
-    familyName: familyName || fullName.split(/\s+/).slice(1).join(' '),
+    middleName,
+    givenName,
+    familyName,
     email: user.email || '',
     authProvider: String(user.app_metadata?.provider || 'email'),
     emailVerified: Boolean(user.email_confirmed_at),
@@ -37,6 +49,14 @@ export const authIdentityProfile = (user: User): UserProfile => {
   };
 };
 
+function profileNameMigrationError(error: { code?: string; message?: string; details?: string }) {
+  const message = `${error.message || ''} ${error.details || ''}`;
+  if ((error.code === '42703' || error.code === 'PGRST204') && /\b(first_name|middle_name|last_name)\b/i.test(message)) {
+    return new Error('Profile names cannot be loaded or saved because the Supabase profile-name migration is missing. Apply supabase/migrations/20261216120000_profile_name_fields.sql, then reload the app.');
+  }
+  return error;
+}
+
 export async function getStudentProfile(id: string, fallback: UserProfile, authUser?: User | null): Promise<UserProfile> {
   const db = requireSupabase();
   const { data: { user: sessionUser }, error: authError } = await db.auth.getUser();
@@ -52,7 +72,7 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   const { data, error } = await v2.from('profiles')
     .select('id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed')
     .eq('auth_user_id', id).maybeSingle();
-  if (error) throw error;
+  if (error) throw profileNameMigrationError(error);
 
   if (!data) {
     return {
@@ -68,20 +88,24 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   if (privateResult.error) throw privateResult.error;
 
   const avatar = await resolveProfileAvatar(data.avatar_url);
-  const profileName = [data.first_name, data.middle_name, data.last_name].filter(Boolean).join(' ').trim();
+  const firstName = data.first_name ?? authBase.givenName ?? '';
+  const middleName = data.middle_name ?? authBase.middleName ?? '';
+  const lastName = data.last_name ?? authBase.familyName ?? '';
+  const profileName = [firstName, middleName, lastName].filter((part) => part.trim()).join(' ').trim();
+  const hasDatabaseName = data.first_name !== null || data.middle_name !== null || data.last_name !== null;
   return {
     ...safeBase,
-    name: profileName || authBase.name,
-    givenName: data.first_name || authBase.givenName || '',
-    middleName: data.middle_name || authBase.middleName || undefined,
-    familyName: data.last_name || authBase.familyName || '',
+    name: profileName || (hasDatabaseName ? 'Not provided' : authBase.name),
+    givenName: firstName,
+    middleName: middleName || undefined,
+    familyName: lastName,
     email: user.email || '', emailVerified: Boolean(user.email_confirmed_at),
     college: data.college || '', branch: data.branch || '', degree: data.degree || '',
     studyYear: data.study_year ? String(data.study_year) : '',
     gradYear: data.graduation_year ? String(data.graduation_year) : '',
     shortBio: data.bio || '', skills: data.skills || [], interests: data.interests || [],
     githubUrl: data.github_url || undefined, linkedinUrl: data.linkedin_url || undefined,
-    portfolioUrl: data.portfolio_url || undefined, profileLinksAvailable: false,
+    portfolioUrl: data.portfolio_url || undefined, profileLinksAvailable: true,
     onboardingCompleted: Boolean(data.onboarding_completed), openToTeams: Boolean(data.open_to_teams),
     avatar: avatar.url || authBase.avatar, avatarStoragePath: avatar.storagePath,
     collegeEmail: privateResult.data?.college_email || '',
@@ -98,6 +122,9 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   if (!validProfileUrl('github', updated.githubUrl ?? current.githubUrl ?? '')) throw new Error('Enter a valid GitHub profile URL.');
   if (!validProfileUrl('linkedin', updated.linkedinUrl ?? current.linkedinUrl ?? '')) throw new Error('Enter a valid LinkedIn profile URL.');
   if (!validProfileUrl('portfolio', updated.portfolioUrl ?? current.portfolioUrl ?? '')) throw new Error('Enter a valid HTTPS portfolio URL.');
+  const githubUrl = normalizeProfileUrl('github', updated.githubUrl ?? current.githubUrl ?? '');
+  const linkedinUrl = normalizeProfileUrl('linkedin', updated.linkedinUrl ?? current.linkedinUrl ?? '');
+  const portfolioUrl = normalizeProfileUrl('portfolio', updated.portfolioUrl ?? current.portfolioUrl ?? '');
   const avatar = updated.avatarStoragePath !== undefined
     ? updated.avatarStoragePath || updated.avatar || ''
     : updated.avatar ?? current.avatarStoragePath ?? current.avatar ?? '';
@@ -119,12 +146,13 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   // This branch is intentionally guarded. It is a single V2 update scoped to
   // the authenticated owner; private fields are never written to profiles.
   const parts = (updated.name ?? current.name).trim().split(/\s+/).filter(Boolean);
-  const firstName = parts.shift() || '';
-  const lastName = parts.pop() || '';
+  const fallbackFirstName = parts[0] || '';
+  const fallbackLastName = parts.length > 1 ? parts[parts.length - 1] : '';
+  const fallbackMiddleName = parts.length > 2 ? parts.slice(1, -1).join(' ') : '';
   const payload = {
-    first_name: updated.givenName ?? firstName,
-    middle_name: updated.middleName ?? parts.join(' '),
-    last_name: updated.familyName ?? lastName,
+    first_name: (updated.givenName ?? current.givenName ?? fallbackFirstName).trim(),
+    middle_name: (updated.middleName ?? current.middleName ?? fallbackMiddleName).trim(),
+    last_name: (updated.familyName ?? current.familyName ?? fallbackLastName).trim(),
     college: updated.college ?? current.college,
     branch: updated.branch ?? current.branch ?? '',
     degree: updated.degree ?? current.degree ?? '',
@@ -134,16 +162,16 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
     skills: normalizeSelections(updated.skills ?? current.skills),
     interests: normalizeSelections(updated.interests ?? current.interests),
     avatar_url: avatar,
-    github_url: updated.githubUrl ?? current.githubUrl ?? null,
-    linkedin_url: updated.linkedinUrl ?? current.linkedinUrl ?? null,
-    portfolio_url: updated.portfolioUrl ?? current.portfolioUrl ?? null,
+    github_url: githubUrl || null,
+    linkedin_url: linkedinUrl || null,
+    portfolio_url: portfolioUrl || null,
     open_to_teams: updated.openToTeams ?? current.openToTeams ?? false,
     onboarding_completed: true,
   };
   const v2 = v2ReadRepository.schema();
   const saved = await v2.from('profiles').update(payload).eq('auth_user_id', user.id).select('id').maybeSingle();
-  if (saved.error) throw saved.error;
+  if (saved.error) throw profileNameMigrationError(saved.error);
   if (!saved.data) throw new Error('The V2 profile update was not confirmed by the database.');
   const refreshed = await getStudentProfile(id, current, user);
-  return { ...refreshed, profileLinksAvailable: false };
+  return { ...refreshed, profileLinksAvailable: true };
 }

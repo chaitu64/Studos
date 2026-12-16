@@ -10,7 +10,7 @@ import { safeBack } from '@/navigation/safeBack';
 import { useAuth } from '@/context/AuthContext';
 import { studentCommunityService, StudentHelpRequest, StudentHelpRequestComment, StudentProblem } from '@/services/studentCommunityService';
 import { problemInteractionService, type ProblemSuggestion } from '@/services/problemInteractionService';
-import { chatService } from '@/services/shared/messaging/chatService';
+import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 
 type Kind = 'problem' | 'help';
 const HelpColors = {
@@ -193,7 +193,7 @@ export default function StudentCommunityDetailsScreen() {
   };
 
   const offerHelp = async () => {
-    if (!helpRequest || offerBusy) return;
+    if (!chatRequestsEnabled || !helpRequest || offerBusy) return;
     if (!session?.user.id) {
       Alert.alert('Sign in required', 'Sign in to offer help.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
       return;
@@ -424,12 +424,18 @@ export default function StudentCommunityDetailsScreen() {
                   <Text accessibilityRole="alert" style={styles.helpCommentsError}>{helpCommentsError}</Text>
                   <Pressable accessibilityRole="button" onPress={() => void loadHelpComments()} style={styles.helpRetryButton}><Text style={styles.helpRetryText}>Retry</Text></Pressable>
                 </View>
-              ) : helpComments.length ? helpComments.map((comment, index) => (
+              ) : helpComments.length ? helpComments.map((comment, index) => {
+                const openAuthor = () => router.push(`/student/real/${comment.authorId}` as never);
+                return (
                 <View key={comment.id} style={[styles.helpCommentRow, index < helpComments.length - 1 && styles.helpCommentDivider]}>
-                  <Avatar uri={comment.authorAvatar} name={comment.authorName} size={34}/>
+                  <Pressable accessibilityRole="link" accessibilityLabel={`View ${comment.authorName}'s profile`} onPress={openAuthor}>
+                    <Avatar uri={comment.authorAvatar} name={comment.authorName} size={34}/>
+                  </Pressable>
                   <View style={styles.helpCommentBody}>
                     <View style={styles.helpCommentHeading}>
-                      <Text style={styles.helpCommentAuthor}>{comment.authorName}</Text>
+                      <Pressable accessibilityRole="link" accessibilityLabel={`View ${comment.authorName}'s profile`} onPress={openAuthor}>
+                        <Text style={styles.helpCommentAuthor}>{comment.authorName}</Text>
+                      </Pressable>
                       <Text style={styles.helpCommentMeta}>{formatCommentTimestamp(comment.createdAt)}{comment.updatedAt !== comment.createdAt ? ' · edited' : ''}</Text>
                     </View>
                     {editingHelpCommentId === comment.id ? (
@@ -465,7 +471,8 @@ export default function StudentCommunityDetailsScreen() {
                     )}
                   </View>
                 </View>
-              )) : (
+                );
+              }) : (
                 <View style={styles.helpCommentsEmpty}>
                   <Ionicons name="chatbubble-ellipses-outline" size={22} color={HelpColors.muted}/>
                   <Text style={styles.helpCommentEmptyTitle}>No comments yet.</Text>
@@ -572,13 +579,13 @@ export default function StudentCommunityDetailsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Offer Help"
             accessibilityHint={isOwner ? 'You cannot offer help on your own request.' : undefined}
-            accessibilityState={{ disabled: offerBusy || isOwner, busy: offerBusy }}
-            disabled={offerBusy || isOwner}
+            accessibilityState={{ disabled: !chatRequestsEnabled || offerBusy || isOwner, busy: offerBusy }}
+            disabled={!chatRequestsEnabled || offerBusy || isOwner}
             onPress={() => void offerHelp()}
-            style={({ pressed }) => [styles.helpOfferButton, wideLayout && styles.helpOfferButtonWide, offerBusy && styles.disabled, isOwner && styles.helpOfferDisabled, pressed && !offerBusy && !isOwner && styles.primaryPressed]}
+            style={({ pressed }) => [styles.helpOfferButton, wideLayout && styles.helpOfferButtonWide, (!chatRequestsEnabled || offerBusy) && styles.disabled, isOwner && styles.helpOfferDisabled, pressed && chatRequestsEnabled && !offerBusy && !isOwner && styles.primaryPressed]}
           >
             {offerBusy ? <ActivityIndicator size="small" color={HelpColors.primary}/> : <Ionicons name="hand-right-outline" size={18} color={HelpColors.primary}/>}
-            <Text style={styles.helpOfferButtonText}>{offerBusy ? 'Sending…' : 'Offer Help'}</Text>
+            <Text style={styles.helpOfferButtonText}>{!chatRequestsEnabled ? 'Messaging unavailable' : offerBusy ? 'Sending…' : 'Offer Help'}</Text>
           </Pressable>
         </View>
       </View>

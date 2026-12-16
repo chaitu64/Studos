@@ -5,8 +5,8 @@ import { parseAuthCallbackUrl } from './authCallbackUrl';
 
 export type SignupInput = { email: string; password: string; first_name?: string; middle_name?: string; last_name?: string; college?: string; degree?: string; branch?: string; study_year?: number; graduation_year?: number; bio?: string; phone_number?: string; skills?: string[]; interests?: string[]; github_url?: string; linkedin_url?: string; portfolio_url?: string };
 
-export const getAuthCallbackUrl = () => Platform.OS === 'web' ? Linking.createURL('auth-callback') : 'studos://auth-callback';
-export const getPasswordRecoveryUrl = () => Platform.OS === 'web' ? Linking.createURL('reset-password') : 'studos://reset-password';
+export const getAuthCallbackUrl = () => Linking.createURL('auth-callback');
+export const getPasswordRecoveryUrl = () => Linking.createURL('reset-password');
 
 const oauthExchanges = new Map<string, ReturnType<ReturnType<typeof requireSupabase>['auth']['exchangeCodeForSession']>>();
 const callbackRequests = new Map<string, Promise<AuthCallbackOutcome>>();

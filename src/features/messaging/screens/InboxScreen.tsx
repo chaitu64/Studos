@@ -214,7 +214,7 @@ export default function ChatListScreen() {
       ) : searchQuery.trim() ? (
         <MessageEmptyState icon="search-outline" title="No matching conversations" description="Try a different name or message." actionLabel="Clear search" actionKind="subtle" onAction={() => setSearchQuery('')} />
       ) : selectedTab === 'unread' ? (
-        <MessageEmptyState icon="checkmark-done-outline" title="You're all caught up" description="New messages will appear here." />
+        <MessageEmptyState icon="information-circle-outline" title="Unread status unavailable" description="Unread counts are not provided by the current messaging service." />
       ) : selectedTab === 'direct' ? (
         <MessageEmptyState icon="person-outline" title="No direct conversations yet" description="Start a one-to-one conversation with another student." actionLabel="Find students" onAction={openCompose} />
       ) : selectedTab === 'groups' ? (

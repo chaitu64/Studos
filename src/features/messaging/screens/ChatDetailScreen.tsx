@@ -27,7 +27,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { dataService } from '@/services/shared/dataService';
-import { chatService } from '@/services/shared/messaging/chatService';
+import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 import { ChatMessage, ChatConversation } from '@/types/index';
 
 function formatMessageTime(value: string) {
@@ -69,7 +69,7 @@ function Thread({ id }: { id: string }) {
     const sub = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
     return () => sub.remove();
   }, []);
-  const { conversations, user } = useApp();
+  const { conversations, user, refreshAll } = useApp();
   const [loadedConversation, setLoadedConversation] = useState<ChatConversation | null>(null);
   const conv = (loadedConversation?.id === id ? loadedConversation : null) || conversations.find((c) => c.id === id);
 
@@ -111,6 +111,17 @@ function Thread({ id }: { id: string }) {
     if (!id || !focused || !foreground) return;
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    let fallbackPoll: ReturnType<typeof setInterval> | undefined;
+    const stopFallbackPoll = () => {
+      if (fallbackPoll) clearInterval(fallbackPoll);
+      fallbackPoll = undefined;
+    };
+    const startFallbackPoll = () => {
+      if (!fallbackPoll) fallbackPoll = setInterval(() => {
+        refreshRecentMessages();
+        refreshReceipts();
+      }, 15000);
+    };
     const refreshReceipts = () => {
       void chatService.readReceipts(id).then((rows) => { if (active) setReceipts(rows); })
         .catch(() => { if (active) setRealtimeError('Read receipts could not be refreshed.'); });
@@ -153,14 +164,16 @@ function Thread({ id }: { id: string }) {
           unsubscribe = chatService.subscribeMessages(id, refreshRecentMessages, (status, error) => {
             if (!active) return;
             if (status === 'SUBSCRIBED') {
+              stopFallbackPoll();
               setRealtimeState('connected');
               setRealtimeError('');
               // Refetch after subscription and reconnects to close any delivery gap.
               refreshReceipts();
               refreshRecentMessages();
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              startFallbackPoll();
               setRealtimeState('reconnecting');
-              setRealtimeError(error?.message || 'The live message connection was interrupted.');
+              setRealtimeError(`${error?.message || 'The live message connection was interrupted.'} Checking periodically.`);
             }
           }, refreshReceipts);
         }
@@ -174,7 +187,7 @@ function Thread({ id }: { id: string }) {
       }
     };
     void load(true);
-    return () => { active = false; unsubscribe?.(); };
+    return () => { active = false; stopFallbackPoll(); unsubscribe?.(); };
   }, [id, reloadKey, focused, foreground]);
 
   const loadOlder = async () => {
@@ -241,8 +254,7 @@ function Thread({ id }: { id: string }) {
         return [...withoutPendingOrDuplicate, { ...newMsg, id: confirmed.id, timestamp: confirmed.timestamp }]
           .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
       });
-      // Refresh the inbox preview separately so a refresh error cannot report a saved message as unsent.
-      // The inbox subscription refreshes its preview after the database update.
+      void refreshAll().catch((cause) => console.warn('[STUDOS chat] Inbox preview refresh failed.', cause));
     } catch (cause) {
       setMessages((previous) => previous.filter((message) => message.id !== newMsg.id));
       setInputText((draft) => draft.trim() ? `${text}\n${draft}` : text);
@@ -444,7 +456,7 @@ function Thread({ id }: { id: string }) {
         <View style={styles.membersOverlay}><View style={styles.membersCard}>
           {conv.type === 'team' ? <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void showMembers(); }} style={styles.menuAction}><Text style={styles.memberName}>View members</Text></TouchableOpacity> : <>
             <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void openPartnerProfile(); }} style={styles.menuAction}><Text style={styles.memberName}>View profile</Text></TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void blockConversationPartner(); }} style={styles.menuAction}><Text style={[styles.memberName, { color: Colors.error }]}>Block student</Text></TouchableOpacity>
+            {chatRequestsEnabled ? <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void blockConversationPartner(); }} style={styles.menuAction}><Text style={[styles.memberName, { color: Colors.error }]}>Block student</Text></TouchableOpacity> : <View style={styles.menuAction}><Text style={styles.memberName}>Blocking unavailable</Text></View>}
           </>}
           <TouchableOpacity accessibilityRole="button" onPress={() => setOptionsVisible(false)} style={styles.menuAction}><Text style={styles.memberName}>Cancel</Text></TouchableOpacity>
         </View></View>

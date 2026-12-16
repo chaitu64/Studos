@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,7 +23,7 @@ import { v2IdeaHubRepository } from '@/services/v2/discovery/v2IdeaHubRepository
 import { studentServicesService } from '@/services/studentServicesService';
 import { studentCommunityService } from '@/services/studentCommunityService';
 import { problemInteractionService } from '@/services/problemInteractionService';
-import { chatService } from '@/services/shared/messaging/chatService';
+import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 import { formatInstitutionName } from '@/utils/institutionDisplay';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
@@ -37,10 +38,16 @@ import { subscribeV2InteractionInvalidations } from '@/hooks/v2/useV2Interaction
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
 import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
 import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
+import { uploadProfileAvatar } from '@/services/shared/profiles/profileMediaService';
+import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
 const validHttps = (value?: string) => Boolean(value && /^https:\/\//i.test(value));
+const profileNameParts = (value: string) => {
+  const name = value.trim();
+  return /^(student|user|new user|not provided)$/i.test(name) ? [] : name.split(/\s+/).filter(Boolean);
+};
 function portfolioSectionKey(filter: string) {
   return filter === 'PDFs' || filter === 'My PDFs' ? 'Resources' : filter === 'Help' || filter === 'Help Requests' ? 'Help Needed' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Team Openings' ? 'Teams' : filter;
 }
@@ -68,8 +75,10 @@ export default function ProfileScreen() {
   const [ownedPdfsLoading, setOwnedPdfsLoading] = useState(false);
   const [ownedPdfsError, setOwnedPdfsError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [name, setName] = useState(user.name);
-  const [middleName, setMiddleName] = useState(user.middleName || '');
+  const initialNameParts = profileNameParts(user.name);
+  const [firstName, setFirstName] = useState(user.givenName ?? initialNameParts[0] ?? '');
+  const [middleName, setMiddleName] = useState(user.middleName || (initialNameParts.length > 2 ? initialNameParts.slice(1, -1).join(' ') : ''));
+  const [lastName, setLastName] = useState(user.familyName ?? (initialNameParts.length > 1 ? initialNameParts[initialNameParts.length - 1] : ''));
   const [bio, setBio] = useState(user.shortBio);
   const [college, setCollege] = useState(user.college);
   const [degree, setDegree] = useState(user.degree);
@@ -77,7 +86,10 @@ export default function ProfileScreen() {
   const [year, setYear] = useState(user.studyYear || '');
   const [gradYear, setGradYear] = useState(user.gradYear || '');
   const [phone, setPhone] = useState(user.phoneNumber || '');
-  const [avatarUrl, setAvatarUrl] = useState(user.avatar || '');
+  const [avatarUrl, setAvatarUrl] = useState(user.avatarStoragePath ? '' : user.avatar || '');
+  const [avatarStoragePath, setAvatarStoragePath] = useState(user.avatarStoragePath || '');
+  const [avatarAsset, setAvatarAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [skills, setSkills] = useState(user.skills.join(', '));
   const [interests, setInterests] = useState(user.interests.join(', '));
   const [github, setGithub] = useState(user.githubUrl || '');
@@ -270,17 +282,25 @@ export default function ProfileScreen() {
   const visibleActivityErrors = Object.entries(portfolioData?.sectionErrors || {}).filter(([key]) => portfolioFiltersFor(activeFilter).includes(key));
 
   const save = async () => {
+    if (profileSaving) return;
     if (!validProfileUrl('github', github)) { Alert.alert('Check GitHub URL', 'Enter a valid GitHub profile URL using https://github.com/username.'); return; }
     if (!validProfileUrl('linkedin', linkedin)) { Alert.alert('Check LinkedIn URL', 'Enter a valid LinkedIn profile URL.'); return; }
     if (!validProfileUrl('portfolio', portfolio) || (avatarUrl.trim() && !validHttps(avatarUrl))) { Alert.alert('Check your links', 'Portfolio and image links must use HTTPS.'); return; }
+    if (avatarAsset && !V2_PROFILE_DATABASE_WRITES_APPROVED) { Alert.alert('Profile updates unavailable', 'Your profile image was not uploaded because profile database updates are disabled.'); return; }
+    setProfileSaving(true);
     try {
       if (gradYear && (!/^\d{4}$/.test(gradYear) || Number(gradYear) < 2000 || Number(gradYear) > 2200)) { Alert.alert('Check graduation year', 'Enter a valid four-digit year.'); return; }
       if (phone.trim() && !/^[+\d().\-\s]{7,20}$/.test(phone.trim())) { Alert.alert('Check phone number', 'Enter a valid phone number.'); return; }
-      const nameParts = name.trim().split(/\s+/).filter(Boolean);
-      const refreshed = await updateProfile({ givenName: nameParts[0] || '', familyName: nameParts.slice(1).join(' '), middleName: middleName.trim(), shortBio: bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarUrl.trim(), skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim() });
+      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset) : avatarStoragePath;
+      const refreshed = await updateProfile({
+        name: [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' '),
+        givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
+        shortBio: bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
+      });
       setEditing(false);
       Alert.alert('Profile updated', refreshed.profileLinksAvailable === false ? 'Your profile details were saved. Professional links will save after migration 010 is deployed.' : 'Your portfolio information has been saved.');
     } catch (error) { Alert.alert('Could not update profile', error instanceof Error ? error.message : 'Please try again.'); }
+    finally { setProfileSaving(false); }
   };
   const shareProfile = async () => {
     const url = typeof window !== 'undefined' ? `${window.location.origin}/student/real/${user.id}` : `studos://student/real/${user.id}`;
@@ -289,9 +309,32 @@ export default function ProfileScreen() {
   const openLink = (kind: 'github' | 'linkedin' | 'portfolio', url?: string) => { if (url && validProfileUrl(kind, url)) void Linking.openURL(url); };
   const openEditor = () => {
     if (!session) { router.push('/login' as never); return; }
-    setName([user.givenName, user.familyName].filter(Boolean).join(' ') || user.name); setMiddleName(user.middleName || ''); setBio(user.shortBio); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
-    setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatar || ''); setSkills(user.skills.join(', ')); setInterests(user.interests.join(', '));
+    const nameParts = profileNameParts(user.name);
+    setFirstName(user.givenName ?? nameParts[0] ?? ''); setMiddleName(user.middleName || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')); setLastName(user.familyName ?? (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')); setBio(user.shortBio); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
+    setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setSkills(user.skills.join(', ')); setInterests(user.interests.join(', '));
     setGithub(user.githubUrl || ''); setLinkedin(user.linkedinUrl || ''); setPortfolio(user.portfolioUrl || ''); setEditing(true);
+  };
+  const pickAvatar = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.85 });
+      if (!result.canceled && result.assets[0]) {
+        setAvatarAsset(result.assets[0]);
+        setAvatarStoragePath('');
+        setAvatarUrl('');
+      }
+    } catch (error) {
+      Alert.alert('Could not open photos', error instanceof Error ? error.message : 'Try again or continue without a photo.');
+    }
+  };
+  const removeAvatar = () => {
+    setAvatarAsset(null);
+    setAvatarStoragePath('');
+    setAvatarUrl('');
+  };
+  const changeAvatarUrl = (value: string) => {
+    setAvatarUrl(value);
+    setAvatarStoragePath('');
+    setAvatarAsset(null);
   };
   const removeBookmark = async (entry: SavedEntry) => {
     const previous = savedEntries;
@@ -343,7 +386,42 @@ export default function ProfileScreen() {
         {!savedLoading && !savedErrors.length && !savedEntries.length ? <Text style={styles.muted}>Nothing saved yet.</Text> : null}
       </View> : null}
     </ScrollView>
-    <Modal visible={editing} transparent animationType="slide" onRequestClose={() => setEditing(false)}><View style={styles.scrim}><View style={styles.editor}><View style={styles.editorHead}><Text style={styles.editorTitle}>Edit Profile</Text><Pressable accessibilityRole="button" onPress={() => setEditing(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled"><Input label="First and last name" value={name} onChangeText={setName}/><Input label="Middle name (optional)" value={middleName} onChangeText={setMiddleName}/><Input label="College" value={college} onChangeText={setCollege}/><Input label="Degree" value={degree} onChangeText={setDegree}/><Input label="Branch" value={branch} onChangeText={setBranch}/><Input label="Study year" value={year} onChangeText={setYear} keyboardType="numeric"/><Input label="Graduation year" value={gradYear} onChangeText={setGradYear} keyboardType="numeric"/><Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/><Input label="Profile image URL (HTTPS)" value={avatarUrl} onChangeText={setAvatarUrl} autoCapitalize="none"/><Input label="Short bio" value={bio} onChangeText={setBio} multiline/><SearchableMultiSelect label="Skills" values={normalizeSelections(skills.split(','))} suggestions={skillSuggestions} onChange={(values) => setSkills(values.join(', '))}/><SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/><Input label="GitHub URL" value={github} onChangeText={setGithub} autoCapitalize="none"/><Input label="LinkedIn URL" value={linkedin} onChangeText={setLinkedin} autoCapitalize="none"/><Input label="Portfolio URL" value={portfolio} onChangeText={setPortfolio} autoCapitalize="none"/><Pressable accessibilityRole="button" onPress={() => void save()} style={styles.saveButton}><Text style={styles.editText}>Save Profile</Text></Pressable></ScrollView></View></View></Modal>
+    <Modal visible={editing} transparent animationType="slide" onRequestClose={() => { if (!profileSaving) setEditing(false); }}>
+      <View style={styles.scrim}><View style={styles.editor}>
+        <View style={styles.editorHead}><Text style={styles.editorTitle}>Edit Profile</Text><Pressable accessibilityRole="button" disabled={profileSaving} onPress={() => setEditing(false)}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <View style={styles.photoEditor}>
+            <Pressable accessibilityRole="button" accessibilityLabel={avatarAsset || avatarUrl || avatarStoragePath ? 'Change profile photo' : 'Add profile photo'} disabled={profileSaving} onPress={() => void pickAvatar()} style={styles.avatarPicker}>
+              <Avatar uri={avatarAsset?.uri || avatarStoragePath || avatarUrl} name={[firstName, middleName, lastName].filter(Boolean).join(' ') || user.name} size={86}/>
+              <View style={styles.photoCameraBadge}><Ionicons name="camera" size={15} color={Colors.textOnPrimary}/></View>
+            </Pressable>
+            <View style={styles.photoActions}>
+              <Pressable accessibilityRole="button" disabled={profileSaving} onPress={() => void pickAvatar()}><Text style={styles.photoAction}>{avatarAsset || avatarUrl || avatarStoragePath ? 'Change photo' : 'Choose photo'}</Text></Pressable>
+              {avatarAsset || avatarUrl || avatarStoragePath ? <Pressable accessibilityRole="button" disabled={profileSaving} onPress={removeAvatar}><Text style={styles.photoRemove}>Remove photo</Text></Pressable> : null}
+            </View>
+          </View>
+          <Input label="Or profile image URL (HTTPS)" value={avatarUrl} onChangeText={changeAvatarUrl} autoCapitalize="none"/>
+          <Input label="First name" value={firstName} onChangeText={setFirstName}/>
+          <Input label="Middle name (optional)" value={middleName} onChangeText={setMiddleName}/>
+          <Input label="Last name" value={lastName} onChangeText={setLastName}/>
+          <Input label="College" value={college} onChangeText={setCollege}/>
+          <Input label="Degree" value={degree} onChangeText={setDegree}/>
+          <Input label="Branch" value={branch} onChangeText={setBranch}/>
+          <Input label="Study year" value={year} onChangeText={setYear} keyboardType="numeric"/>
+          <Input label="Graduation year" value={gradYear} onChangeText={setGradYear} keyboardType="numeric"/>
+          <Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/>
+          <Input label="Short bio" value={bio} onChangeText={setBio} multiline/>
+          <SearchableMultiSelect label="Skills" values={normalizeSelections(skills.split(','))} suggestions={skillSuggestions} onChange={(values) => setSkills(values.join(', '))}/>
+          <SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/>
+          <Input label="GitHub URL" value={github} onChangeText={setGithub} autoCapitalize="none"/>
+          <Input label="LinkedIn URL" value={linkedin} onChangeText={setLinkedin} autoCapitalize="none"/>
+          <Input label="Portfolio URL" value={portfolio} onChangeText={setPortfolio} autoCapitalize="none"/>
+          <Pressable accessibilityRole="button" disabled={profileSaving} onPress={() => void save()} style={[styles.saveButton, profileSaving && styles.saveButtonDisabled]}>
+            {profileSaving ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.editText}>Save Profile</Text>}
+          </Pressable>
+        </ScrollView>
+      </View></View>
+    </Modal>
   </SafeAreaView>;
 }
 
@@ -408,9 +486,9 @@ function ActivityCard({ item, onRefresh, onOpen, viewerId, fallbackAuthor }: { i
       onSaveProblem={item.kind === 'problem' ? () => void act(async () => { await problemInteractionService.toggleSaved(item.id); }) : undefined}
       onSuggestProblem={item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, suggest: '1' } } as never) : undefined}
       onSaveHelp={item.kind === 'help' ? () => void act(() => studentCommunityService.toggleHelpSaved(item.id)) : undefined}
-      onOfferHelp={item.kind === 'help' && item.data.authorId !== viewerId ? () => void act(() => chatService.createRequest(item.data.authorId, `Hi, I can help with your request: ${item.title}.`)) : undefined}
+      onOfferHelp={chatRequestsEnabled && item.kind === 'help' && item.data.authorId !== viewerId ? () => void act(() => chatService.createRequest(item.data.authorId, `Hi, I can help with your request: ${item.title}.`)) : undefined}
       onSaveService={item.kind === 'service' ? () => void act(() => studentServicesService.toggleSaved(item.id, item.data.source || 'legacy')) : undefined}
-      onContactService={item.kind === 'service' && item.data.provider.id !== viewerId ? () => router.push({ pathname: '/messages', params: { recipient: item.data.provider.id, intro: `Hi, I’m interested in your service: ${item.title}.` } }) : undefined}
+      onContactService={chatRequestsEnabled && item.kind === 'service' && item.data.provider.id !== viewerId ? () => router.push({ pathname: '/messages', params: { recipient: item.data.provider.id, intro: `Hi, I’m interested in your service: ${item.title}.` } }) : undefined}
       onServiceDetails={item.kind === 'service' ? open : undefined}
       onManageService={item.kind === 'service' && item.data.provider.id === viewerId && item.data.source === 'v2' ? () => Alert.alert('Manage service', item.title, [{ text: 'Edit', onPress: () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: item.id } } as never) }, { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete service?', 'This removes your service from Connect.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(item.id, 'v2'); await onRefresh(); } catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } }]) }, { text: 'Cancel', style: 'cancel' }]) : undefined}
       isServiceOwner={item.kind === 'service' && item.data.provider.id === viewerId}
@@ -432,5 +510,5 @@ const styles = StyleSheet.create({
   teamBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: Colors.primarySubtle }, teamBadgeText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold }, aboutToggle: { minHeight: 38, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 7 }, aboutToggleText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold }, aboutDetails: { gap: 11, paddingBottom: 3 }, minorHeading: { color: Colors.textMuted, fontSize: 11, marginBottom: 6 }, filterRow: { gap: 7, paddingVertical: 4, marginBottom: 9 }, filterChip: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 18, backgroundColor: Colors.surface }, filterChipActive: { backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primary }, filterText: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold }, filterTextActive: { color: Colors.primary }, repoCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, padding: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 13, backgroundColor: Colors.surface }, repoDescription: { color: Colors.textSecondary, fontSize: 12, lineHeight: 17, marginTop: 2 }, repoMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 7 }, repoLink: { color: Colors.primary, fontSize: 11, marginTop: 5 }, moreButton: { minHeight: 42, justifyContent: 'center', alignItems: 'center' }, errorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, savedErrorDetails: { flex: 1, minWidth: 0 }, savedErrorDetail: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 2 }, activityCard: { position: 'relative', padding: 12, paddingRight: 35, marginBottom: 8, borderWidth: 1, borderColor: Colors.border, borderRadius: 13, backgroundColor: Colors.surface }, cardTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 5 }, cardKind: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold, textTransform: 'capitalize' }, cardDate: { color: Colors.textMuted, fontSize: 10 }, cardArrow: { position: 'absolute', right: 12, top: '50%' }, savedCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8, padding: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 13, backgroundColor: Colors.surface }, savedFeedWrap: { position: 'relative' }, savedRemove: { position: 'absolute', top: 18, right: 28, zIndex: 2, minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: Colors.surface },
   profileLoadError: { padding: 12, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface }, profileRetry: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
   workGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, workCardWide: { width: '48%', minWidth: 280, flexGrow: 1 },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, editor: { width: '100%', maxWidth: 680, alignSelf: 'center', maxHeight: '90%', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28, backgroundColor: Colors.surfaceElevated, borderTopLeftRadius: 22, borderTopRightRadius: 22 }, editorHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12 }, editorTitle: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, saveButton: { minHeight: 48, marginTop: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, editor: { width: '100%', maxWidth: 680, alignSelf: 'center', maxHeight: '90%', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28, backgroundColor: Colors.surfaceElevated, borderTopLeftRadius: 22, borderTopRightRadius: 22 }, editorHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12 }, editorTitle: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, photoEditor: { alignItems: 'center', gap: 9, paddingVertical: 8 }, avatarPicker: { width: 86, height: 86, position: 'relative' }, photoCameraBadge: { position: 'absolute', right: 0, bottom: 0, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary, borderWidth: 2, borderColor: Colors.surfaceElevated }, photoActions: { flexDirection: 'row', alignItems: 'center', gap: 16 }, photoAction: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, photoRemove: { color: Colors.error, fontSize: 12, fontWeight: Typography.semiBold }, saveButton: { minHeight: 48, marginTop: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary }, saveButtonDisabled: { opacity: 0.65 },
 });

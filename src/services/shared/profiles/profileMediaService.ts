@@ -4,6 +4,8 @@ import { requireSupabase } from '../supabase';
 const bucket = 'studos-media';
 const maxBytes = 10 * 1024 * 1024;
 const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const signedUrlRequests = new Map<string, Promise<string>>();
 
 export async function uploadProfileAvatar(asset: ImagePickerAsset): Promise<string> {
   const db = requireSupabase();
@@ -30,11 +32,29 @@ export async function uploadProfileAvatar(asset: ImagePickerAsset): Promise<stri
 export async function resolveProfileAvatar(value?: string | null): Promise<{ url: string; storagePath: string }> {
   if (!value) return { url: '', storagePath: '' };
   if (/^https?:\/\//i.test(value)) return { url: value, storagePath: '' };
-  const { data, error } = await requireSupabase().storage.from(bucket).createSignedUrl(value, 3600);
-  if (error) {
-    const details = error as { code?: string; message: string };
-    if (__DEV__) console.warn('[STUDOS profile media]', { operation: 'resolve profile avatar', relation: bucket, code: details.code || 'unknown', message: details.message });
-    return { url: '', storagePath: value };
+  const cached = signedUrlCache.get(value);
+  if (cached && cached.expiresAt > Date.now()) return { url: cached.url, storagePath: value };
+  if (cached) signedUrlCache.delete(value);
+
+  let request = signedUrlRequests.get(value);
+  if (!request) {
+    request = (async () => {
+      const { data, error } = await requireSupabase().storage.from(bucket).createSignedUrl(value, 3600);
+      if (error) {
+        const details = error as { code?: string; message: string };
+        if (__DEV__) console.warn('[STUDOS profile media]', { operation: 'resolve profile avatar', relation: bucket, code: details.code || 'unknown', message: details.message });
+        return '';
+      }
+      const signedUrl = data.signedUrl;
+      signedUrlCache.set(value, { url: signedUrl, expiresAt: Date.now() + 55 * 60 * 1000 });
+      return signedUrl;
+    })();
+    signedUrlRequests.set(value, request);
   }
-  return { url: data.signedUrl, storagePath: value };
+
+  try {
+    return { url: await request, storagePath: value };
+  } finally {
+    if (signedUrlRequests.get(value) === request) signedUrlRequests.delete(value);
+  }
 }

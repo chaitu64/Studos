@@ -31,17 +31,26 @@ export function toggleSelection(values: string[], value: string): string[] {
     : [...values, next]);
 }
 
-export function validProfileUrl(kind: 'github' | 'linkedin' | 'portfolio', value: string): boolean {
-  if (!value.trim()) return true;
+export function normalizeProfileUrl(kind: 'github' | 'linkedin' | 'portfolio', value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
   try {
-    const url = new URL(value.trim());
-    if (url.protocol !== 'https:') return false;
+    const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const url = new URL(candidate);
+    if (url.protocol !== 'https:') return null;
     const host = url.hostname.toLowerCase().replace(/^www\./, '');
     const parts = url.pathname.split('/').filter(Boolean);
-    if (kind === 'github') return host === 'github.com' && parts.length === 1 && /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(parts[0]);
-    if (kind === 'linkedin') return host === 'linkedin.com' && ['in', 'pub'].includes(parts[0] || '') && Boolean(parts[1]);
-    return Boolean(url.hostname.includes('.') && !url.username && !url.password);
+    const valid = kind === 'github'
+      ? host === 'github.com' && parts.length === 1 && /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(parts[0])
+      : kind === 'linkedin'
+        ? host === 'linkedin.com' && ['in', 'pub'].includes(parts[0] || '') && Boolean(parts[1])
+        : Boolean(url.hostname.includes('.') && !url.username && !url.password);
+    return valid ? url.toString() : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function validProfileUrl(kind: 'github' | 'linkedin' | 'portfolio', value: string): boolean {
+  return normalizeProfileUrl(kind, value) !== null;
 }

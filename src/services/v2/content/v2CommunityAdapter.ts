@@ -6,7 +6,9 @@ import { v2FeedRepository, type V2FeedCursor, type V2FeedItem } from './v2FeedRe
 import { v2ContentWriteRepository, V2ContentDraft } from './v2ContentWriteRepository';
 import { v2InteractionRepository } from '../interactions/v2InteractionRepository';
 import type { ProblemEngagement } from '../interactions/v2ProblemInteractionAdapter';
+import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '../profile/v2ProfileDirectoryRepository';
 import { v2TeamOpeningRepository } from './v2TeamOpeningRepository';
+import { formatStudentName } from '../../../utils/studentName';
 
 type Author = { id: string; identity: StudentIdentity; name: string; avatar: string; college: string; degree: string; branch: string; studyYear: string };
 export type StudentProblem = { id: string; authorId: string; visibility: 'public' | 'private'; title: string; description: string; context: string; expectedSolution: string; attachments: string[]; category: string; tags: string[]; skillsNeeded: string[]; status: string; createdAt: string; updatedAt: string; author: Author; engagement?: ProblemEngagement; problemType?: string | null; difficulty?: string | null; constraints?: string | null; deliverables?: string | null; successCriteria?: string | null; deadlineAt?: string | null; rewardType: string; rewardAmount?: number | null; rewardCurrency: string; rewardDescription?: string | null; rewardNegotiable: boolean; bountyStatus: string; selectedSolverId?: string | null; selectedSolutionId?: string | null; agreedRewardAmount?: number | null; agreedRewardDescription?: string | null; agreedDeadlineAt?: string | null; ownerConfirmedAt?: string | null; solverConfirmedAt?: string | null; completionConfirmedAt?: string | null; rewardFulfillmentStatus: string };
@@ -52,7 +54,9 @@ function opening(item: V2FeedItem): StudentTeamOpening { return { id: item.conte
 async function detail(id: string, kind: V2FeedItem['content']['content_type']) { const item = await v2FeedRepository.detail(id); if (!item || item.content.content_type !== kind) throw new Error(`V2 ${kind} unavailable.`); return item; }
 async function page(kind: V2FeedItem['content']['content_type'], offset = 0, limit = 60, authorId?: string) { const result: V2FeedItem[] = []; let cursor = null; while (result.length < offset + limit) { const next = await v2FeedRepository.page({ kind, authorId, cursor, limit: Math.min(20, offset + limit - result.length) }); result.push(...next.items); if (!next.hasMore || !next.nextCursor) break; cursor = next.nextCursor; } return result.slice(offset, offset + limit); }
 async function byIds(ids: string[], kind: V2FeedItem['content']['content_type']) { return (await v2FeedRepository.byIds(ids)).filter((item) => item.content.content_type === kind); }
-async function commentView(row: { id: string; content_id: string; author_id: string; body: string; created_at: string; updated_at: string }): Promise<StudentHelpRequestComment> { const { data: { user } } = await requireSupabase().auth.getUser(); return { id: row.id, helpRequestId: row.content_id, authorId: row.author_id, authorName: 'STUDOS member', authorAvatar: '', body: row.body, createdAt: row.created_at, updatedAt: row.updated_at, isOwn: row.author_id === user?.id }; }
+function commentView(row: { id: string; content_id: string; author_id: string; body: string; created_at: string; updated_at: string }, profile: V2DirectoryProfile | undefined, userId?: string): StudentHelpRequestComment {
+  return { id: row.id, helpRequestId: row.content_id, authorId: row.author_id, authorName: formatStudentName(profile), authorAvatar: profile?.avatar_url || '', body: row.body, createdAt: row.created_at, updatedAt: row.updated_at, isOwn: row.author_id === userId };
+}
 
 export const studentCommunityService = {
   async problem(id: string) { return problem(await detail(id, 'problem')); },
@@ -67,8 +71,29 @@ export const studentCommunityService = {
   async teamOpenings() { return (await page('team_opening', 0, 80)).map(opening).filter((row) => row.status === 'open'); },
   async toggleHelpSaved(id: string) { await detail(id, 'help_request'); const saved = await v2InteractionRepository.bookmarkState([id]); const next = await v2InteractionRepository.setBookmark(id, !saved.has(id)); notifySavedContentChanged({ kind: 'help', id, saved: next }); return next; },
   async savedHelpRows() { return (await v2InteractionRepository.savedContent(200)).filter((row) => row.kind === 'help_request').map((row) => ({ help_request_id: row.id, created_at: row.createdAt })); },
-  async helpRequestComments(id: string) { await detail(id, 'help_request'); const [rows, counts] = await Promise.all([v2InteractionRepository.comments(id, { limit: 100 }), v2InteractionRepository.engagement([id])]); return { comments: await Promise.all(rows.map(commentView)), total: counts[0]?.comment_count ?? rows.length }; },
-  async addHelpRequestComment(id: string, body: string) { await detail(id, 'help_request'); const commentId = await v2InteractionRepository.createComment(id, body); const row = await v2InteractionRepository.comment(commentId); if (!row) throw new Error('Comment was not confirmed.'); return commentView(row); },
+  async helpRequestComments(id: string) {
+    await detail(id, 'help_request');
+    const [rows, counts, authResult] = await Promise.all([
+      v2InteractionRepository.comments(id, { limit: 100 }),
+      v2InteractionRepository.engagement([id]),
+      requireSupabase().auth.getUser(),
+    ]);
+    if (authResult.error) throw authResult.error;
+    const profiles = await v2ProfileDirectoryRepository.byAuthIds([...new Set(rows.map((row) => row.author_id))]);
+    return { comments: rows.map((row) => commentView(row, profiles.get(row.author_id), authResult.data.user?.id)), total: counts[0]?.comment_count ?? rows.length };
+  },
+  async addHelpRequestComment(id: string, body: string) {
+    await detail(id, 'help_request');
+    const commentId = await v2InteractionRepository.createComment(id, body);
+    const row = await v2InteractionRepository.comment(commentId);
+    if (!row) throw new Error('Comment was not confirmed.');
+    const [authResult, profiles] = await Promise.all([
+      requireSupabase().auth.getUser(),
+      v2ProfileDirectoryRepository.byAuthIds([row.author_id]),
+    ]);
+    if (authResult.error) throw authResult.error;
+    return commentView(row, profiles.get(row.author_id), authResult.data.user?.id);
+  },
   async updateHelpRequestComment(id: string, body: string) { await v2InteractionRepository.editComment(id, body); const row = await v2InteractionRepository.comment(id); if (!row) throw new Error('Edited comment unavailable.'); return { body: row.body, updatedAt: row.updated_at }; },
   async deleteHelpRequestComment(id: string) { await v2InteractionRepository.removeComment(id); },
   async reportHelpRequest(id: string, reason: 'spam' | 'misleading' | 'inappropriate' | 'other') { await detail(id, 'help_request'); const { requireV2WriteAuthority } = await import('../core/v2WriteAuthority'); requireV2WriteAuthority('content'); const { error } = await v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'content', p_target_id: id, p_reason: reason }); if (error) throw error; },
