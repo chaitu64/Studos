@@ -38,7 +38,13 @@ export function authErrorMessage(error: unknown, fallback: string) {
   const details = error as AuthErrorDetails;
   const code = `${details?.code || ''} ${details?.name || ''}`;
   const message = details?.message || (error instanceof Error ? error.message : '');
-  if (/AuthRetryableFetchError|error sending confirmation email/i.test(`${code} ${message}`)) {
+  if (/database error saving new user|database error creating new user/i.test(message)) {
+    return 'STUDOS could not save your account to its database. Please contact the app administrator; the signup database setup needs attention.';
+  }
+  if (/password should contain at least one character of each|password.*(?:lowercase|uppercase).*(?:digit|number)|password.*(?:digit|number).*(?:lowercase|uppercase)/i.test(message)) {
+    return 'Use a password with at least 8 characters, including a lowercase letter, an uppercase letter, and a number.';
+  }
+  if (/error sending confirmation email/i.test(message)) {
     return 'STUDOS could not send the confirmation email. Check the email server settings, then try resending. If an account was created, it must be confirmed before you can log in.';
   }
   if (/email_not_confirmed|user_not_confirmed/i.test(code)) {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import { BorderRadius, Colors, Typography } from '@/constants/theme';
 import { experienceApi, EXPERIENCE_FILE_LIMIT, type ExperienceAttachment, type ExperienceItem, type ExperiencePayload, type ExperienceUploadRequest } from '@/features/profile/services/experienceApi';
 
@@ -111,26 +112,47 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   };
   const closeForm = () => { if (saving) return; if (draftExperienceId) void load(); setChoice(null); setEditing(null); setDraftExperienceId(''); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); };
 
+  const addSelectedFiles = async (assets: DocumentPicker.DocumentPickerAsset[], forcedKind?: ExperienceAttachment['attachment_kind']) => {
+    const accepted: SelectedFile[] = [];
+    const rejected: string[] = [];
+    for (const asset of assets) {
+      const mime = mimeFor(asset);
+      if (!allowedMime.has(mime)) { rejected.push(`${asset.name}: unsupported file type`); continue; }
+      let size = asset.size ?? asset.file?.size;
+      if (size == null) {
+        try { size = (await fetch(asset.uri).then(response => response.blob())).size; }
+        catch { size = undefined; }
+      }
+      if (size == null || !Number.isFinite(size) || size < 1 || size > EXPERIENCE_FILE_LIMIT) { rejected.push(`${asset.name}: file size is unavailable or exceeds 10 MB`); continue; }
+      accepted.push({ asset, mime, size, kind: forcedKind || (mime.startsWith('image/') ? 'photo' : choice?.attachment || 'document') });
+    }
+    if (files.length + accepted.length > 5) rejected.push('You can attach up to 5 files to an experience.');
+    if (accepted.length) setFiles(current => [...current, ...accepted].slice(0, 5));
+    if (rejected.length) setFormError(rejected.join('\n'));
+  };
+
   const pickFiles = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], copyToCacheDirectory: true, multiple: true });
       if (result.canceled) return;
-      const accepted: SelectedFile[] = [];
-      const rejected: string[] = [];
-      for (const asset of result.assets) {
-        const mime = mimeFor(asset);
-        if (!allowedMime.has(mime)) { rejected.push(`${asset.name}: unsupported file type`); continue; }
-        let size = asset.size ?? asset.file?.size;
-        if (size == null) {
-          try { size = (await fetch(asset.uri).then(response => response.blob())).size; }
-          catch { size = undefined; }
-        }
-        if (size == null || !Number.isFinite(size) || size < 1 || size > EXPERIENCE_FILE_LIMIT) { rejected.push(`${asset.name}: file size is unavailable or exceeds 10 MB`); continue; }
-        accepted.push({ asset, mime, size, kind: mime.startsWith('image/') && choice?.attachment === 'photo' ? 'photo' : mime.startsWith('image/') ? 'photo' : choice?.attachment === 'photo' ? 'certificate' : choice?.attachment || 'document' });
-      }
-      if (files.length + accepted.length > 5) rejected.push('You can attach up to 5 files to an experience.');
-      if (accepted.length) setFiles(current => [...current, ...accepted].slice(0, 5));
-      if (rejected.length) setFormError(rejected.join('\n'));
+      await addSelectedFiles(result.assets);
+    } catch (cause) { setFormError(errorText(cause)); }
+  };
+
+  const pickPhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) { setFormError('Allow photo access to attach an experience photo.'); return; }
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 5, quality: 0.9 });
+      if (result.canceled) return;
+      const assets = result.assets.map((asset, index) => ({
+        uri: asset.uri,
+        name: asset.fileName || `experience-photo-${Date.now()}-${index}.jpg`,
+        mimeType: asset.mimeType || 'image/jpeg',
+        size: asset.fileSize,
+        file: undefined,
+      })) as DocumentPicker.DocumentPickerAsset[];
+      await addSelectedFiles(assets, 'photo');
     } catch (cause) { setFormError(errorText(cause)); }
   };
 
@@ -243,7 +265,10 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
         <Text style={styles.fieldLabel}>Visibility</Text><View style={styles.visibilityRow}>{(['private', 'public'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: draft.visibility === value }} onPress={() => setDraft(current => ({ ...current, visibility: value }))} style={[styles.visibilityChip, draft.visibility === value && styles.visibilityChipActive]}><Text style={[styles.filterText, draft.visibility === value && styles.filterTextActive]}>{value === 'private' ? 'Private' : 'Public'}</Text></Pressable>)}</View>
         {editing?.attachments.filter(file => !removedAttachmentIds.includes(file.id)).map(file => <AttachmentPreview key={file.id} name={file.original_filename || 'Attached file'} size={file.file_size_bytes} mime={file.mime_type} canRemove={writesEnabled} onRemove={() => setRemovedAttachmentIds(current => [...current, file.id])}/>)}
         {files.map((file, index) => <SelectedFilePreview key={`${file.asset.uri}:${index}`} file={file} onRemove={() => setFiles(current => current.filter((_, currentIndex) => currentIndex !== index))}/>)}
-        <Pressable accessibilityRole="button" disabled={saving} onPress={() => void pickFiles()} style={styles.pickButton}><Ionicons name="attach-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add certificate or photo</Text></Pressable>
+        <View style={styles.attachmentActions}>
+          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void pickPhoto()} style={styles.pickButton}><Ionicons name="images-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add photo</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void pickFiles()} style={styles.pickButton}><Ionicons name="attach-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add file</Text></Pressable>
+        </View>
         <Text style={styles.fileLimit}>PDF, JPEG, PNG or WebP. Maximum 10 MB per file. Files remain private to you.</Text>
         {!writesEnabled ? <Text style={styles.blocker}>Save and upload are disabled on this backend. Selected files remain on this device and will not be uploaded.</Text> : null}
         {formError ? <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text> : null}
@@ -302,6 +327,6 @@ const styles = StyleSheet.create({
   card: { gap: 8, padding: 16, borderWidth: 1, borderColor: Colors.border, borderRadius: 15, backgroundColor: Colors.surface }, cardHead: { minHeight: 30, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, categoryBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, backgroundColor: Colors.primarySubtle }, categoryDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.primary }, categoryText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold }, visibility: { color: Colors.textMuted, fontSize: 10 }, cardTitle: { color: Colors.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: Typography.bold }, cardOrganization: { color: Colors.textSecondary, fontSize: 13 }, cardDate: { color: Colors.textMuted, fontSize: 11 }, cardRole: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold }, selfReported: { color: Colors.textMuted, fontSize: 10, marginTop: 5 }, cardDescription: { color: Colors.textMuted, fontSize: 12, lineHeight: 18 },
   cardFile: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 8 }, cardThumbnail: { width: 52, height: 40, borderRadius: 6, backgroundColor: Colors.background }, fileName: { flex: 1, color: Colors.textSecondary, fontSize: 11 }, cardActions: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, viewButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }, viewText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, cardOwnerActions: { flexDirection: 'row', gap: 6 }, smallAction: { minHeight: 44, minWidth: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7 }, smallActionText: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold }, deleteText: { color: Colors.warning, fontSize: 11, fontWeight: Typography.semiBold },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, sheet: { width: '100%', maxWidth: 680, maxHeight: '86%', alignSelf: 'center', padding: 18, paddingBottom: 30, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surfaceElevated }, formSheet: { maxHeight: '94%' }, detailSheet: { maxHeight: '86%' }, sheetHead: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }, sheetTitle: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, sheetSubtitle: { color: Colors.textMuted, fontSize: 11, marginTop: 3 }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, categoryOption: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 7, borderTopWidth: 1, borderTopColor: Colors.border }, categoryMark: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: Colors.primarySubtle }, optionText: { flex: 1, color: Colors.textPrimary, fontSize: 13 }, field: { gap: 5, marginTop: 12 }, fieldLabel: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, fieldHint: { color: Colors.textMuted, fontSize: 10, lineHeight: 15 }, input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface }, multiline: { minHeight: 108, textAlignVertical: 'top' }, visibilityRow: { flexDirection: 'row', gap: 8, marginTop: 6 }, visibilityChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1, borderColor: Colors.border, borderRadius: 20 }, visibilityChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
-  pickButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16, paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface }, pickText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, fileLimit: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 6 }, filePreview: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, paddingHorizontal: 8, borderRadius: 10, backgroundColor: Colors.surface }, thumbnail: { width: 42, height: 42, borderRadius: 7, backgroundColor: Colors.background }, fileIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: Colors.primarySubtle }, fileCopy: { flex: 1, gap: 3 }, fileMeta: { color: Colors.textMuted, fontSize: 10 }, removeFile: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, formError: { color: Colors.warning, fontSize: 11, lineHeight: 17, marginTop: 10 }, saveButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 14, borderRadius: 11, backgroundColor: Colors.primary }, saveText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, disabled: { opacity: 0.55 },
+  attachmentActions: { flexDirection: 'row', gap: 8, marginTop: 16 }, pickButton: { minHeight: 46, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface }, pickText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, fileLimit: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 6 }, filePreview: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, paddingHorizontal: 8, borderRadius: 10, backgroundColor: Colors.surface }, thumbnail: { width: 42, height: 42, borderRadius: 7, backgroundColor: Colors.background }, fileIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: Colors.primarySubtle }, fileCopy: { flex: 1, gap: 3 }, fileMeta: { color: Colors.textMuted, fontSize: 10 }, removeFile: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, formError: { color: Colors.warning, fontSize: 11, lineHeight: 17, marginTop: 10 }, saveButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 14, borderRadius: 11, backgroundColor: Colors.primary }, saveText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, disabled: { opacity: 0.55 },
   linkButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }, linkText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, categoryLabel: { color: Colors.primary, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1 }, detailTitle: { color: Colors.textPrimary, fontSize: 22, lineHeight: 28, fontWeight: Typography.bold, marginTop: 6 }, detailMeta: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 4 }, detailDescription: { color: Colors.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 12 }, attachment: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, borderTopWidth: 1, borderTopColor: Colors.border }, attachmentName: { flex: 1, color: Colors.textSecondary, fontSize: 12 }, ownerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 15, paddingTop: 9, borderTopWidth: 1, borderTopColor: Colors.border }, ownerAction: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: Colors.surface }, ownerActionText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
 });

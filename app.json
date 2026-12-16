@@ -29,7 +29,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow StuDos to access your photos to set your profile picture.",
+          "photosPermission": "Allow StuDos to access photos for your profile and experience records.",
           "cameraPermission": false,
           "microphonePermission": false
         }

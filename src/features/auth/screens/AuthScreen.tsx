@@ -8,6 +8,7 @@ import { Colors, Typography, Spacing } from '@/constants/theme';
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
 export default function AuthScreen({ mode }: { mode: Mode }) {
   const params = useLocalSearchParams<{ email?: string; notice?: string }>();
   const initialEmail = typeof params.email === 'string' ? params.email : '';
@@ -68,7 +69,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
       else router.replace({ pathname: '/verify-email', params: { email } });
     } catch (cause) {
       const details = cause as { code?: string; name?: string; message?: string };
-      if (/AuthRetryableFetchError|error sending confirmation email/i.test(`${details?.code || ''} ${details?.name || ''} ${details?.message || ''}`)) setNeedsVerification(true);
+      if (/error sending confirmation email/i.test(details?.message || '')) setNeedsVerification(true);
       setError(authErrorMessage(cause, 'Account creation failed. Please try again.'));
     }
     finally { signupInFlight.current = false; setBusy(false); }
@@ -78,12 +79,12 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     setError(''); setNotice(''); setNeedsVerification(false);
     if (mode === 'signup') {
       if (!emailPattern.test(fieldValue('email').trim())) { setError('Enter a valid email address.'); return; }
-      if (fieldValue('password').length < 8) { setError('Use a password with at least 8 characters.'); return; }
+      if (!passwordPattern.test(fieldValue('password'))) { setError('Use at least 8 characters, including a lowercase letter, an uppercase letter, and a number.'); return; }
       if (fieldValue('password') !== fieldValue('confirmPassword')) { setError('Your passwords do not match.'); return; }
       await submitSignup(); return;
     }
     if (mode !== 'reset' && !emailPattern.test((fields.email || '').trim())) return setError('Enter a valid email address.');
-    if (mode !== 'forgot' && (fields.password || '').length < 8) return setError('Use a password with at least 8 characters.');
+    if (mode !== 'forgot' && !passwordPattern.test(fields.password || '')) return setError('Use at least 8 characters, including a lowercase letter, an uppercase letter, and a number.');
     setBusy(true);
     try {
       if (mode === 'login') {
@@ -109,9 +110,9 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     finally { setBusy(false); }
   };
 
-  const input = (key: string, label: string, options: { secure?: boolean; numeric?: boolean; email?: boolean; multiline?: boolean } = {}) => {
+  const input = (key: string, label: string, options: { secure?: boolean; numeric?: boolean; email?: boolean; multiline?: boolean; helper?: string } = {}) => {
     const secure = Boolean(options.secure && !passwordVisible[key]);
-    return <View style={styles.field} key={key}><Text style={styles.label}>{label}</Text><View style={styles.inputRow}><TextInput accessibilityLabel={label} autoCapitalize={options.email || options.secure ? 'none' : 'sentences'} autoCorrect={!options.email && !options.secure} keyboardType={options.email ? 'email-address' : options.numeric ? 'number-pad' : 'default'} secureTextEntry={secure} multiline={options.multiline} value={fields[key] ?? ''} onChangeText={(value) => set(key, value)} placeholder={label} placeholderTextColor={Colors.textSubtle} style={[styles.input, options.secure && styles.passwordInput, options.multiline && styles.multiline]} />{options.secure ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={passwordVisible[key] ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} onPress={() => setPasswordVisible((current) => ({ ...current, [key]: !current[key] }))} style={styles.passwordToggle}><Text style={styles.passwordToggleText}>{passwordVisible[key] ? 'Hide' : 'Show'}</Text></TouchableOpacity> : null}</View></View>;
+    return <View style={styles.field} key={key}><Text style={styles.label}>{label}</Text><View style={styles.inputRow}><TextInput accessibilityLabel={label} autoCapitalize={options.email || options.secure ? 'none' : 'sentences'} autoCorrect={!options.email && !options.secure} keyboardType={options.email ? 'email-address' : options.numeric ? 'number-pad' : 'default'} secureTextEntry={secure} multiline={options.multiline} value={fields[key] ?? ''} onChangeText={(value) => set(key, value)} placeholder={label} placeholderTextColor={Colors.textSubtle} style={[styles.input, options.secure && styles.passwordInput, options.multiline && styles.multiline]} />{options.secure ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={passwordVisible[key] ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} onPress={() => setPasswordVisible((current) => ({ ...current, [key]: !current[key] }))} style={styles.passwordToggle}><Text style={styles.passwordToggleText}>{passwordVisible[key] ? 'Hide' : 'Show'}</Text></TouchableOpacity> : null}</View>{options.helper ? <Text style={styles.helper}>{options.helper}</Text> : null}</View>;
   };
   const authMode = mode === 'login' || mode === 'signup';
   const title = mode === 'login' ? 'Welcome back' : mode === 'signup' ? 'Create your account' : mode === 'reset' ? 'Choose a new password' : 'Reset your password';
@@ -120,13 +121,14 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     <View style={styles.brand}><Text style={styles.logo}>STUDOS</Text><Text style={styles.eyebrow}>LEARN · BUILD · CONNECT</Text><Text style={styles.title}>{title}</Text><Text style={styles.subtitle}>{mode === 'signup' ? 'Find your people. Build what matters.' : 'Your student community, ready when you are.'}</Text></View>
     {configurationError ? <Text accessibilityRole="alert" style={styles.error}>{configurationError}</Text> : null}{authError ? <Text accessibilityRole="alert" style={styles.error}>{authError}</Text> : null}
     {authMode ? <>
-      <View style={styles.emailForm}>{input('email', 'Email address', { email: true })}{input('password', 'Password', { secure: true })}{mode === 'signup' ? input('confirmPassword', 'Confirm password', { secure: true }) : null}</View>
+      <View style={styles.emailForm}>{input('email', 'Email address', { email: true })}{input('password', 'Password', { secure: true, helper: mode === 'signup' ? 'Use at least 8 characters.' : undefined })}{mode === 'signup' ? input('confirmPassword', 'Confirm password', { secure: true }) : null}</View>
+      {mode === 'signup' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {mode === 'signup' ? <View style={styles.actions}><TouchableOpacity disabled={busy || Boolean(configurationError)} onPress={() => void submit()} accessibilityRole="button" style={[styles.primary, (busy || Boolean(configurationError)) && styles.disabled]}>{busy ? <ActivityIndicator color="#FFF"/> : <Text style={styles.primaryText}>Create account</Text>}</TouchableOpacity></View> : null}
       {mode === 'signup' ? <View style={styles.divider}><View style={styles.dividerLine}/><Text style={styles.dividerText}>or continue with</Text><View style={styles.dividerLine}/></View> : null}
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Continue with Google" disabled={busy || Boolean(configurationError)} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text style={styles.googleMark}>G</Text><Text style={styles.googleText}>{busy ? 'Connecting to Google...' : 'Continue with Google'}</Text>{busy ? <ActivityIndicator size="small" color={Colors.primary}/> : null}</TouchableOpacity>
     </> : null}
     {mode !== 'login' && mode !== 'signup' ? <View style={styles.form}>{mode !== 'reset' ? input('email', 'Email address', { email: true }) : null}{mode !== 'forgot' ? input('password', 'New password (8+ characters)', { secure: true }) : null}</View> : null}
-    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}{notice ? <Text accessibilityRole="alert" style={styles.success}>{notice}</Text> : null}
+    {mode !== 'signup' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}{notice ? <Text accessibilityRole="alert" style={styles.success}>{notice}</Text> : null}
     {needsVerification ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace({ pathname: '/verify-email', params: { email: fieldValue('email').trim().toLowerCase() } })}><Text style={styles.link}>Continue to email verification</Text></TouchableOpacity> : null}
     {mode !== 'signup' ? <View style={styles.actions}><TouchableOpacity disabled={busy || Boolean(configurationError)} onPress={() => void submit()} accessibilityRole="button" style={[styles.primary, (busy || Boolean(configurationError)) && styles.disabled]}>{busy ? <ActivityIndicator color="#FFF"/> : <Text style={styles.primaryText}>{mode === 'login' ? 'Log in' : mode === 'reset' ? 'Update password' : 'Send reset link'}</Text>}</TouchableOpacity></View> : null}
     {mode === 'login' ? <Link href="/forgot-password" style={styles.link}>Forgot password?</Link> : null}
