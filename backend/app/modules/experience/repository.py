@@ -25,8 +25,8 @@ MIME_SIGNATURES = {
 }
 
 
-def _rows(response: httpx.Response, *, code: str) -> list[dict[str, Any]]:
-    if response.status_code != 200:
+def _rows(response: httpx.Response, *, code: str, accepted_statuses: tuple[int, ...] = (200,)) -> list[dict[str, Any]]:
+    if response.status_code not in accepted_statuses:
         if response.status_code >= 500 or response.status_code in {401, 403}:
             raise BackendError(code, "Experience data is temporarily unavailable.", 503)
         raise BackendError(code, "Experience data could not be loaded.", 503)
@@ -137,7 +137,7 @@ class ExperienceRepository:
         body = payload.model_dump(mode="json", exclude_none=True)
         body.update({"user_id": user.user_id, "verification_status": "self_reported"})
         response = await self._write(gateway, user, method="POST", table="profile_experiences", params={}, body=body)
-        rows = _rows(response, code="EXPERIENCE_WRITE_FAILED")
+        rows = _rows(response, code="EXPERIENCE_WRITE_FAILED", accepted_statuses=(200, 201))
         if len(rows) != 1:
             raise BackendError("EXPERIENCE_WRITE_FAILED", "The experience was not saved. Please retry.", 502)
         return self._new_item(rows[0], [])

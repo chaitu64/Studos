@@ -125,8 +125,8 @@ class Settings:
             # Production cache mutations stay disabled until release authorization is explicitly implemented.
             github_analytics_writes_enabled=(environment != "production" and os.getenv("GITHUB_ANALYTICS_WRITES_ENABLED", "false").strip().lower() == "true"),
             github_analytics_analysis_enabled=os.getenv("GITHUB_ANALYTICS_ANALYSIS_ENABLED", "true").strip().lower() == "true",
-            # Experience writes stay off in production until authenticated lifecycle tests are part of release validation.
-            experience_persistence_enabled=(environment != "production" and os.getenv("EXPERIENCE_PERSISTENCE_ENABLED", "false").strip().lower() == "true"),
+            # Experience writes require explicit opt-in in every environment.
+            experience_persistence_enabled=os.getenv("EXPERIENCE_PERSISTENCE_ENABLED", "false").strip().lower() == "true",
             github_refresh_cooldown_seconds=bounded_int("GITHUB_REFRESH_COOLDOWN_SECONDS", 900, 60, 86400),
             github_analytics_cache_ttl_seconds=bounded_int("GITHUB_ANALYTICS_CACHE_TTL_SECONDS", 86400, 60, 604800),
             github_analytics_cache_max_entries=bounded_int("GITHUB_ANALYTICS_CACHE_MAX_ENTRIES", 500, 10, 10000),

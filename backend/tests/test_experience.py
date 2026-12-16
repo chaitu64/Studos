@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import unittest
 from datetime import date
+from unittest.mock import patch
 from uuid import UUID
 
+import httpx
 from pydantic import ValidationError
 
 from backend.app.core.exceptions import BackendError
@@ -72,6 +74,46 @@ class DisabledPersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context.exception.code, "EXPERIENCE_PERSISTENCE_DISABLED")
 
 
+class ProductionPersistenceOptInTests(unittest.TestCase):
+    def test_production_settings_require_explicit_experience_opt_in(self):
+        environment = {
+            "ENVIRONMENT": "production",
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_PUBLISHABLE_KEY": "publishable",
+            "SUPABASE_SERVICE_ROLE_KEY": "service-role",
+            "ALLOWED_ORIGINS": "https://app.example",
+            "ALLOWED_HOSTS": "api.example",
+            "EXPERIENCE_PERSISTENCE_ENABLED": "true",
+        }
+        with patch.dict("os.environ", environment, clear=True):
+            settings = Settings.from_env()
+        self.assertTrue(settings.experience_persistence_enabled)
+
+    def test_production_writes_stay_disabled_without_opt_in_or_service_key(self):
+        user = AuthenticatedUser(OWNER, "verified-token")
+        for settings in (
+            Settings(environment="production", supabase_service_role_key="service-role"),
+            Settings(environment="production", experience_persistence_enabled=True),
+            Settings(environment="production", experience_persistence_enabled=True, supabase_service_role_key="service-role"),
+        ):
+            service = ExperienceService(settings)
+            self.assertFalse(service.writes_enabled)
+            with self.assertRaises(BackendError) as context:
+                service._require_writes(user)
+            self.assertEqual(context.exception.code, "EXPERIENCE_PERSISTENCE_DISABLED")
+
+    def test_production_writes_enable_only_with_explicit_opt_in_and_service_key(self):
+        service = ExperienceService(Settings(
+            environment="production",
+            experience_persistence_enabled=True,
+            supabase_url="https://example.supabase.co",
+            supabase_publishable_key="publishable",
+            supabase_service_role_key="service-role",
+        ))
+        self.assertTrue(service.writes_enabled)
+        service._require_writes(AuthenticatedUser(OWNER, "verified-token"))
+
+
 class PrivilegedWriteAuthorizationTests(unittest.IsolatedAsyncioTestCase):
     async def test_experience_writes_require_matching_owner_filters_and_self_reported_status(self):
         settings = Settings(supabase_url="https://example.supabase.co", supabase_publishable_key="publishable", supabase_service_role_key="secret")
@@ -87,6 +129,29 @@ class PrivilegedWriteAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await gateway.privileged_request(operation, method="DELETE", schema="public", table="profile_experiences",
                 params={"user_id": f"eq.{OWNER}"})
+
+
+class ExperienceRepositoryWriteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_create_accepts_postgrest_created_response(self):
+        repository = ExperienceRepository()
+        user = AuthenticatedUser(OWNER, "verified-token")
+        response = httpx.Response(201, json=[{
+            "id": OWNER,
+            "category": "internship",
+            "title": "Summer internship",
+            "visibility": "private",
+            "verification_status": "self_reported",
+        }])
+
+        with patch.object(repository, "_write", return_value=response):
+            item = await repository.create(
+                None,
+                user,
+                ExperienceCreate(category="internship", title="Summer internship"),
+            )
+
+        self.assertEqual(item.id, OWNER)
+        self.assertEqual(item.title, "Summer internship")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ const choices: CategoryChoice[] = [
   { key: 'hackathon', category: 'hackathon', label: 'Hackathon or competition', title: 'Event or competition name', organization: 'Organizer', role: 'Team role', detail: 'Describe your participation, project, outcome and evidence.', attachment: 'certificate' },
   { key: 'internship', category: 'internship', label: 'Internship or employment', title: 'Position or role', organization: 'Company', role: 'Position', detail: 'Describe responsibilities and skills gained.', attachment: 'certificate' },
   { key: 'certification', category: 'certification', label: 'Course or certification', title: 'Course or certificate name', organization: 'Issuer', role: 'Completion type', detail: 'Add completion details.', attachment: 'certificate' },
+  { key: 'award', category: 'award', label: 'Award', title: 'Award title', organization: 'Issuing organization', role: 'Award type', detail: 'Describe the award and evidence.', attachment: 'certificate' },
   { key: 'achievement', category: 'achievement', label: 'Award or achievement', title: 'Achievement title', organization: 'Issuing organization', role: 'Achievement type', detail: 'Describe the achievement and evidence.', attachment: 'photo' },
   { key: 'leadership', category: 'leadership', label: 'Leadership or volunteering', title: 'Organization or initiative', organization: 'Organization', role: 'Position', detail: 'Describe responsibilities and contribution.', attachment: 'document' },
   { key: 'workshop', category: 'workshop', label: 'Workshop or event', title: 'Event name', organization: 'Organizer', role: 'Participation type', detail: 'Describe what you learned or contributed.', attachment: 'certificate' },
@@ -224,7 +225,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
 
     <Modal visible={categoryPicker} transparent animationType="slide" onRequestClose={() => setCategoryPicker(false)} accessibilityViewIsModal>
       <View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHead}><View><Text style={styles.sheetTitle}>What would you like to add?</Text><Text style={styles.sheetSubtitle}>Choose an experience type</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setCategoryPicker(false)} style={styles.close}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
-        <ScrollView>{choices.slice(0, 8).map(category => <Pressable key={category.key} accessibilityRole="button" onPress={() => openNewForm(category)} style={styles.categoryOption}><View style={styles.categoryMark}><Ionicons name="ribbon-outline" size={17} color={Colors.primary}/></View><Text style={styles.optionText}>{category.label}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable>)}</ScrollView>
+        <ScrollView>{choices.map(category => <Pressable key={category.key} accessibilityRole="button" onPress={() => openNewForm(category)} style={styles.categoryOption}><View style={styles.categoryMark}><Ionicons name="ribbon-outline" size={17} color={Colors.primary}/></View><Text style={styles.optionText}>{category.label}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable>)}</ScrollView>
       </View></View>
     </Modal>
 

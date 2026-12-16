@@ -73,10 +73,15 @@ class SupabaseGateway:
 
     async def check_database(self) -> bool:
         base_url, publishable_key = self._require_config()
+        api_key = self.settings.supabase_service_role_key or publishable_key
         try:
             response = await self.client.get(
                 f"{base_url}/rest/v1/",
-                headers={"apikey": publishable_key, "Accept": "application/openapi+json"},
+                headers={
+                    "apikey": api_key,
+                    "Authorization": f"Bearer {api_key}",
+                    "Accept": "application/openapi+json",
+                },
             )
         except httpx.TimeoutException as exc:
             raise UpstreamTimeout("Supabase Data API") from exc

@@ -22,7 +22,7 @@ def _service(request: Request) -> ExperienceService:
 @router.get("/experiences/capabilities", response_model=ApiResponse[dict[str, bool]])
 async def experience_capabilities(request: Request, user: AuthenticatedUser = Depends(authenticated_user)):
     service = _service(request)
-    enabled = service.settings.environment != "production" and service.settings.experience_persistence_enabled and bool(service.settings.supabase_service_role_key)
+    enabled = service.writes_enabled
     return ApiResponse(data={"writes_enabled": enabled, "uploads_enabled": enabled}, meta=Meta(request_id=request.state.request_id))
 
 

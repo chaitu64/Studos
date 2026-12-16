@@ -13,12 +13,20 @@ from backend.app.modules.profile.service import AuthenticatedUser
 
 
 class ExperienceService:
-    """Owner-scoped Experience operations, disabled until lifecycle auth tests pass."""
+    """Owner-scoped Experience operations, enabled only by explicit configuration."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or Settings.from_env()
         self.repository = ExperienceRepository()
         self._requests: dict[str, deque[float]] = defaultdict(deque)
+
+    @property
+    def writes_enabled(self) -> bool:
+        return (
+            self.settings.experience_persistence_enabled
+            and self.settings.supabase_configured
+            and bool(self.settings.supabase_service_role_key)
+        )
 
     def rate_limit(self, user_id: str) -> None:
         now = time.monotonic()
@@ -35,10 +43,8 @@ class ExperienceService:
 
     def _require_writes(self, user: AuthenticatedUser) -> None:
         self.rate_limit(user.user_id)
-        if self.settings.environment == "production" or not self.settings.experience_persistence_enabled:
-            raise BackendError("EXPERIENCE_PERSISTENCE_DISABLED", "Experience saving and uploads are disabled until authenticated persistence tests pass.", 503)
-        if not self.settings.supabase_service_role_key:
-            raise BackendError("EXPERIENCE_PERSISTENCE_DISABLED", "Experience saving is not configured on this backend.", 503)
+        if not self.writes_enabled:
+            raise BackendError("EXPERIENCE_PERSISTENCE_DISABLED", "Experience saving and uploads are disabled. Configure EXPERIENCE_PERSISTENCE_ENABLED=true and the backend Supabase service-role key after validating the database and storage setup.", 503)
 
     async def list_owner(self, gateway: SupabaseGateway, user: AuthenticatedUser) -> list[ExperienceItem]:
         self.rate_limit(user.user_id)
