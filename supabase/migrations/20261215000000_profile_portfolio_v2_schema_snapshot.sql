@@ -1,0 +1,24 @@
+-- Schema snapshot for the portfolio tables confirmed as already present in
+-- the live STUDOS V2 database on 2026-12-15.
+--
+-- This file is intentionally documentation-only. Do not apply it to the live
+-- project and do not add CREATE/ALTER statements here: the live schema change
+-- predates this repository snapshot and its original migration source was not
+-- available to inspect. Reconstructing executable DDL from column names alone
+-- could replace constraints, indexes, grants, or RLS policies incorrectly.
+--
+-- studos_v2.profile_portfolio_details
+--   user_id, background, strengths, career_goals, career_interests,
+--   preferred_roles, cgpa, cgpa_scale, cgpa_public, education_notes,
+--   updated_at
+--   RLS: enabled; reads are owner-only; authenticated direct writes disabled.
+--
+-- studos_v2.profile_portfolio_projects
+--   id, user_id, source_type, source_content_id, github_repository_id,
+--   github_repository_full_name, title, summary, role_title, technologies,
+--   project_url, demo_url, position, visibility, created_at, updated_at
+--   RLS: enabled; reads are owner-only; authenticated direct writes disabled.
+--
+-- Verification against live pg_catalog / pg_policies was not possible in this
+-- workspace session. Treat the supplied schema contract as the source of truth
+-- until a read-only catalog export is recorded.

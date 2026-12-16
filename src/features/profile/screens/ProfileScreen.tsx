@@ -14,7 +14,6 @@ import { Header } from '@/components/navigation/Header';
 import SearchableMultiSelect from '@/components/academic/SearchableMultiSelect';
 import { interestSuggestions, normalizeSelections, skillSuggestions, validProfileUrl } from '@/data/profileOptions';
 import { studentDirectoryService, type StudentActivityItem } from '@/services/studentDirectoryService';
-import { fetchPublicRepositories, githubUsernameFromUrl, listFeaturedRepositories, setRepositoryFeatured, type GitHubRepository } from '@/services/shared/profiles/githubRepositoryService';
 import { listSavedResources, listAllStudyResources, removeStudyResource, saveResource } from '@/services/resourceApi';
 import { studentIdeaBookmarksService } from '@/services/studentIdeaBookmarksService';
 import { getIdeas, toggleIdeaSave, toggleIdeaSpark, type StudentIdea } from '@/services/ideasService';
@@ -36,25 +35,11 @@ import { confirmDestructiveAction, showActionError } from '@/utils/confirmDestru
 import { v2InteractionRepository } from '@/services/v2/interactions/v2InteractionRepository';
 import { subscribeV2InteractionInvalidations } from '@/hooks/v2/useV2Interactions';
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
-import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
+import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
+import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
 
-type ProfileSection = 'stats' | 'work' | 'contributions' | 'saved';
+type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
-const flatWorkStyles = StyleSheet.create({
-  row: {
-    paddingHorizontal: 0,
-    paddingVertical: 12,
-    borderWidth: 0,
-    borderRadius: 0,
-    backgroundColor: 'transparent',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
-  },
-  icon: {
-    borderRadius: 0,
-    backgroundColor: 'transparent',
-  },
-});
 const validHttps = (value?: string) => Boolean(value && /^https:\/\//i.test(value));
 function portfolioSectionKey(filter: string) {
   return filter === 'PDFs' || filter === 'My PDFs' ? 'Resources' : filter === 'Help' || filter === 'Help Requests' ? 'Help Needed' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -67,11 +52,9 @@ function portfolioFiltersFor(section: string) {
 export default function ProfileScreen() {
   const { user, updateProfile, dataErrors, refreshAll } = useApp();
   const { session } = useAuth();
-  const [section, setSection] = useState<ProfileSection>('stats');
+  const [section, setSection] = useState<ProfileSection>('experience');
   const [editing, setEditing] = useState(false);
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [workLoading, setWorkLoading] = useState(false);
-  const [workError, setWorkError] = useState('');
   const [activityError, setActivityError] = useState('');
   const [portfolioData, setPortfolioData] = useState<Awaited<ReturnType<typeof studentDirectoryService.portfolio>> | null>(null);
   const [v2PageLoading, setV2PageLoading] = useState<string | null>(null);
@@ -84,13 +67,6 @@ export default function ProfileScreen() {
   const [ownedPdfs, setOwnedPdfs] = useState<StudyResource[]>([]);
   const [ownedPdfsLoading, setOwnedPdfsLoading] = useState(false);
   const [ownedPdfsError, setOwnedPdfsError] = useState('');
-  const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
-  const [repoPage, setRepoPage] = useState(1);
-  const [repoHasMore, setRepoHasMore] = useState(false);
-  const [repoLoading, setRepoLoading] = useState(false);
-  const [repoError, setRepoError] = useState('');
-  const [repoExpanded, setRepoExpanded] = useState(false);
-  const [featuredRepoIds, setFeaturedRepoIds] = useState<number[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [name, setName] = useState(user.name);
   const [middleName, setMiddleName] = useState(user.middleName || '');
@@ -114,14 +90,11 @@ export default function ProfileScreen() {
   const loadPortfolio = useCallback(async (onlySection?: string) => {
     if (!authenticatedId) return;
     const requestId = ++portfolioRequestId.current;
-    setWorkLoading(true); setWorkError(''); if (!onlySection) setActivityError('');
-    const [feedResult, profileResult] = await Promise.allSettled([
-      onlySection ? Promise.resolve(null) : postService.feed(1, 100, undefined, authenticatedId),
+    setWorkLoading(true); if (!onlySection) setActivityError('');
+    const [profileResult] = await Promise.allSettled([
       studentDirectoryService.portfolio({ type: 'real', id: authenticatedId }, onlySection ? [portfolioSectionKey(onlySection)] : undefined),
     ]);
     if (portfolioAccountRef.current !== authenticatedId || portfolioRequestId.current !== requestId) return;
-    if (!onlySection && feedResult.status === 'fulfilled' && feedResult.value) setPosts(feedResult.value.posts.filter((post) => post.author.id === authenticatedId));
-    else if (!onlySection && feedResult.status === 'rejected') setWorkError(feedResult.reason instanceof Error ? feedResult.reason.message : 'Your projects could not be loaded.');
     if (profileResult.status === 'fulfilled') setPortfolioData((current) => {
       if (!onlySection || !current) return profileResult.value;
       const key = portfolioSectionKey(onlySection);
@@ -217,19 +190,6 @@ export default function ProfileScreen() {
     return () => clearTimeout(timer);
   }, [section, activeFilter, loadOwnedPdfs]);
 
-  const loadRepositories = useCallback(async (username: string | null, page = 1, append = false) => {
-    if (!username) { setRepositories([]); setRepoError(user.githubUrl ? 'Add a valid GitHub profile URL to show public repositories.' : ''); return; }
-    setRepoLoading(true); setRepoError('');
-    try {
-      const result = await fetchPublicRepositories(username, page);
-      setRepositories((current) => append ? [...current, ...result.repositories] : result.repositories);
-      setRepoPage(page); setRepoHasMore(result.hasMore);
-    } catch (cause) { setRepoError(cause instanceof Error ? cause.message : 'GitHub repositories could not be loaded.'); }
-    finally { setRepoLoading(false); }
-  }, [user.githubUrl]);
-  useEffect(() => { if (section !== 'work') return; const timer = setTimeout(() => { void loadRepositories(githubUsernameFromUrl(user.githubUrl)); }, 0); return () => clearTimeout(timer); }, [section, loadRepositories, user.githubUrl]);
-
-  useEffect(() => { if (authenticatedId) void listFeaturedRepositories().then(setFeaturedRepoIds).catch((error) => { if (__DEV__) console.warn('[Profile repositories] Featured preferences unavailable.', { code: error?.code || 'unknown', message: error?.message }); }); }, [authenticatedId]);
 
   const loadSaved = useCallback(async () => {
     if (!authenticatedId) return;
@@ -293,15 +253,7 @@ export default function ProfileScreen() {
   useEffect(() => subscribeV2InteractionInvalidations((event) => { if (section === 'saved' && event.action === 'bookmark') void loadSaved(); }), [section, loadSaved]);
 
   const academicDetails = [user.branch, formatInstitutionName(user.college), [user.degree, user.studyYear ? `Year ${user.studyYear}` : '', user.gradYear ? `Class of ${user.gradYear}` : ''].filter(Boolean).join(' · ')].filter(Boolean);
-  const authenticatedPosts = authenticatedId ? posts.filter((post) => post.author.id === authenticatedId) : [];
-  const featuredWork = isV2Enabled('V2_PROFILE') ? [] : authenticatedPosts.filter((post) => post.type === 'project');
-  const v2Projects = isV2Enabled('V2_PROFILE') ? (portfolioData?.activity.Builds || []).filter((item) => item.data?.source === 'v2') : [];
   const allActivity = useMemo(() => [...new Map(Object.values(portfolioData?.activity || {}).flat().map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')), [portfolioData]);
-  const orderedRepositories = useMemo(() => [...repositories].sort((a, b) => {
-    const ai = featuredRepoIds.indexOf(a.id); const bi = featuredRepoIds.indexOf(b.id);
-    if (ai >= 0 || bi >= 0) return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
-    return Date.parse(b.updated_at) - Date.parse(a.updated_at);
-  }), [repositories, featuredRepoIds]);
   const visibleActivity = activeFilter === 'All' ? allActivity : allActivity.filter((item) => {
     const kindMap: Record<string, string[]> = { Ideas: ['idea'], Stories: ['post'], Achievements: ['achievement'], Projects: ['post'], Problems: ['problem', 'problem_solution'], 'Help Requests': ['help'], Services: ['service'], 'My PDFs': ['resource'], Polls: ['post'], 'Team Openings': ['team'], Teams: ['team'], Collaborations: ['collaboration'], Contributions: ['problem_solution'] };
     const postType = (item.category || '').toLowerCase();
@@ -361,80 +313,17 @@ export default function ProfileScreen() {
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <Header hideGreeting showSearch={false} />
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void Promise.all([loadPortfolio(), section === 'saved' ? loadSaved() : Promise.resolve(), section === 'contributions' && activeFilter === 'My PDFs' ? loadOwnedPdfs() : Promise.resolve(), section === 'work' ? loadRepositories(githubUsernameFromUrl(user.githubUrl)) : Promise.resolve()]); }} tintColor={Colors.primary} colors={[Colors.primary]}/> }>
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void Promise.all([loadPortfolio(), section === 'saved' ? loadSaved() : Promise.resolve(), section === 'contributions' && activeFilter === 'My PDFs' ? loadOwnedPdfs() : Promise.resolve()]); }} tintColor={Colors.primary} colors={[Colors.primary]}/> }>
       {dataErrors.profile ? <View accessibilityRole="alert" style={styles.profileLoadError}><Text style={styles.error}>{dataErrors.profile}</Text><Pressable accessibilityRole="button" onPress={() => void refreshAll()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
       <View style={styles.identityPanel}>
         <View style={styles.identityTop}><Avatar uri={user.avatar} name={user.name} size={68}/><View style={styles.identityCopy}><Text style={styles.name}>{user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'}</Text>{academicDetails.map((detail, index) => <Text key={`${index}:${detail}`} style={index === 1 ? styles.academicInstitution : styles.academic} numberOfLines={1}>{detail}</Text>)}{user.openToTeams ? <View style={styles.teamBadge}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.teamBadgeText}>Open to Teams</Text></View> : null}</View></View>
         {user.shortBio?.trim() ? <Text style={styles.bio}>{user.shortBio.trim()}</Text> : null}
         {(user.skills.length > 0 || user.interests.length > 0) ? <View style={styles.aboutDetails}>{user.skills.length ? <View><Text style={styles.minorHeading}>Skills</Text><View style={styles.skills}>{user.skills.map((skill) => <View key={skill} style={styles.skill}><Text style={styles.skillText}>{skill}</Text></View>)}</View></View> : null}{user.interests.length ? <View><Text style={styles.minorHeading}>Interests</Text><View style={styles.skills}>{user.interests.map((interest) => <View key={interest} style={styles.interest}><Text style={styles.skillText}>{interest}</Text></View>)}</View></View> : null}</View> : null}
-        <View style={styles.profileActions}><Pressable accessibilityRole="button" accessibilityLabel="My Teams" onPress={() => router.push("/teams/mine" as never)} style={styles.shareButton}><Ionicons name="people-circle-outline" size={17} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={() => router.push("/open-to-teams" as never)} style={styles.shareButton}><Ionicons name="people-outline" size={16} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={openEditor} style={styles.editButton}><Ionicons name="create-outline" size={15} color={Colors.textOnPrimary}/><Text style={styles.editText}>Edit Profile</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} style={styles.shareButton}><Ionicons name="share-outline" size={16} color={Colors.textPrimary}/></Pressable>{validProfileUrl('github', user.githubUrl || '') && user.githubUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open GitHub" onPress={() => openLink('github', user.githubUrl)} style={styles.shareButton}><Ionicons name="logo-github" size={16} color={Colors.textPrimary}/></Pressable> : null}{validProfileUrl('linkedin', user.linkedinUrl || '') && user.linkedinUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open LinkedIn" onPress={() => openLink('linkedin', user.linkedinUrl)} style={styles.shareButton}><Ionicons name="logo-linkedin" size={16} color={Colors.textPrimary}/></Pressable> : null}{validProfileUrl('portfolio', user.portfolioUrl || '') && user.portfolioUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open portfolio" onPress={() => openLink('portfolio', user.portfolioUrl)} style={styles.shareButton}><Ionicons name="globe-outline" size={16} color={Colors.textPrimary}/></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings' as never)} style={styles.shareButton}><Ionicons name="settings-outline" size={16} color={Colors.textPrimary}/></Pressable></View>
+        <View style={styles.profileActions}><Pressable accessibilityRole="button" accessibilityLabel="My Teams" onPress={() => router.push("/teams/mine" as never)} style={styles.shareButton}><Ionicons name="people-circle-outline" size={17} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={() => router.push("/open-to-teams" as never)} style={styles.shareButton}><Ionicons name="people-outline" size={16} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={openEditor} style={styles.editButton}><Ionicons name="create-outline" size={15} color={Colors.textOnPrimary}/><Text style={styles.editText}>Edit Profile</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} style={styles.shareButton}><Ionicons name="share-outline" size={16} color={Colors.textPrimary}/></Pressable>{validProfileUrl('linkedin', user.linkedinUrl || '') && user.linkedinUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open LinkedIn" onPress={() => openLink('linkedin', user.linkedinUrl)} style={styles.shareButton}><Ionicons name="logo-linkedin" size={16} color={Colors.textPrimary}/></Pressable> : null}{validProfileUrl('portfolio', user.portfolioUrl || '') && user.portfolioUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open portfolio" onPress={() => openLink('portfolio', user.portfolioUrl)} style={styles.shareButton}><Ionicons name="globe-outline" size={16} color={Colors.textPrimary}/></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings' as never)} style={styles.shareButton}><Ionicons name="settings-outline" size={16} color={Colors.textPrimary}/></Pressable></View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs} accessibilityLabel="Profile sections">{(['stats', 'work', 'contributions', 'saved'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'stats' ? 'stats-chart-outline' : tab === 'work' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : 'bookmark-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'stats' ? 'Stats' : tab === 'work' ? 'Work' : tab === 'contributions' ? 'Contributions' : 'Saved'}</Text></Pressable>)}</ScrollView>
-      {section === 'stats' ? <ProfileStatsTab mode="owner" profileUserId={authenticatedId} githubUrl={user.githubUrl} onEditGithub={openEditor} onAccountDisconnected={async () => { await refreshAll(); setGithub(''); }}/>: null}
-      {section === 'work' ? <View style={styles.sectionBody}>
-        {user.githubUrl ? <><View style={styles.workHeading}><SectionTitle title="GitHub repositories"/><Pressable accessibilityRole="button" accessibilityLabel="Refresh repositories" hitSlop={8} onPress={() => void loadRepositories(githubUsernameFromUrl(user.githubUrl))}><Ionicons name="refresh" size={17} color={Colors.textMuted}/></Pressable></View>
-          {repoLoading && !repositories.length ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 15 }}/> : null}{repoError ? <View style={styles.errorRow}><Text style={styles.error}>{repoError}</Text><Pressable accessibilityRole="button" onPress={() => void loadRepositories(githubUsernameFromUrl(user.githubUrl))}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
-          {!repoLoading && !repoError && !repositories.length ? <Text style={styles.muted}>No public repositories found.</Text> : null}
-          {(repoExpanded ? orderedRepositories : orderedRepositories.slice(0, 5)).map((repo) => (
-            <View key={repo.id} style={[styles.repoCard, flatWorkStyles.row]}>
-              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.html_url)} style={{ flex: 1 }}>
-                <Text style={styles.workTitle}>{repo.name}</Text>
-                <Text style={styles.repoDescription} numberOfLines={2}>{repo.description || ''}</Text>
-                <View style={styles.repoMeta}>
-                  {repo.language ? <Text style={styles.muted}>{repo.language}</Text> : null}
-                  {repo.additional_languages?.length ? <Text style={styles.muted}>+ {repo.additional_languages.slice(0, 3).join(', ')}</Text> : null}
-                  {repo.stargazers_count == null ? null : <Text style={styles.muted}>★ {repo.stargazers_count}</Text>}
-                  {repo.forks_count == null ? null : <Text style={styles.muted}>⑂ {repo.forks_count}</Text>}
-                  <Text style={styles.muted}>{new Date(repo.updated_at).toLocaleDateString()}</Text>
-                  {repo.archived ? <Text style={styles.muted}>Archived</Text> : null}
-                  {repo.personal_commits != null ? <Text style={styles.muted}>{repo.personal_commits} sampled commits</Text> : null}
-                </View>
-                {repo.homepage ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(repo.homepage!)}><Text style={styles.repoLink} numberOfLines={1}>{repo.homepage}</Text></Pressable> : null}
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${featuredRepoIds.includes(repo.id) ? 'Unfeature' : 'Feature'} ${repo.name}`}
-                hitSlop={8}
-                onPress={async () => {
-                  const next = !featuredRepoIds.includes(repo.id);
-                  try {
-                    await setRepositoryFeatured(repo, next, next ? featuredRepoIds.length : 0);
-                    setFeaturedRepoIds((current) => next ? [...current, repo.id] : current.filter((id) => id !== repo.id));
-                  } catch (cause) {
-                    Alert.alert('Could not update featured repositories', cause instanceof Error ? cause.message : 'Apply migration 026, then try again.');
-                  }
-                }}
-              >
-                <Ionicons name={featuredRepoIds.includes(repo.id) ? 'star' : 'star-outline'} size={19} color={featuredRepoIds.includes(repo.id) ? Colors.primary : Colors.textMuted}/>
-              </Pressable>
-            </View>
-          ))}
-          {repoHasMore ? <Pressable accessibilityRole="button" disabled={repoLoading} onPress={() => { setRepoExpanded(true); void loadRepositories(githubUsernameFromUrl(user.githubUrl), repoPage + 1, true); }} style={styles.moreButton}>{repoLoading ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>View all repositories</Text>}</Pressable> : orderedRepositories.length > 5 ? <Pressable accessibilityRole="button" onPress={() => setRepoExpanded((value) => !value)} style={styles.moreButton}><Text style={styles.addWorkText}>{repoExpanded ? 'Show fewer' : 'View all repositories'}</Text></Pressable> : null}
-        </> : null}
-        <View style={[styles.workHeading, { marginTop: 15 }]}><SectionTitle title="Projects"/>{!isV2Enabled('V2_PROFILE') ? <Pressable accessibilityRole="button" accessibilityLabel="Add project" onPress={() => router.push('/profile/add-work' as never)} style={styles.addWork}><Ionicons name="add" size={19} color={Colors.primary}/></Pressable> : null}</View>
-        {workLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{workError ? <View style={styles.errorRow}><Text style={styles.error}>{workError}</Text><Pressable accessibilityRole="button" onPress={() => void loadPortfolio()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
-        {featuredWork.map((post) => (
-          <Pressable
-            key={post.id}
-            onPress={() => router.push(`/v2-content/${post.id}` as never)}
-            style={[styles.workCard, flatWorkStyles.row]}
-          >
-            <View style={[styles.workIcon, flatWorkStyles.icon]}>
-              <Ionicons name="code-slash-outline" size={19} color={Colors.primary}/>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.workTitle}>{post.title}</Text>
-              {post.content ? <Text style={styles.bodyText} numberOfLines={3}>{post.content}</Text> : null}
-              {post.technologies?.length || post.tags?.length ? <Text style={styles.workTags}>{(post.technologies || post.tags || []).join(' · ')}</Text> : null}
-            </View>
-            <Ionicons name="arrow-forward" size={15} color={Colors.textMuted}/>
-          </Pressable>
-        ))}
-        {v2Projects.map((item) => <Pressable key={`v2:${item.id}`} onPress={() => router.push(item.route as never)} style={[styles.workCard, flatWorkStyles.row]}><View style={[styles.workIcon, flatWorkStyles.icon]}><Ionicons name="code-slash-outline" size={19} color={Colors.primary}/></View><View style={{ flex: 1 }}><Text style={styles.workTitle}>{item.title}</Text>{item.description ? <Text style={styles.bodyText} numberOfLines={3}>{item.description}</Text> : null}</View><Ionicons name="arrow-forward" size={15} color={Colors.textMuted}/></Pressable>)}
-        {isV2Enabled('V2_PROFILE') && portfolioData?.v2Pages.project?.hasMore ? <Pressable accessibilityRole="button" disabled={v2PageLoading === 'project'} onPress={() => void loadMoreV2Content('project')} style={styles.moreButton}>{v2PageLoading === 'project' ? <ActivityIndicator color={Colors.primary}/> : <Text style={styles.addWorkText}>Load more projects</Text>}</Pressable> : null}
-        {!workLoading && !workError && !featuredWork.length && !v2Projects.length ? <Text style={styles.muted}>No projects or builds yet.</Text> : null}
-        <View style={{ marginTop: 15 }}><SectionTitle title="Work & Experience"/><Text style={styles.muted}>No separately recorded employment, internships, freelance work, or leadership experience.</Text></View>
-      </View> : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs} accessibilityLabel="Profile sections">{(['portfolio', 'experience', 'contributions', 'saved'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'document-text-outline' : tab === 'experience' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : 'bookmark-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : tab === 'contributions' ? 'Contributions' : 'Saved'}</Text></Pressable>)}</ScrollView>
+      {section === 'portfolio' ? <PortfolioTab user={user} ownerId={authenticatedId} onEditGithub={openEditor}/>: null}
+      {section === 'experience' ? <ExperienceTab mode="owner" profileUserId={authenticatedId || ''}/>: null}
       {section === 'contributions' ? <View style={styles.sectionBody}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'My PDFs'].map((filter) => <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected: activeFilter === filter }} onPress={() => setActiveFilter(filter)} style={[styles.filterChip, activeFilter === filter && styles.filterChipActive]}><Text style={[styles.filterText, activeFilter === filter && styles.filterTextActive]}>{filter}</Text></Pressable>)}</ScrollView>
         {workLoading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 14 }}/> : null}{activityError ? <View style={styles.errorRow}><Text style={styles.error}>{activityError}</Text><Pressable accessibilityRole="button" onPress={() => void loadPortfolio()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
@@ -458,7 +347,6 @@ export default function ProfileScreen() {
   </SafeAreaView>;
 }
 
-function SectionTitle({ title }: { title: string }) { return <Text style={styles.sectionTitle}>{title}</Text>; }
 const activityPostTypes: Record<string, CommunityPost['type']> = {
   achievement: 'achievement', event_collab: 'event_collab', help: 'event_collab', help_request: 'event_collab',
   idea: 'idea', poll: 'poll', problem: 'question', project: 'project', question: 'question',

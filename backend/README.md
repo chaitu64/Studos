@@ -4,7 +4,7 @@ The API is a FastAPI application. `server.py` remains as a compatibility entry p
 
 ## Local setup
 
-Use Python 3.10 or newer. From the repository root, install dependencies and copy `backend/.env.example` to a private local environment file, then set the Supabase project URL and publishable/anonymous key for readiness, authentication and analytics. Do not commit local secrets. The app reads environment variables from the process; it does not load `.env` files itself.
+Use Python 3.10 or newer. From the repository root, install dependencies and copy `backend/.env.example` to `backend/.env`, then set the Supabase project URL and publishable/anonymous key for readiness, authentication and analytics. Do not commit local secrets. `python backend/server.py` loads `backend/.env` automatically for local development; environment variables already set in the process take precedence. Hosted deployments should set secrets in the hosting service's environment settings.
 
 ```powershell
 python -m pip install -r backend/requirements.txt

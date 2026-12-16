@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+from typing import Any
+
+from backend.app.core.exceptions import BackendError
+from backend.app.integrations.supabase import SupabaseGateway
+from backend.app.modules.portfolio.schemas import FeaturedProjectOrder, FeaturedProjectWrite, PortfolioData, PortfolioDetailsUpdate
+from backend.app.modules.profile.service import AuthenticatedUser
+
+
+DETAIL_FIELDS = "user_id,background,strengths,career_goals,career_interests,preferred_roles,cgpa,cgpa_scale,cgpa_public,education_notes,updated_at"
+PROJECT_FIELDS = "id,user_id,source_type,source_content_id,github_repository_id,github_repository_full_name,title,summary,role_title,technologies,project_url,demo_url,position,visibility,created_at,updated_at"
+
+
+class PortfolioService:
+    @staticmethod
+    def writes_disabled() -> None:
+        raise BackendError(
+            "PORTFOLIO_PERSISTENCE_DISABLED",
+            "Portfolio changes are disabled until authenticated persistence and project-limit authorization tests pass.",
+            503,
+        )
+
+    def update_details(self, payload: PortfolioDetailsUpdate) -> None:
+        self.writes_disabled()
+
+    def create_project(self, payload: FeaturedProjectWrite) -> None:
+        self.writes_disabled()
+
+    def update_project(self, project_id: str, payload: FeaturedProjectWrite) -> None:
+        self.writes_disabled()
+
+    def reorder_projects(self, payload: FeaturedProjectOrder) -> None:
+        self.writes_disabled()
+
+    def delete_project(self, project_id: str) -> None:
+        self.writes_disabled()
+
+    async def read_owner(self, gateway: SupabaseGateway, user: AuthenticatedUser) -> PortfolioData:
+        detail_response, project_response = await self._read_rows(gateway, user)
+        details = self._one(detail_response, "PORTFOLIO_DETAILS_UNAVAILABLE")
+        projects = self._many(project_response, "PORTFOLIO_PROJECTS_UNAVAILABLE")
+        # This is an owner view; private featured projects remain visible only
+        # to the owner. Visitors have no route to this response.
+        return PortfolioData(details=details, projects=projects[:3])
+
+    async def _read_rows(self, gateway: SupabaseGateway, user: AuthenticatedUser):
+        import asyncio
+
+        return await asyncio.gather(
+            gateway.user_request(
+                access_token=user.access_token, method="GET", schema="studos_v2", table="profile_portfolio_details",
+                params={"select": DETAIL_FIELDS, "user_id": f"eq.{user.user_id}", "limit": "1"},
+            ),
+            gateway.user_request(
+                access_token=user.access_token, method="GET", schema="studos_v2", table="profile_portfolio_projects",
+                params={"select": PROJECT_FIELDS, "user_id": f"eq.{user.user_id}", "order": "position.asc", "limit": "3"},
+            ),
+        )
+
+    @staticmethod
+    def _one(response: Any, code: str) -> dict[str, Any] | None:
+        rows = PortfolioService._many(response, code)
+        if len(rows) > 1:
+            raise BackendError(code, "Portfolio data is temporarily unavailable.", 503)
+        return rows[0] if rows else None
+
+    @staticmethod
+    def _many(response: Any, code: str) -> list[dict[str, Any]]:
+        if response.status_code != 200:
+            raise BackendError(code, "Portfolio data is temporarily unavailable.", 503)
+        try:
+            rows = response.json()
+        except ValueError as exc:
+            raise BackendError(code, "Portfolio data is temporarily unavailable.", 503) from exc
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise BackendError(code, "Portfolio data is temporarily unavailable.", 503)
+        return rows

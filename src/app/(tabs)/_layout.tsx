@@ -12,6 +12,7 @@ export default function TabLayout() {
   const { user } = useApp();
   return (
     <Tabs
+      backBehavior="initialRoute"
       screenOptions={{
         headerShown: false,
         tabBarShowLabel: true,

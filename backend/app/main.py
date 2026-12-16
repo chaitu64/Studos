@@ -22,6 +22,8 @@ from backend.app.core.logging import configure_logging
 from backend.app.integrations.supabase import SupabaseGateway
 from backend.app.modules.academic.router import router as academic_router
 from backend.app.modules.github.service import GitHubAnalyticsService
+from backend.app.modules.experience.service import ExperienceService
+from backend.app.modules.portfolio.service import PortfolioService
 
 logger = logging.getLogger("studos_backend")
 
@@ -49,6 +51,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             app.state.http_client = client
             app.state.supabase = SupabaseGateway(configured, client)
             app.state.github_analytics = GitHubAnalyticsService(configured)
+            app.state.experiences = ExperienceService(configured)
+            app.state.portfolio = PortfolioService()
             yield
 
     app = FastAPI(
