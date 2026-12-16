@@ -1,42 +1,17 @@
-import React from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, SafeAreaView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { Header } from '../../../components/navigation/Header';
-import { ToolkitToolCard } from '../components/ToolkitToolCard';
+import { router, useFocusEffect } from 'expo-router';
 import { Colors, Spacing, Typography } from '../../../constants/theme';
-import { useV2SavedTools } from '../hooks/useV2Toolkit';
+import { aiToolRepository } from '../../../services/v2/toolkit/aiToolRepository';
+import { AiToolCard } from '../components/AiToolCard';
+import type { AiTool } from '../models';
 
-export default function SavedToolkitScreen() {
-  const { tools, loading, loadingMore, error, hasMore, load, loadMore } = useV2SavedTools();
-  const header = <View style={styles.header}>
-    <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={18} color={Colors.primary}/><Text style={styles.backText}>Toolkit</Text></Pressable>
-    <Text style={styles.title}>Saved tools</Text>
-    <Text style={styles.muted}>Saved-tool bookmarks are private to your signed-in account. Bookmark changes are disabled in this preview.</Text>
-    {error ? <View style={styles.error}><Text accessibilityRole="alert" style={styles.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.backText}>Retry</Text></Pressable></View> : null}
-  </View>;
-  return <SafeAreaView style={styles.safe}>
-    <Header title="Saved tools" hideGreeting searchPosition="right" showSearch={false}/>
-    <FlatList
-      data={error ? [] : tools}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <ToolkitToolCard tool={item} bookmarked/>}
-      ItemSeparatorComponent={() => <View style={{ height: 9 }}/>}
-      ListHeaderComponent={header}
-      ListEmptyComponent={loading ? <View style={styles.empty}><ActivityIndicator color={Colors.primary}/><Text style={styles.muted}>Loading saved tools…</Text></View> : error ? undefined : <View style={styles.empty}><Ionicons name="bookmark-outline" size={24} color={Colors.textMuted}/><Text style={styles.muted}>No saved tools are visible for this account.</Text></View>}
-      ListFooterComponent={loadingMore ? <ActivityIndicator style={{ padding: 18 }} color={Colors.primary}/> : hasMore ? <Pressable accessibilityRole="button" onPress={loadMore} style={styles.loadMore}><Text style={styles.backText}>Load more saved tools</Text></Pressable> : undefined}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={() => void load()} tintColor={Colors.primary} colors={[Colors.primary]}/>}
-      onEndReached={() => { if (hasMore && !loadingMore && !error) void loadMore(); }} onEndReachedThreshold={0.45}
-      showsVerticalScrollIndicator={false}
-    />
-  </SafeAreaView>;
+export default function SavedToolkitScreen(){
+ const[tools,setTools]=useState<AiTool[]>([]),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[error,setError]=useState('');
+ const pending=useRef(new Set<string>());
+ const load=useCallback((pull=false)=>{if(pull)setRefreshing(true);else setLoading(true);setError('');void aiToolRepository.saved().then(setTools).catch((cause)=>setError(cause instanceof Error?cause.message:'Saved tools could not be loaded.')).finally(()=>{setLoading(false);setRefreshing(false);});},[]);
+ useFocusEffect(useCallback(()=>{load();},[load]));
+ const toggle=async(id:string)=>{if(pending.current.has(id))return;const current=tools.find((item)=>item.id===id);if(!current)return;pending.current.add(id);setTools((items)=>items.filter((item)=>item.id!==id));try{await aiToolRepository.bookmark(id,false);}catch(cause){setTools((items)=>[current,...items]);setError(cause instanceof Error?cause.message:'Could not remove saved tool.');}finally{pending.current.delete(id);}};
+ return <SafeAreaView style={styles.safe}><FlatList<AiTool> data={tools} keyExtractor={(item)=>item.id} renderItem={({item})=><AiToolCard tool={item} bookmarkPending={pending.current.has(item.id)} onBookmark={toggle}/>} ItemSeparatorComponent={()=> <View style={{height:10}}/>} contentContainerStyle={styles.content} ListHeaderComponent={<View style={styles.header}><Pressable accessibilityRole="button" onPress={()=>router.back()}><Text style={styles.back}>‹  Toolkit</Text></Pressable><Text style={styles.title}>Saved tools</Text>{error?<Pressable onPress={()=>load()}><Text style={styles.error}>{error} · Retry</Text></Pressable>:null}</View>} ListEmptyComponent={loading?<ActivityIndicator style={{padding:20}} color={Colors.primary}/>:<Text style={styles.empty}>No saved AI tools yet.</Text>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>load(true)} tintColor={Colors.primary}/>} /></SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background }, content: { paddingHorizontal: Spacing.screenPadding, paddingBottom: 24 }, header: { gap: 10, paddingTop: 10, paddingBottom: 14 },
-  back: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 4 }, backText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
-  title: { color: Colors.textPrimary, fontSize: 21, fontWeight: Typography.bold }, muted: { color: Colors.textMuted, fontSize: 11, lineHeight: 16 },
-  error: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, errorText: { flex: 1, color: Colors.warning, fontSize: 11 },
-  empty: { minHeight: 100, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 16 }, loadMore: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
-});
+const styles=StyleSheet.create({safe:{flex:1,backgroundColor:Colors.background},content:{padding:Spacing.screenPadding,paddingBottom:24},header:{gap:14,paddingBottom:15},back:{color:Colors.primary,fontSize:13,fontWeight:Typography.semiBold},title:{color:Colors.textPrimary,fontSize:21,fontWeight:Typography.bold},error:{color:Colors.warning,fontSize:12},empty:{padding:24,textAlign:'center',color:Colors.textMuted,fontSize:12}});
