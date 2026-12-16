@@ -84,3 +84,9 @@ async def remove_experience_attachment(experience_id: UUID, attachment_id: UUID,
 async def get_experience_attachment_download_url(experience_id: UUID, attachment_id: UUID, request: Request, user: AuthenticatedUser = Depends(authenticated_user), gateway: SupabaseGateway = Depends(get_supabase_gateway)):
     result = await _service(request).attachment_url(gateway, user, experience_id, attachment_id)
     return ApiResponse(data=result, meta=Meta(request_id=request.state.request_id))
+
+
+@router.get("/profiles/{profile_user_id}/experiences/{experience_id}/attachments/{attachment_id}/download-url", response_model=ApiResponse[dict[str, str]])
+async def get_public_experience_attachment_download_url(profile_user_id: UUID, experience_id: UUID, attachment_id: UUID, request: Request, user: AuthenticatedUser = Depends(authenticated_user), gateway: SupabaseGateway = Depends(get_supabase_gateway)):
+    result = await _service(request).public_attachment_url(gateway, user, profile_user_id, experience_id, attachment_id)
+    return ApiResponse(data=result, meta=Meta(request_id=request.state.request_id))

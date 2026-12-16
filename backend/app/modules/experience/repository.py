@@ -107,10 +107,44 @@ class ExperienceRepository:
         )
         rows = _rows(response, code="EXPERIENCE_PUBLIC_READ_FAILED")
         ids = {str(row.get("id")) for row in rows}
-        # Attachment metadata and storage remain owner-only. Public entry visibility does not grant file access.
-        items = [self._new_item(row, []) for row in rows]
+        attachments = await self._public_attachments(gateway, viewer, owner_id, ids)
+        items = [self._new_item(row, attachments.get(str(row.get("id")), [])) for row in rows]
         items.extend(await self._public_achievement_items(gateway, viewer, owner_id, {str(row.get("source_content_id")) for row in rows if row.get("source_content_id")}))
         return sorted(items, key=_sort_date, reverse=True)
+
+    async def public_attachment_url(
+        self, gateway: SupabaseGateway, viewer: AuthenticatedUser, owner_id: str,
+        experience_id: str, attachment_id: str,
+    ) -> dict[str, str]:
+        experiences = await gateway.public_experience_request(
+            viewer_id=viewer.user_id, viewer_token=viewer.access_token, table="profile_experiences",
+            params={"select": "id", "id": f"eq.{experience_id}", "user_id": f"eq.{owner_id}",
+                    "visibility": "eq.public", "removed_at": "is.null", "limit": "1"},
+        )
+        if not _rows(experiences, code="EXPERIENCE_PUBLIC_READ_FAILED"):
+            raise BackendError("EXPERIENCE_NOT_FOUND", "Experience was not found.", 404)
+        response = await gateway.public_experience_request(
+            viewer_id=viewer.user_id, viewer_token=viewer.access_token, table="profile_experience_attachments",
+            params={"select": "storage_path", "id": f"eq.{attachment_id}", "experience_id": f"eq.{experience_id}",
+                    "owner_id": f"eq.{owner_id}", "limit": "1"},
+        )
+        rows = _rows(response, code="EXPERIENCE_ATTACHMENT_READ_FAILED")
+        if not rows:
+            raise BackendError("EXPERIENCE_ATTACHMENT_NOT_FOUND", "Attachment was not found.", 404)
+        signed = await gateway.create_public_experience_download_url(
+            viewer_id=viewer.user_id, viewer_token=viewer.access_token, owner_id=owner_id,
+            experience_id=experience_id, path=str(rows[0]["storage_path"]), expires_in=300,
+        )
+        if signed.status_code not in {200, 201}:
+            raise BackendError("EXPERIENCE_DOWNLOAD_UNAVAILABLE", "The attachment could not be opened. Please retry.", 502)
+        try:
+            url = signed.json().get("signedURL") or signed.json().get("signedUrl")
+        except ValueError:
+            url = None
+        if not url:
+            raise BackendError("EXPERIENCE_DOWNLOAD_UNAVAILABLE", "The attachment could not be opened. Please retry.", 502)
+        base_url, _ = gateway._require_config()
+        return {"signed_url": url if url.startswith("http") else f"{base_url}/storage/v1{url}"}
 
     async def owns(self, gateway: SupabaseGateway, user: AuthenticatedUser, experience_id: str) -> dict[str, Any]:
         response = await gateway.user_request(access_token=user.access_token, method="GET", schema="studos_v2", table="profile_experiences",
@@ -331,6 +365,42 @@ class ExperienceRepository:
                 attachment_id = str(row.get("id"))
                 for attachment in result.get(str(row.get("experience_id")), []):
                     if attachment.id == attachment_id:
+                        attachment.preview_url = url
+                        preview_count += 1
+                        break
+        return result
+
+    async def _public_attachments(
+        self, gateway: SupabaseGateway, viewer: AuthenticatedUser, owner_id: str, ids: set[str],
+    ) -> dict[str, list[ExperienceAttachment]]:
+        if not ids:
+            return {}
+        response = await gateway.public_experience_request(
+            viewer_id=viewer.user_id, viewer_token=viewer.access_token, table="profile_experience_attachments",
+            params={"select": ATTACHMENT_FIELDS, "experience_id": f"in.({','.join(sorted(ids))})", "owner_id": f"eq.{owner_id}"},
+        )
+        rows = _rows(response, code="EXPERIENCE_ATTACHMENT_READ_FAILED")
+        result = self._attachment_map(rows)
+        preview_count = 0
+        for row in rows:
+            if preview_count >= 20 or not str(row.get("mime_type", "")).startswith("image/"):
+                continue
+            signed = await gateway.create_public_experience_download_url(
+                viewer_id=viewer.user_id, viewer_token=viewer.access_token, owner_id=owner_id,
+                experience_id=str(row.get("experience_id")), path=str(row.get("storage_path")), expires_in=300,
+            )
+            if signed.status_code not in {200, 201}:
+                continue
+            try:
+                url = signed.json().get("signedURL") or signed.json().get("signedUrl")
+            except ValueError:
+                url = None
+            if url:
+                if not url.startswith("http"):
+                    base_url, _ = gateway._require_config()
+                    url = f"{base_url}/storage/v1{url}"
+                for attachment in result.get(str(row.get("experience_id")), []):
+                    if attachment.id == str(row.get("id")):
                         attachment.preview_url = url
                         preview_count += 1
                         break

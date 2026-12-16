@@ -221,7 +221,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   };
 
   const openAttachment = async (item: ExperienceItem, attachment: ExperienceAttachment) => {
-    try { const result = await experienceApi.downloadUrl(item.id, attachment.id); await Linking.openURL(result.signed_url); }
+    try { const result = await experienceApi.downloadUrl(item.id, attachment.id, owner ? undefined : profileUserId); await Linking.openURL(result.signed_url); }
     catch (cause) { Alert.alert('Certificate unavailable', errorText(cause)); }
   };
 

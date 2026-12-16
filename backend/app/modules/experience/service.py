@@ -88,3 +88,7 @@ class ExperienceService:
     async def attachment_url(self, gateway: SupabaseGateway, user: AuthenticatedUser, experience_id: UUID, attachment_id: UUID) -> dict[str, str]:
         self.rate_limit(user.user_id)
         return await self.repository.attachment_url(gateway, user, str(experience_id), str(attachment_id))
+
+    async def public_attachment_url(self, gateway: SupabaseGateway, viewer: AuthenticatedUser, owner_id: UUID, experience_id: UUID, attachment_id: UUID) -> dict[str, str]:
+        self.rate_limit(viewer.user_id)
+        return await self.repository.public_attachment_url(gateway, viewer, str(owner_id), str(experience_id), str(attachment_id))

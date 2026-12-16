@@ -54,5 +54,7 @@ export const experienceApi = {
   },
   confirmUpload: (id: string, upload_request_id: string, attachment_kind: ExperienceAttachment['attachment_kind'], original_filename: string) => request<ExperienceAttachment>(`/experiences/${encodeURIComponent(id)}/attachments/confirm`, { method: 'POST', body: json({ upload_request_id, attachment_kind, original_filename }) }),
   removeAttachment: (id: string, attachmentId: string) => request<{ removed: boolean }>(`/experiences/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`, { method: 'DELETE' }),
-  downloadUrl: (id: string, attachmentId: string) => request<{ signed_url: string }>(`/experiences/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}/download-url`),
+  downloadUrl: (id: string, attachmentId: string, ownerId?: string) => request<{ signed_url: string }>(ownerId
+    ? `/profiles/${encodeURIComponent(ownerId)}/experiences/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}/download-url`
+    : `/experiences/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}/download-url`),
 };

@@ -226,7 +226,7 @@ class SupabaseGateway:
         self, *, viewer_id: str, viewer_token: str, table: str, params: dict[str, str],
     ) -> httpx.Response:
         """Read public portfolio rows after verifying the viewer; never accept client SQL filters."""
-        if table not in {"profile_experiences", "contents", "achievement_details"}:
+        if table not in {"profile_experiences", "profile_experience_attachments", "contents", "achievement_details"}:
             raise ValueError("This table is not available through the public experience reader.")
         base_url, _ = self._require_config()
         service_key = self._service_key()
@@ -243,6 +243,36 @@ class SupabaseGateway:
             raise UpstreamTimeout("Supabase Data API") from exc
         except httpx.RequestError as exc:
             raise BackendError("SUPABASE_UNAVAILABLE", "Supabase Data API is temporarily unavailable.", 502) from exc
+
+    async def create_public_experience_download_url(
+        self, *, viewer_id: str, viewer_token: str, owner_id: str, experience_id: str,
+        path: str, expires_in: int = 300,
+    ) -> httpx.Response:
+        """Sign an attachment only after the caller has been authenticated.
+
+        The repository validates that the parent experience is public before
+        calling this method. The storage object is still kept in the private
+        bucket and is exposed only through this short-lived signed URL.
+        """
+        viewer = _uuid(viewer_id)
+        owner = _uuid(owner_id)
+        experience = _uuid(experience_id)
+        safe_path = self._experience_storage_path(owner, experience, path)
+        base_url, _ = self._require_config()
+        verified_user = await self.current_user(viewer)
+        if verified_user.get("id") != viewer:
+            raise PermissionError("Public experience storage requires the matching authenticated viewer.")
+        service_key = self._service_key()
+        try:
+            return await self.client.post(
+                f"{base_url}/storage/v1/object/sign/{quote('studos-media', safe='')}/{quote(safe_path, safe='/')}",
+                json={"expiresIn": min(max(expires_in, 60), 600)},
+                headers={"apikey": service_key, "Authorization": f"Bearer {service_key}", "Accept": "application/json"},
+            )
+        except httpx.TimeoutException as exc:
+            raise UpstreamTimeout("Supabase Storage") from exc
+        except httpx.RequestError as exc:
+            raise BackendError("EXPERIENCE_STORAGE_UNAVAILABLE", "Experience file storage is temporarily unavailable.", 502) from exc
 
     async def write_github_portfolio_cache(
         self, *, owner_id: str, access_token: str, github_username: str, github_account_id: int,
