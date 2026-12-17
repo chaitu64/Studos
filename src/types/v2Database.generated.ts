@@ -3112,6 +3112,10 @@ export type Database = {
         }
         Returns: Json
       }
+      save_own_profile: {
+        Args: { p_private: Json; p_profile: Json }
+        Returns: boolean
+      }
       get_chat_request_preference: {
         Args: Record<PropertyKey, never>
         Returns: boolean
