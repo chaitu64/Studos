@@ -17,6 +17,7 @@ class PrivilegedPurpose(str, Enum):
     GITHUB_CACHE_DISCONNECT = "github_cache_disconnect"
     GITHUB_CACHE_PUBLISH = "github_cache_publish"
     EXPERIENCE_OWNER_WRITE = "experience_owner_write"
+    PORTFOLIO_OWNER_WRITE = "portfolio_owner_write"
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,14 @@ class SupabaseGateway:
                 protected.add("verification_status")
             if json_body and any(key in json_body for key in protected):
                 raise PermissionError("Verification and source relationships are managed by the backend.")
+        if operation.purpose == PrivilegedPurpose.PORTFOLIO_OWNER_WRITE:
+            if schema != "studos_v2" or table not in {"profile_portfolio_details", "profile_portfolio_projects"} or method not in {"POST", "PATCH", "DELETE"}:
+                raise PermissionError("Portfolio authorization only permits owner-scoped portfolio writes.")
+            if method == "POST":
+                if not isinstance(json_body, dict) or json_body.get("user_id") != operation.target_user_id:
+                    raise PermissionError("Portfolio inserts must use the authenticated owner identity.")
+            elif not params or params.get("user_id") != f"eq.{operation.target_user_id}":
+                raise PermissionError("Portfolio mutations must filter by the authenticated owner.")
         # A constructed operation object is not proof of authorization. Verify
         # its bearer through Supabase Auth immediately before bypassing RLS.
         verified_user = await self.current_user(operation.access_token)

@@ -17,7 +17,6 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(typeof params.notice === 'string' ? params.notice : '');
-  const [needsVerification, setNeedsVerification] = useState(false);
   const signupInFlight = useRef(false);
   const { configurationError, authError } = useAuth();
   const set = (key: string, value: string) => setFields((current) => ({ ...current, [key]: value }));
@@ -48,35 +47,39 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     signupInFlight.current = true;
     const email = fieldValue('email').trim().toLowerCase();
     const payload: SignupInput = { email, password: fieldValue('password') };
-    setBusy(true); setError(''); setNotice(''); setNeedsVerification(false);
+    setBusy(true); setError(''); setNotice('');
     try {
       const { data, error: authError } = await authService.signUp(payload, getAuthCallbackUrl());
       if (authError) {
         const details = authError as { code?: string; message?: string };
         if (details.code === 'user_already_exists' || details.code === 'email_exists' || /already registered|already exists/i.test(details.message || '')) {
           setFields({ email });
-          router.replace({ pathname: '/verify-email', params: { email, notice: 'This email may already have an account. Log in if it is confirmed, or request another confirmation email.' } });
+          router.replace({ pathname: '/login', params: { email, notice: 'If you already have an account, log in. Otherwise, try a different email address.' } });
           return;
         }
         throw authError;
       }
       setFields({ email });
       if (data.user?.identities?.length === 0) {
-        router.replace({ pathname: '/verify-email', params: { email, notice: 'This email may already have an account. Log in if it is confirmed, or request another confirmation email.' } });
+        router.replace({ pathname: '/login', params: { email, notice: 'If you already have an account, log in. Otherwise, try a different email address.' } });
         return;
       }
-      if (data.session && data.user?.email_confirmed_at) router.replace('/onboarding');
-      else router.replace({ pathname: '/verify-email', params: { email } });
+      if (data.session) router.replace('/onboarding');
+      else router.replace({
+        pathname: '/login',
+        params: {
+          email,
+          notice: 'Your account was created, but Supabase is still requiring email confirmation. Disable email confirmation in your Supabase Authentication settings to continue without verification.',
+        },
+      });
     } catch (cause) {
-      const details = cause as { code?: string; name?: string; message?: string };
-      if (/error sending confirmation email/i.test(details?.message || '')) setNeedsVerification(true);
       setError(authErrorMessage(cause, 'Account creation failed. Please try again.'));
     }
     finally { signupInFlight.current = false; setBusy(false); }
   };
 
   const submit = async () => {
-    setError(''); setNotice(''); setNeedsVerification(false);
+    setError(''); setNotice('');
     if (mode === 'signup') {
       if (!emailPattern.test(fieldValue('email').trim())) { setError('Enter a valid email address.'); return; }
       if (!passwordPattern.test(fieldValue('password'))) { setError('Use at least 8 characters, including a lowercase letter, an uppercase letter, and a number.'); return; }
@@ -89,14 +92,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     try {
       if (mode === 'login') {
         const { error: authError } = await authService.signIn(fields.email, fields.password);
-        if (authError) {
-          const details = authError as { code?: string };
-          if (details.code === 'email_not_confirmed' || details.code === 'user_not_confirmed' || details.code === 'email_not_verified') {
-            router.replace({ pathname: '/verify-email', params: { email: fieldValue('email').trim().toLowerCase(), notice: 'Confirm your email before logging in, or request another confirmation email.' } });
-            return;
-          }
-          throw authError;
-        }
+        if (authError) throw authError;
       } else if (mode === 'forgot') {
         const { error: resetError } = await authService.resetPassword(fields.email, getPasswordRecoveryUrl());
         if (resetError) throw resetError;
@@ -129,7 +125,6 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     </> : null}
     {mode !== 'login' && mode !== 'signup' ? <View style={styles.form}>{mode !== 'reset' ? input('email', 'Email address', { email: true }) : null}{mode !== 'forgot' ? input('password', 'New password (8+ characters)', { secure: true }) : null}</View> : null}
     {mode !== 'signup' && error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}{notice ? <Text accessibilityRole="alert" style={styles.success}>{notice}</Text> : null}
-    {needsVerification ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace({ pathname: '/verify-email', params: { email: fieldValue('email').trim().toLowerCase() } })}><Text style={styles.link}>Continue to email verification</Text></TouchableOpacity> : null}
     {mode !== 'signup' ? <View style={styles.actions}><TouchableOpacity disabled={busy || Boolean(configurationError)} onPress={() => void submit()} accessibilityRole="button" style={[styles.primary, (busy || Boolean(configurationError)) && styles.disabled]}>{busy ? <ActivityIndicator color="#FFF"/> : <Text style={styles.primaryText}>{mode === 'login' ? 'Log in' : mode === 'reset' ? 'Update password' : 'Send reset link'}</Text>}</TouchableOpacity></View> : null}
     {mode === 'login' ? <Link href="/forgot-password" style={styles.link}>Forgot password?</Link> : null}
     {mode !== 'reset' && mode !== 'forgot' ? <View style={styles.footer}><Text style={styles.subtitle}>{mode === 'login' ? 'New to StuDos? ' : 'Already have an account? '}</Text><Link href={mode === 'login' ? '/signup' : '/login'} style={mode === 'signup' ? styles.signupLoginLink : styles.link}>{mode === 'login' ? 'Create account' : 'Log in'}</Link></View> : null}

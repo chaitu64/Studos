@@ -59,6 +59,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   const [writesEnabled, setWritesEnabled] = useState(false);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
   const [filter, setFilter] = useState('all');
   const [showMore, setShowMore] = useState(false);
   const [categoryPicker, setCategoryPicker] = useState(false);
@@ -102,13 +103,13 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
     return item.category === filter;
   }), [filter, items]);
 
-  const startNew = () => { setEditing(null); setDraftExperienceId(''); setDraft(emptyDraft()); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); setChoice(null); setCategoryPicker(true); };
-  const openNewForm = (value: CategoryChoice) => { setCategoryPicker(false); setChoice(value); setEditing(null); setDraftExperienceId(''); setDraft(emptyDraft()); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); };
+  const startNew = () => { setEditing(null); setDraftExperienceId(''); setDraft(emptyDraft()); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); setSaveNotice(''); setChoice(null); setCategoryPicker(true); };
+  const openNewForm = (value: CategoryChoice) => { setCategoryPicker(false); setChoice(value); setEditing(null); setDraftExperienceId(''); setDraft(emptyDraft()); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); setSaveNotice(''); };
   const openEdit = (item: ExperienceItem) => {
     if (!uuidPattern.test(item.id)) { Alert.alert('This record is read-only', 'Legacy experience records can be viewed here. Add a new Experience record to make changes.'); return; }
     setDetails(null); setEditing(item); setDraftExperienceId(item.id); setChoice(categoryChoice(item.category));
     setDraft({ title: item.title, organization: item.organization || '', role_title: item.role_title || '', description: item.description || '', start_date: item.start_date || '', end_date: item.end_date || '', credential_id: item.credential_id || '', credential_url: item.credential_url || '', visibility: item.visibility });
-    setFiles([]); setRemovedAttachmentIds([]); setFormError('');
+    setFiles([]); setRemovedAttachmentIds([]); setFormError(''); setSaveNotice('');
   };
   const closeForm = () => { if (saving) return; if (draftExperienceId) void load(); setChoice(null); setEditing(null); setDraftExperienceId(''); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); };
 
@@ -159,6 +160,8 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   const save = async () => {
     if (!choice || saving) return;
     setFormError('');
+    setSaveNotice('');
+    const wasEditing = Boolean(draftExperienceId);
     const title = draft.title.trim();
     if (!title) { setFormError('Enter a title before saving.'); return; }
     const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -206,6 +209,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
       }
       setChoice(null); setEditing(null); setDraftExperienceId(''); setFiles([]); setRemovedAttachmentIds([]);
       await load();
+      setSaveNotice(wasEditing ? 'Experience updated successfully. Your changes are saved to your profile.' : 'Experience added successfully. It is now saved to your profile.');
     } catch (cause) {
       setFormError(errorText(cause));
       void load();
@@ -230,7 +234,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
       <View style={styles.pageCopy}><Text style={styles.pageTitle}>Experience</Text><Text style={styles.subtitle}>Your achievements and milestones</Text></View>
       {owner ? <Pressable accessibilityRole="button" onPress={startNew} style={styles.addButton}><Ionicons name="add" size={18} color={Colors.textOnPrimary}/><Text style={styles.addText}>Add</Text></Pressable> : null}
     </View>
-    {owner && !writesEnabled ? <Text style={styles.readOnlyNotice}>Experience saving and certificate uploads are paused until authenticated persistence and storage tests pass. You can prepare a draft, but it will not be saved.</Text> : null}
+    {saveNotice ? <Text accessibilityLiveRegion="polite" style={styles.successNotice}>{saveNotice}</Text> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} accessibilityLabel="Filter experiences by category">
       {(showMore ? [...mainFilters, ...moreFilters.filter(item => !mainFilters.some(main => main.key === item.key))] : mainFilters).map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: filter === item.key }} onPress={() => setFilter(item.key)} style={[styles.filterChip, filter === item.key && styles.filterChipActive]}><Text style={[styles.filterText, filter === item.key && styles.filterTextActive]}>{item.label}</Text></Pressable>)}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMore }} onPress={() => setShowMore(value => !value)} style={styles.moreChip}><Text style={styles.filterText}>{showMore ? 'Less' : 'More'}</Text></Pressable>
@@ -321,6 +325,7 @@ const styles = StyleSheet.create({
   root: { width: '100%', maxWidth: 940, alignSelf: 'center', gap: 12, paddingTop: 12, paddingBottom: 24 },
   pageHead: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }, pageCopy: { flex: 1, gap: 3 }, pageTitle: { color: Colors.textPrimary, fontSize: 22, fontWeight: Typography.bold }, subtitle: { color: Colors.textMuted, fontSize: 12 },
   addButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 15, borderRadius: BorderRadius.md, backgroundColor: Colors.primary }, addText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold },
+  successNotice: { color: Colors.success, fontSize: 12, lineHeight: 18, padding: 11, borderRadius: 11, backgroundColor: Colors.successSubtle },
   readOnlyNotice: { color: Colors.warning, fontSize: 11, lineHeight: 16, padding: 11, borderRadius: 11, backgroundColor: Colors.warningSubtle }, blocker: { color: Colors.warning, fontSize: 11, lineHeight: 17, marginTop: 12, padding: 11, borderRadius: 9, backgroundColor: Colors.warningSubtle },
   filters: { alignItems: 'center', gap: 7, paddingVertical: 2, paddingRight: 10 }, filterChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 22, backgroundColor: Colors.surface }, filterChipActive: { borderWidth: 1, borderColor: Colors.primary, backgroundColor: Colors.primarySubtle }, filterText: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold }, filterTextActive: { color: Colors.primary }, moreChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 22, borderWidth: 1, borderColor: Colors.border },
   loading: { marginVertical: 28 }, errorCard: { gap: 8, padding: 14, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface }, errorText: { color: Colors.warning, fontSize: 12, lineHeight: 18 }, retry: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 8 }, retryText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },

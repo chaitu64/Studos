@@ -153,15 +153,19 @@ class BackendFoundationTests(unittest.TestCase):
         self.assertEqual(len(reads), 2)
         self.assertTrue(all(request.url.params["user_id"] == f"eq.{USER_ID}" for request in reads))
 
-    def test_portfolio_mutations_require_auth_and_remain_disabled(self) -> None:
+    def test_portfolio_details_mutation_requires_auth_and_saves_for_owner(self) -> None:
         self.assertEqual(self.client.patch("/api/v1/portfolio/details", json={"background": "Test"}).status_code, 401)
         response = self.client.patch(
             "/api/v1/portfolio/details",
             json={"background": "Test"},
             headers={"Authorization": f"Bearer {self.valid_token}"},
         )
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["error"]["code"], "PORTFOLIO_PERSISTENCE_DISABLED")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["data"], {"saved": True})
+        writes = [request for request in self.requests if request.url.path == "/rest/v1/profile_portfolio_details" and request.method == "POST"]
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0].headers["authorization"], "Bearer service-role-test-secret")
+        self.assertEqual(json.loads(writes[0].content), {"background": "Test", "user_id": USER_ID})
 
     def test_github_read_is_owner_scoped_and_writes_stay_disabled_by_default(self) -> None:
         missing = self.client.get("/api/v1/github/analytics")

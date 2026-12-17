@@ -31,7 +31,8 @@ export default function AuthCallbackRoute() {
     const finish = async () => {
       try {
         const initialUrl = suppliedParams ? null : await Linking.getInitialURL();
-        const targetUrl = suppliedParams ? buildRouteUrl() : initialUrl;
+        const browserUrl = !suppliedParams && typeof window !== 'undefined' ? window.location.href : null;
+        const targetUrl = suppliedParams ? buildRouteUrl() : initialUrl || browserUrl;
         if (!targetUrl) return; // The root listener handles warm-start links.
         const parsed = new URL(targetUrl);
         const incomingEmail = parsed.searchParams.get('email') || new URLSearchParams(parsed.hash.replace(/^#/, '')).get('email');
