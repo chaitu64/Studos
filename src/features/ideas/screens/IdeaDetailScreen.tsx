@@ -503,13 +503,13 @@ export default function IdeaDetailScreen() {
               <Text style={styles.sectionTitle}>TEAM COLLABORATORS ({collaborators.length})</Text>
               <View style={styles.collaboratorList}>
                 {collaborators.map((c) => (
-                  <View key={c.id} style={styles.collaboratorItem}>
+                  <TouchableOpacity key={c.id} accessibilityRole="link" accessibilityLabel={`View ${c.name}'s profile`} onPress={() => router.push(`/student/real/${c.id}` as never)} style={styles.collaboratorItem}>
                     <Avatar uri={c.avatarUrl || ''} name={c.name} size={34} />
                     <View style={styles.collaboratorInfo}>
                       <Text style={styles.collaboratorName}>{c.name}</Text>
                       <Text style={styles.collaboratorRole}>{c.role || c.branch || 'Collaborator'}</Text>
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 ))}
               </View>
             </View>

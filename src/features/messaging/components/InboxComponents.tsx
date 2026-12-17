@@ -78,29 +78,37 @@ function formatConversationTime(value: string) {
     : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-function ConversationRow({ conversation, onPress }: { conversation: ChatConversation; onPress: () => void }) {
+function ConversationRow({ conversation, onPress, onOpenProfile }: { conversation: ChatConversation; onPress: () => void; onOpenProfile: (id: string) => void }) {
   const isGroup = conversation.type === 'team';
   const unreadCount = conversation.unreadCount;
+  const peerId = !isGroup ? conversation.peerId : undefined;
+  const openProfile = () => { if (peerId) onOpenProfile(peerId); };
   return (
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${conversation.name}${unreadCount ? `, ${unreadCount} unread messages` : ''}`} activeOpacity={0.72} style={styles.conversationItem} onPress={onPress}>
-      <Avatar uri={conversation.avatar} name={conversation.name} size={46} />
+    <View style={styles.conversationItem}>
+      <TouchableOpacity accessibilityRole={peerId ? 'link' : 'button'} accessibilityLabel={peerId ? `View ${conversation.name}'s profile` : `Open ${conversation.name}`} activeOpacity={0.72} onPress={peerId ? openProfile : onPress}>
+        <Avatar uri={conversation.avatar} name={conversation.name} size={46} />
+      </TouchableOpacity>
       <View style={styles.convDetails}>
         <View style={styles.nameLine}>
           {isGroup ? <Ionicons name="people-outline" size={14} color={Colors.textMuted} /> : null}
-          <Text style={[styles.convName, (unreadCount ?? 0) > 0 && styles.unreadName]} numberOfLines={1}>{conversation.name}</Text>
+          <TouchableOpacity accessibilityRole={peerId ? 'link' : 'button'} accessibilityLabel={peerId ? `View ${conversation.name}'s profile` : `Open ${conversation.name}`} onPress={peerId ? openProfile : onPress}>
+            <Text style={[styles.convName, (unreadCount ?? 0) > 0 && styles.unreadName]} numberOfLines={1}>{conversation.name}</Text>
+          </TouchableOpacity>
         </View>
-        <Text style={[styles.lastMessage, (unreadCount ?? 0) > 0 && styles.unreadPreview]} numberOfLines={1}>{conversation.lastMessage || (isGroup ? 'Team conversation' : 'Start the conversation')}</Text>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${conversation.name}`} onPress={onPress}>
+          <Text style={[styles.lastMessage, (unreadCount ?? 0) > 0 && styles.unreadPreview]} numberOfLines={1}>{conversation.lastMessage || (isGroup ? 'Team conversation' : 'Start the conversation')}</Text>
+        </TouchableOpacity>
       </View>
-      <View style={styles.convMeta}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${conversation.name}`} style={styles.convMeta} onPress={onPress}>
         <Text style={[styles.convTime, (unreadCount ?? 0) > 0 && styles.unreadTime]}>{formatConversationTime(conversation.lastMessageTime)}</Text>
         {unreadCount !== undefined && unreadCount > 0 ? <Text accessibilityLabel={`${unreadCount} unread messages`} style={styles.unreadBadge}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </View>
   );
 }
 
-export function ConversationList({ conversations, onOpen }: { conversations: ChatConversation[]; onOpen: (id: string) => void }) {
-  return <ScrollView style={styles.scrollViewport} contentContainerStyle={[styles.listContainer, contentWidth]} keyboardShouldPersistTaps="handled">{conversations.map((conversation) => <ConversationRow key={conversation.id} conversation={conversation} onPress={() => onOpen(conversation.id)} />)}</ScrollView>;
+export function ConversationList({ conversations, onOpen, onOpenProfile }: { conversations: ChatConversation[]; onOpen: (id: string) => void; onOpenProfile: (id: string) => void }) {
+  return <ScrollView style={styles.scrollViewport} contentContainerStyle={[styles.listContainer, contentWidth]} keyboardShouldPersistTaps="handled">{conversations.map((conversation) => <ConversationRow key={conversation.id} conversation={conversation} onPress={() => onOpen(conversation.id)} onOpenProfile={onOpenProfile} />)}</ScrollView>;
 }
 
 export function MessageEmptyState({ icon, title, description, actionLabel, onAction, actionKind = 'primary' }: { icon: keyof typeof Ionicons.glyphMap; title: string; description: string; actionLabel?: string; onAction?: () => void; actionKind?: 'primary' | 'subtle' }) {
