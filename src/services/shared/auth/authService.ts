@@ -5,11 +5,19 @@ import { parseAuthCallbackUrl } from './authCallbackUrl';
 
 export type SignupInput = { email: string; password: string; first_name?: string; middle_name?: string; last_name?: string; college?: string; degree?: string; branch?: string; study_year?: number; graduation_year?: number; bio?: string; phone_number?: string; skills?: string[]; interests?: string[]; github_url?: string; linkedin_url?: string; portfolio_url?: string };
 
-export const getAuthCallbackUrl = () => Linking.createURL('auth-callback');
-export const getPasswordRecoveryUrl = () => Linking.createURL('reset-password');
+const webRouteUrl = (route: 'auth-callback' | 'reset-password') => {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}/${route}`;
+  }
+  return Linking.createURL(route);
+};
+
+export const getAuthCallbackUrl = () => webRouteUrl('auth-callback');
+export const getPasswordRecoveryUrl = () => webRouteUrl('reset-password');
 
 const oauthExchanges = new Map<string, ReturnType<ReturnType<typeof requireSupabase>['auth']['exchangeCodeForSession']>>();
 const callbackRequests = new Map<string, Promise<AuthCallbackOutcome>>();
+const authCallbackParams = ['code', 'access_token', 'refresh_token', 'token_hash', 'type', 'error', 'error_code', 'error_description', 'error_message', 'email'] as const;
 
 type AuthErrorDetails = { code?: string; status?: number; message?: string; name?: string };
 const redactAuthMessage = (message: string) => message
@@ -118,7 +126,11 @@ export const authService = {
     return result;
   },
   resendVerification: async (email: string) => {
-    const result = await requireSupabase().auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    const result = await requireSupabase().auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: getAuthCallbackUrl() },
+    });
     logAuthError('resendSignupConfirmation', result.error);
     return result;
   },
@@ -137,13 +149,32 @@ const fingerprint = (value: string) => {
 };
 
 export function processAuthCallbackUrl(rawUrl: string): Promise<AuthCallbackOutcome> {
-  const key = fingerprint(rawUrl);
+  // The root Linking listener receives the original URL while the
+  // /auth-callback route rebuilds it from route params. Supabase verification
+  // tokens are one-time use, so those two equivalent URLs must share a key.
+  const key = fingerprint(normalizeAuthCallbackUrl(rawUrl));
   const existing = callbackRequests.get(key);
   if (existing) return existing;
   const request = processAuthCallbackUrlOnce(rawUrl);
   callbackRequests.set(key, request);
   while (callbackRequests.size > 32) callbackRequests.delete(callbackRequests.keys().next().value!);
   return request;
+}
+
+function normalizeAuthCallbackUrl(rawUrl: string) {
+  try {
+    const url = new URL(rawUrl);
+    const values = new URLSearchParams();
+    const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+    for (const key of authCallbackParams) {
+      const value = url.searchParams.get(key) || hash.get(key);
+      if (value) values.set(key, value);
+    }
+    values.sort();
+    return `${url.protocol}//${url.host}${url.pathname}?${values.toString()}`;
+  } catch {
+    return rawUrl;
+  }
 }
 
 async function processAuthCallbackUrlOnce(rawUrl: string): Promise<AuthCallbackOutcome> {

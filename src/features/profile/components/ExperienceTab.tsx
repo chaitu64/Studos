@@ -34,7 +34,7 @@ const mainFilters = [
   { key: 'certification', label: 'Certificates' }, { key: 'achievement', label: 'Achievements' }, { key: 'leadership', label: 'Leadership' },
 ];
 const moreFilters = choices.slice(5).map(({ key, label }) => ({ key, label }));
-const emptyDraft = (): Draft => ({ title: '', organization: '', role_title: '', description: '', start_date: '', end_date: '', credential_id: '', credential_url: '', visibility: 'private' });
+const emptyDraft = (): Draft => ({ title: '', organization: '', role_title: '', description: '', start_date: '', end_date: '', credential_id: '', credential_url: '', visibility: 'public' });
 const allowedMime = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -263,6 +263,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
         {['certification', 'achievement', 'course'].includes(choice?.category || '') ? <Field label="Credential ID" value={draft.credential_id} onChange={credential_id => setDraft(value => ({ ...value, credential_id }))}/> : null}
         {['certification', 'achievement', 'course', 'research', 'publication'].includes(choice?.category || '') ? <Field label={choice?.category === 'research' || choice?.category === 'publication' ? 'Publication link (HTTPS)' : 'Credential URL (HTTPS)'} value={draft.credential_url} onChange={credential_url => setDraft(value => ({ ...value, credential_url }))}/> : null}
         <Text style={styles.fieldLabel}>Visibility</Text><View style={styles.visibilityRow}>{(['private', 'public'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: draft.visibility === value }} onPress={() => setDraft(current => ({ ...current, visibility: value }))} style={[styles.visibilityChip, draft.visibility === value && styles.visibilityChipActive]}><Text style={[styles.filterText, draft.visibility === value && styles.filterTextActive]}>{value === 'private' ? 'Private' : 'Public'}</Text></Pressable>)}</View>
+        <Text style={styles.fieldHint}>Public experiences are visible to other accounts. Choose Private to limit this entry to you.</Text>
         {editing?.attachments.filter(file => !removedAttachmentIds.includes(file.id)).map(file => <AttachmentPreview key={file.id} name={file.original_filename || 'Attached file'} size={file.file_size_bytes} mime={file.mime_type} canRemove={writesEnabled} onRemove={() => setRemovedAttachmentIds(current => [...current, file.id])}/>)}
         {files.map((file, index) => <SelectedFilePreview key={`${file.asset.uri}:${index}`} file={file} onRemove={() => setFiles(current => current.filter((_, currentIndex) => currentIndex !== index))}/>)}
         <View style={styles.attachmentActions}>

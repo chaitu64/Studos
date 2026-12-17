@@ -8,8 +8,10 @@ export type ChatRequest = {
   status: 'pending' | 'accepted' | 'declined' | 'cancelled'; created_at: string; conversation_id: string | null;
 };
 
-// V2 currently has no verified secure request/send/read/block RPC contract.
-export const chatRequestsEnabled = false;
+// Request mutations are guarded by authenticated V2 RPCs. Keep this single
+// capability flag so the UI cannot offer an operation before the contract is
+// available in the connected database.
+export const chatRequestsEnabled = true;
 
 function displayName(profile?: Partial<V2DirectoryProfile>) {
   return [profile?.first_name, profile?.middle_name, profile?.last_name]
@@ -31,10 +33,6 @@ async function requireMembership(v2: ReturnType<typeof v2ReadRepository.schema>,
     .eq('user_id', userId).eq('conversation_id', conversationId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error('This conversation is unavailable to your account.');
-}
-
-function unavailable(operation: string): never {
-  throw new Error(`${operation} is unavailable in V2 until a secure authorized database contract is deployed and verified.`);
 }
 
 export const chatService = {
@@ -110,7 +108,7 @@ export const chatService = {
     const { data, error } = await v2.from('conversation_requests').select('id')
       .eq('status', 'pending').or(`and(requester_id.eq.${user.id},recipient_id.eq.${otherAuthId}),and(requester_id.eq.${otherAuthId},recipient_id.eq.${user.id})`).limit(1);
     if (error) throw error;
-    return data?.length ? 'pending' : 'unavailable';
+    return data?.length ? 'pending' : 'available';
   },
 
   async existingConversation(otherAuthId: string): Promise<string | null> {
@@ -124,8 +122,20 @@ export const chatService = {
     return match.data?.id ?? null;
   },
 
-  async startOrRequest(_otherAuthId: string, _message: string): Promise<{ kind: 'conversation'; conversationId: string } | { kind: 'pending' } | { kind: 'request'; requestId: string }> { return unavailable('Starting a conversation'); },
-  async createRequest(_otherAuthId: string, _message: string): Promise<string> { return unavailable('Creating a message request'); },
+  async startOrRequest(otherAuthId: string, message: string): Promise<{ kind: 'conversation'; conversationId: string } | { kind: 'pending' } | { kind: 'request'; requestId: string }> {
+    const existing = await this.existingConversation(otherAuthId);
+    if (existing) return { kind: 'conversation', conversationId: existing };
+    const pending = await this.pendingRequestWith(otherAuthId);
+    if (pending) return { kind: 'pending' };
+    return { kind: 'request', requestId: await this.createRequest(otherAuthId, message) };
+  },
+  async createRequest(otherAuthId: string, message: string): Promise<string> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('create_message_request', { p_recipient_id: otherAuthId, p_introductory_message: message.trim() || undefined });
+    if (error) throw error;
+    if (typeof data !== 'string') throw new Error('The database did not confirm the message request.');
+    return data;
+  },
   async requests(): Promise<{ received: ChatRequest[]; sent: ChatRequest[] }> {
     const { user, v2 } = await currentUser();
     const { data, error } = await v2.from('conversation_requests')
@@ -159,11 +169,34 @@ export const chatService = {
     return data?.introductory_message || null;
   },
 
-  async respond(_requestId: string, _decision: 'accepted' | 'declined'): Promise<string | null> { return unavailable('Reviewing a message request'); },
-  async cancelRequest(_requestId: string): Promise<void> { return unavailable('Cancelling a message request'); },
-  async requestPreference(): Promise<boolean> { return false; },
-  async setRequestPreference(_enabled: boolean): Promise<void> { return unavailable('Changing message request preferences'); },
-  async blockUser(_targetUserId: string): Promise<void> { return unavailable('Blocking a messaging user'); },
+  async respond(requestId: string, decision: 'accepted' | 'declined'): Promise<string | null> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('review_message_request', { p_request_id: requestId, p_accept: decision === 'accepted' });
+    if (error) throw error;
+    return typeof data === 'string' ? data : null;
+  },
+  async cancelRequest(requestId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('cancel_message_request', { p_request_id: requestId });
+    if (error) throw error;
+    if (data !== true) throw new Error('This message request is no longer pending.');
+  },
+  async requestPreference(): Promise<boolean> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('get_chat_request_preference');
+    if (error) throw error;
+    return data !== false;
+  },
+  async setRequestPreference(enabled: boolean): Promise<void> {
+    const { v2 } = await currentUser();
+    const { error } = await v2.rpc('set_chat_request_preference', { p_enabled: enabled });
+    if (error) throw error;
+  },
+  async blockUser(targetUserId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const { error } = await v2.rpc('block_user', { p_blocked_id: targetUserId });
+    if (error) throw error;
+  },
 
   async members(conversationId: string): Promise<{ id: string; name: string; avatar: string }[]> {
     const { user, v2 } = await currentUser();
@@ -207,7 +240,12 @@ export const chatService = {
     if (typeof result?.id !== 'string' || typeof result.created_at !== 'string') throw new Error('The database did not confirm the message.');
     return { id: result.id, timestamp: result.created_at };
   },
-  async markRead(_conversationId: string, _messageId: string): Promise<void> { return unavailable('Updating message read status'); },
+  async markRead(conversationId: string, messageId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('mark_conversation_read', { p_conversation_id: conversationId, p_message_id: messageId });
+    if (error) throw error;
+    if (data !== true) throw new Error('This conversation is unavailable to your account.');
+  },
 
   async readReceipts(conversationId: string) {
     const { user, v2 } = await currentUser();

@@ -1,6 +1,10 @@
--- The legacy auth trigger was still pointing at public.profile_private,
--- while the canonical private profile table lives in studos_v2.
--- Keep the trigger for compatibility, but make it target the canonical table.
+-- The legacy auth triggers still referenced the removed public.profiles table.
+-- Keep the canonical studos_v2.initialize_v2_student trigger as the sole
+-- profile initializer for new auth.users rows.
+drop trigger if exists studos_on_user_created on auth.users;
+drop trigger if exists studos_create_canonical_profile_trigger on auth.users;
+drop trigger if exists on_auth_user_created_studos on auth.users;
+
 create or replace function public.initialize_student_profile()
 returns trigger
 language plpgsql
