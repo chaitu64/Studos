@@ -121,10 +121,14 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
   const isPrivate = idea?.visibility === 'private' || post?.visibility === 'private' || service?.visibility === 'private' || communityRecord?.visibility === 'private';
   const isSaved = v2Record ? interactions.bookmarked : savedOverride ?? (idea ? idea.isSavedByViewer : post ? Boolean(post.isSaved) : service ? Boolean(service.isSavedByViewer) : entry.kind === 'problem' ? Boolean(entry.data.engagement?.isSaved) : entry.kind === 'help' ? Boolean(entry.data.isSavedByViewer) : false);
   const reactionSelected = v2Record ? interactions.reaction : Boolean(post?.isLiked);
+  const likeCount = v2Record ? interactions.reactionCount ?? post?.likesCount : post?.likesCount;
+  const likeValue = likeCount === 1 ? undefined : likeCount;
   const v2Spark = v2Record && (post?.type === 'idea' || Boolean(idea));
   const v2Upvote = v2Record && post?.type === 'question';
   const v2ReactionLabel = v2Spark ? 'Spark' : v2Upvote ? 'Upvote' : 'Like';
-  const v2ReactionIcon = v2Spark ? (reactionSelected ? 'flash' : 'flash-outline') : v2Upvote ? (reactionSelected ? 'arrow-up-circle' : 'arrow-up-circle-outline') : reactionSelected ? 'heart' : 'heart-outline';
+  const likeIcon: React.ComponentProps<typeof Ionicons>['name'] = reactionSelected || likeCount === 1 ? 'heart' : 'heart-outline';
+  const v2ReactionIcon = v2Spark ? (reactionSelected ? 'flash' : 'flash-outline') : v2Upvote ? (reactionSelected ? 'arrow-up-circle' : 'arrow-up-circle-outline') : likeIcon;
+  const reactionValue = v2Spark || v2Upvote ? interactions.reactionCount : likeValue;
 
   const stop = (event: GestureResponderEvent) => event.stopPropagation();
   const cardContent = <>
@@ -196,19 +200,19 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
       </>}
       right={idea.collaborationOpen ? <Action label="Collaborate" icon="people-outline" primary showLabel onPress={onOpen}/> : null}
     /> : post?.type === 'poll' ? <FeedActionRow layout="split" left={<>
-      {onLike && post.likesAvailable !== false ? <Action label="Like" icon={post.isLiked ? 'heart' : 'heart-outline'} value={post.likesCount} busy={busyAction === 'like'} selected={post.isLiked} onPress={onLike}/> : null}
+      {onLike && post.likesAvailable !== false ? <Action label="Like" icon={likeIcon} value={likeValue} busy={busyAction === 'like'} selected={post.isLiked} onPress={onLike}/> : null}
       {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
       {v2ControlsEnabled || (onSavePost && post.savesAvailable !== false) ? <Action label={isSaved ? 'Saved' : 'Save'} icon={isSaved ? 'bookmark' : 'bookmark-outline'} busy={interactions.pending || busyAction === 'save'} selected={isSaved} onPress={v2Record ? () => { void toggleV2Bookmark(); } : onSavePost}/> : null}
     </>}/> : post?.type === 'project' ? <FeedActionRow layout="split"
       left={<>
-        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2Record ? v2ReactionIcon : (reactionSelected ? 'heart' : 'heart-outline')} value={v2Record ? interactions.reactionCount : post.likesCount} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
+        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
         {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
         {v2ControlsEnabled || (onSavePost && post.savesAvailable !== false) ? <Action label={isSaved ? 'Saved' : 'Save'} icon={isSaved ? 'bookmark' : 'bookmark-outline'} busy={interactions.pending || busyAction === 'save'} selected={isSaved} onPress={v2Record ? () => { void toggleV2Bookmark(); } : onSavePost}/> : null}
       </>}
       right={<Action label="View Project" icon="open-outline" primary showLabel onPress={onOpen}/>}
     /> : post?.type === 'idea' ? <FeedActionRow layout="split"
       left={<>
-        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2Record ? v2ReactionIcon : (reactionSelected ? 'heart' : 'heart-outline')} value={v2Record ? interactions.reactionCount : post.likesCount} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
+        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
         {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
         {v2ControlsEnabled || (onSavePost && post.savesAvailable !== false) ? <Action label={isSaved ? 'Saved' : 'Save'} icon={isSaved ? 'bookmark' : 'bookmark-outline'} busy={interactions.pending || busyAction === 'save'} selected={isSaved} onPress={v2Record ? () => { void toggleV2Bookmark(); } : onSavePost}/> : null}
         <Action label="Share" icon="share-social-outline" onPress={() => { void Share.share({ title: post.title, message: `${post.title}\n\n${post.content}\n\nShared via STUDOS` }).catch(() => undefined); }}/>
@@ -216,14 +220,14 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
       right={onCollaborate ? <Action label="Collaborate" icon="people-outline" primary showLabel onPress={onCollaborate}/> : null}
     /> : post?.type === 'event_collab' ? <FeedActionRow layout="split"
       left={<>
-        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2Record ? v2ReactionIcon : (reactionSelected ? 'heart' : 'heart-outline')} value={v2Record ? interactions.reactionCount : post.likesCount} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
+        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
         {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
         {v2ControlsEnabled || (onSavePost && post.savesAvailable !== false) ? <Action label={isSaved ? 'Saved' : 'Save'} icon={isSaved ? 'bookmark' : 'bookmark-outline'} busy={interactions.pending || busyAction === 'save'} selected={isSaved} onPress={v2Record ? () => { void toggleV2Bookmark(); } : onSavePost}/> : null}
         <Action label="Share" icon="share-social-outline" onPress={() => { void Share.share({ title: post.title, message: `${post.title}\n\n${post.content}\n\nShared via STUDOS` }).catch(() => undefined); }}/>
       </>}
       right={onCollaborate ? <Action label="Offer Help" icon="hand-right-outline" primary showLabel onPress={onCollaborate}/> : null}
     /> : post ? <FeedActionRow layout="split" left={<>
-        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2Record ? v2ReactionIcon : (reactionSelected ? 'heart' : 'heart-outline')} value={v2Record ? interactions.reactionCount : post.likesCount} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
+        {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
       {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
       {v2ControlsEnabled || (onSavePost && post.savesAvailable !== false) ? <Action label={isSaved ? 'Saved' : 'Save'} icon={isSaved ? 'bookmark' : 'bookmark-outline'} busy={interactions.pending || busyAction === 'save'} selected={isSaved} onPress={v2Record ? () => { void toggleV2Bookmark(); } : onSavePost}/> : null}
       <Action label="Share" icon="share-social-outline" onPress={() => { void Share.share({ title: post.title, message: `${post.title}\n\n${post.content}\n\nShared via STUDOS` }).catch(() => undefined); }}/>
@@ -261,7 +265,7 @@ function FeedActionRow({ children, layout = 'distributed', left, right }: { chil
 
 function Action({ label, icon, value, busy, selected, primary, showLabel = false, onPress }: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; value?: number | null; busy?: boolean; selected?: boolean; primary?: boolean; showLabel?: boolean; onPress?: () => void }) {
   if (!onPress) return null;
-  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label}${typeof value === 'number' && value > 0 ? `, ${value}` : ''}`} accessibilityState={{ selected, disabled: busy }} disabled={busy} onPress={(event) => { event.stopPropagation(); onPress(); }} style={[styles.action, !showLabel && styles.iconOnlyAction, primary && styles.primaryAction]}>
+  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${label}${typeof value === 'number' && value > 0 ? `, ${value}` : ''}`} accessibilityState={{ selected, disabled: busy }} disabled={busy} onPress={(event) => { event.stopPropagation(); onPress(); }} style={[styles.action, !showLabel && styles.iconOnlyAction, !showLabel && typeof value === 'number' && value > 0 && styles.iconOnlyActionWithCount, primary && styles.primaryAction]}>
     <View style={styles.actionIconSlot}><Ionicons name={icon} size={19} color={selected || primary ? Colors.primary : Colors.textMuted}/></View>
     {showLabel ? <Text style={[styles.actionLabel, (selected || primary) && styles.actionSelected]}>{label}</Text> : null}
     {typeof value === 'number' && value > 0 ? <Text numberOfLines={1} style={[styles.actionCount, (selected || primary) && styles.actionSelected]}>{value}</Text> : null}
@@ -299,7 +303,8 @@ const styles = StyleSheet.create({
   splitActions: { justifyContent: 'space-between' },
   compactActions: { flexDirection: 'row', alignItems: 'center', gap: 0 },
   action: { minWidth: 44, minHeight: 44, paddingHorizontal: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: 'transparent', borderWidth: 0 },
-  iconOnlyAction: { width: 44, minWidth: 44, maxWidth: 44, minHeight: 44, flexShrink: 0, justifyContent: 'flex-start' },
+  iconOnlyAction: { width: 30, minWidth: 30, maxWidth: 30, minHeight: 44, flexShrink: 0, justifyContent: 'flex-start' },
+  iconOnlyActionWithCount: { width: 44, minWidth: 44, maxWidth: 44 },
   actionIconSlot: { width: 22, height: 24, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   primaryAction: {},
   actionLabel: { color: Colors.textMuted, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },

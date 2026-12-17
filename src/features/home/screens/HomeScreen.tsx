@@ -103,7 +103,6 @@ export default function HomeScreen() {
   const [collaborationNote, setCollaborationNote] = useState('');
   const [collaborationBusy, setCollaborationBusy] = useState(false);
   const feedListRef = useRef<FlatList<HomeFeedEntry>>(null);
-  const discoveryHeaderHeight = useRef(0);
   const requestVersion = useRef(0);
   const loadingMoreRef = useRef(false);
   const offsets = useRef<Record<FeedSource, number>>({ ideas: 0, problems: 0, help: 0, posts: 0, services: 0 });
@@ -586,51 +585,19 @@ export default function HomeScreen() {
   />;
 
   const visibleErrors = Object.entries(sourceErrors).filter(([source]) => v2Home || filter === 'All' || sourceMatchesFilter(source as FeedSource, filter));
-  const columns = 3;
-  const discoveryGap = 8;
-  const discoveryWidth = Math.min(width - 32, 420);
-  const tileWidth = (discoveryWidth - (discoveryGap * (columns - 1))) / columns;
   const featuredCardWidth = width >= 840 ? 248 : Math.min(248, width - 72);
 
   const listHeader = <View
-    onLayout={(event) => { discoveryHeaderHeight.current = event.nativeEvent.layout.height; }}
     style={[styles.discoveryHeader, { maxWidth: Math.min(width, 452) }]}
   >
-    <View style={styles.discoveryTopRow}>
-      <Text style={styles.discoveryTitle}>Explore</Text>
-      <View style={styles.headerActions}>
-        {isV2Enabled('V2_TOOLKIT') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Student Toolkit" onPress={() => router.push('/toolkit' as never)} style={styles.headerAction}><Ionicons name="grid-outline" size={18} color={Colors.textSecondary}/></TouchableOpacity> : null}
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create content" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.headerAction}><Ionicons name="add" size={20} color={Colors.primary}/></TouchableOpacity>
-      </View>
-    </View>
-
-    <View style={[styles.categoryGrid, { width: discoveryWidth, columnGap: discoveryGap, rowGap: discoveryGap }]}>
-      {CATEGORY_TILES.map((tile) => {
-        const selected = filter === tile.label;
-        return <Pressable
-          key={tile.label}
-          accessibilityRole="button"
-          accessibilityState={{ selected }}
-          accessibilityLabel={`Filter feed by ${tile.label}`}
-          onPress={() => {
-            setFilter(tile.label);
-            feedListRef.current?.scrollToOffset({ offset: discoveryHeaderHeight.current, animated: true });
-          }}
-          style={[styles.categoryTile, { width: tileWidth, backgroundColor: selected ? tile.tint : Colors.surface }, selected && { borderColor: tile.accent }]}
-        >
-          <View style={[styles.categoryIcon, { backgroundColor: tile.tint }]}>
-            <Ionicons name={tile.icon} size={22} color={tile.accent}/>
-          </View>
-          <Text numberOfLines={2} style={[styles.categoryName, selected && { color: tile.accent }]}>{tile.label}</Text>
-        </Pressable>;
-      })}
-    </View>
-
     <View style={styles.featuredSection}>
       <View style={styles.sectionHeading}>
         <View>
-          <Text style={styles.sectionTitle}>Featured</Text>
-          <Text style={styles.sectionSubtitle}>Discover what students are creating.</Text>
+          <Text style={styles.sectionTitle}>Discover</Text>
+        </View>
+        <View style={styles.headerActions}>
+          {isV2Enabled('V2_TOOLKIT') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Student Toolkit" onPress={() => router.push('/toolkit' as never)} style={styles.headerAction}><Ionicons name="grid-outline" size={18} color={Colors.textSecondary}/></TouchableOpacity> : null}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create content" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.headerAction}><Ionicons name="add" size={20} color={Colors.primary}/></TouchableOpacity>
         </View>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.featuredFilters} style={styles.featuredFiltersScroll}>
@@ -638,7 +605,10 @@ export default function HomeScreen() {
           key={item}
           accessibilityRole="tab"
           accessibilityState={{ selected: featuredFilter === item }}
-          onPress={() => setFeaturedFilter(item)}
+          onPress={() => {
+            setFeaturedFilter(item);
+            setFilter(item === 'Trending' ? 'All' : item);
+          }}
           style={[styles.featuredFilter, featuredFilter === item && styles.featuredFilterSelected]}
         >
           <Text style={[styles.featuredFilterText, featuredFilter === item && styles.featuredFilterTextSelected]}>{item}</Text>
@@ -657,19 +627,6 @@ export default function HomeScreen() {
         {featuredEntries.map((entry) => <FeaturedContentCard key={`${entry.kind}:${entry.id}`} entry={entry} width={featuredCardWidth} onOpen={() => openEntry(entry)}/>)}
       </ScrollView> : <View style={styles.featuredEmpty}><Ionicons name="newspaper-outline" size={22} color={Colors.textMuted}/><Text style={styles.featuredEmptyText}>No featured content in this category yet.</Text></View>}
     </View>
-
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Open Student Toolkit"
-      onPress={() => router.push('/toolkit' as never)}
-      style={({ pressed }) => [styles.exploreMore, pressed && styles.exploreMorePressed]}
-    >
-      <View>
-        <Text style={styles.sectionTitle}>Explore More</Text>
-        <Text style={styles.sectionSubtitle}>More ways to discover STUDOS are coming soon.</Text>
-      </View>
-      <View style={styles.exploreIcon}><Ionicons name="grid-outline" size={17} color={Colors.textMuted}/></View>
-    </Pressable>
   </View>;
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
@@ -785,7 +742,8 @@ function featuredEngagement(entry: HomeFeedEntry) {
     if (entry.data.engagement?.suggestionCount != null) counts.push({ icon: 'chatbubble-outline', label: String(entry.data.engagement.suggestionCount) });
   }
   if (entry.kind === 'post') {
-    if (entry.data.likesCount != null) counts.push({ icon: 'heart-outline', label: String(entry.data.likesCount) });
+    const likesCount = entry.data.likesCount;
+    if (likesCount != null && likesCount > 0) counts.push({ icon: likesCount === 1 ? 'heart' : 'heart-outline', label: likesCount === 1 ? '' : String(likesCount) });
     if (entry.data.commentsCount != null) counts.push({ icon: 'chatbubble-outline', label: String(entry.data.commentsCount) });
   }
   if (entry.kind === 'service' && entry.data.startingPrice != null) counts.push({ icon: 'pricetag-outline', label: `₹${entry.data.startingPrice.toLocaleString('en-IN')}` });
@@ -810,7 +768,7 @@ function FeaturedContentCard({ entry, width, onOpen }: { entry: HomeFeedEntry; w
       </View>
     </View>
     <Text numberOfLines={2} style={styles.featuredCardTitle}>{details.title || 'Untitled'}</Text>
-    {details.description ? <Text numberOfLines={3} style={styles.featuredCardDescription}>{details.description}</Text> : null}
+    {details.description ? <Text numberOfLines={1} style={styles.featuredCardDescription}>{details.description}</Text> : null}
     <View style={styles.featuredAuthor}>
       <View style={[styles.featuredAvatar, { backgroundColor: tile.tint }]}><Text style={[styles.featuredAvatarText, { color: tile.accent }]}>{details.author.charAt(0).toUpperCase()}</Text></View>
       <View style={styles.featuredAuthorCopy}>
@@ -819,7 +777,7 @@ function FeaturedContentCard({ entry, width, onOpen }: { entry: HomeFeedEntry; w
       </View>
     </View>
     {engagement.length ? <View style={styles.featuredEngagement}>
-      {engagement.map((item, index) => <View key={`${item.icon}:${index}`} style={styles.featuredMetric}><Ionicons name={item.icon} size={14} color={Colors.textMuted}/><Text style={styles.featuredMetricText}>{item.label}</Text></View>)}
+      {engagement.map((item, index) => <View key={`${item.icon}:${index}`} style={styles.featuredMetric}><Ionicons name={item.icon} size={14} color={Colors.textMuted}/>{item.label ? <Text style={styles.featuredMetricText}>{item.label}</Text> : null}</View>)}
     </View> : null}
   </Pressable>;
 }
@@ -831,48 +789,37 @@ function CreateOption({ label, icon, onPress }: { label: string; icon: React.Com
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   feedContent: { paddingBottom: 20, flexGrow: 1 },
-  discoveryHeader: { width: '100%', alignSelf: 'center', backgroundColor: Colors.background, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
-  discoveryTopRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingTop: 4 },
-  discoveryTitle: { color: Colors.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: Typography.semiBold },
-  discoveryTitleAccent: { color: Colors.primary },
+  discoveryHeader: { width: '100%', alignSelf: 'center', backgroundColor: Colors.background, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center' },
-  categoryTile: { height: 78, borderRadius: 14, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  categoryIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  categoryName: { color: Colors.textPrimary, fontSize: 11, lineHeight: 14, fontWeight: Typography.semiBold, textAlign: 'center' },
-  featuredSection: { marginTop: 22, marginHorizontal: -16, paddingTop: 4 },
-  sectionHeading: { minHeight: 48, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingHorizontal: 16 },
+  featuredSection: { marginHorizontal: -16 },
+  sectionHeading: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
   sectionTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold },
-  sectionSubtitle: { color: Colors.textMuted, fontSize: 12, lineHeight: 17, marginTop: 2 },
-  featuredFiltersScroll: { marginTop: 8 },
-  featuredFilters: { gap: 7, paddingHorizontal: 16, paddingBottom: 10 },
+  featuredFiltersScroll: { marginTop: 4 },
+  featuredFilters: { gap: 7, paddingHorizontal: 16, paddingBottom: 6 },
   featuredFilter: { minHeight: 34, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 17, backgroundColor: Colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
   featuredFilterSelected: { backgroundColor: Colors.primarySubtle, borderColor: Colors.primaryBorder },
   featuredFilterText: { color: Colors.textMuted, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
   featuredFilterTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
   featuredCarouselScroll: {},
   featuredCarousel: { gap: 10, paddingHorizontal: 16, paddingBottom: 4 },
-  featuredCard: { height: 228, borderTopWidth: 3, borderRadius: 16, backgroundColor: Colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.cardBorder, padding: 12 },
-  featuredCardTop: { minHeight: 26, flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  featuredCard: { height: 176, borderTopWidth: 3, borderRadius: 16, backgroundColor: Colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.cardBorder, padding: 10 },
+  featuredCardTop: { minHeight: 22, flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
   featuredCategory: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 12 },
   featuredCategoryText: { fontSize: 11, lineHeight: 14, fontWeight: Typography.semiBold },
-  featuredCardTitle: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
-  featuredCardDescription: { minHeight: 36, color: Colors.textMuted, fontSize: 12, lineHeight: 18, marginTop: 6 },
+  featuredCardTitle: { color: Colors.textPrimary, fontSize: 14, lineHeight: 18, fontWeight: Typography.semiBold },
+  featuredCardDescription: { color: Colors.textMuted, fontSize: 11, lineHeight: 14, marginTop: 4 },
   featuredAuthor: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 'auto' },
-  featuredAvatar: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  featuredAvatarText: { fontSize: 13, fontWeight: Typography.semiBold },
+  featuredAvatar: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  featuredAvatarText: { fontSize: 12, fontWeight: Typography.semiBold },
   featuredAuthorCopy: { flex: 1, minWidth: 0 },
-  featuredAuthorName: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
-  featuredAuthorMeta: { color: Colors.textSubtle, fontSize: 10, lineHeight: 14 },
-  featuredEngagement: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.divider, paddingTop: 8 },
+  featuredAuthorName: { color: Colors.textSecondary, fontSize: 11, lineHeight: 14, fontWeight: Typography.medium },
+  featuredAuthorMeta: { color: Colors.textSubtle, fontSize: 9, lineHeight: 12 },
+  featuredEngagement: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.divider, paddingTop: 5 },
   featuredMetric: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  featuredMetricText: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 },
+  featuredMetricText: { color: Colors.textMuted, fontSize: 10, lineHeight: 12 },
   featuredEmpty: { height: 96, marginHorizontal: 16, borderRadius: 14, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', gap: 6 },
   featuredEmptyText: { color: Colors.textMuted, fontSize: 12 },
-  exploreMore: { minHeight: 72, marginTop: 20, marginBottom: 4, borderRadius: 14, backgroundColor: Colors.surfaceSubtle, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  exploreMorePressed: { opacity: 0.8 },
-  exploreIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center' },
   emptyState: { minHeight: 180, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24 },
   emptyTitle: { color: Colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold, textAlign: 'center' },
   emptyAction: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: Colors.primarySubtle },
