@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography } from '@/constants/theme';
 import { Avatar } from '@/components/ui/Avatar';
 import { Input } from '@/components/ui/Input';
+import AcademicIdentityFields from '@/components/academic/AcademicIdentityFields';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import type { CommunityPost, StudentDirectoryProfile, StudyResource } from '@/types/index';
@@ -94,6 +95,7 @@ export default function ProfileScreen() {
   const [branch, setBranch] = useState(user.branch || '');
   const [year, setYear] = useState(user.studyYear || '');
   const [gradYear, setGradYear] = useState(user.gradYear || '');
+  const [programDuration, setProgramDuration] = useState('');
   const [phone, setPhone] = useState(user.phoneNumber || '');
   const [avatarUrl, setAvatarUrl] = useState(user.avatarStoragePath ? '' : user.avatar || '');
   const [avatarStoragePath, setAvatarStoragePath] = useState(user.avatarStoragePath || '');
@@ -305,6 +307,15 @@ export default function ProfileScreen() {
   });
   const visibleActivityErrors = Object.entries(portfolioData?.sectionErrors || {}).filter(([key]) => portfolioFiltersFor(activeFilter).includes(key));
 
+  const updateAcademicField = (key: 'college' | 'degree' | 'branch' | 'studyYear' | 'graduationYear' | 'programDuration', value: string) => {
+    if (key === 'college') setCollege(value);
+    else if (key === 'degree') setDegree(value);
+    else if (key === 'branch') setBranch(value);
+    else if (key === 'studyYear') setYear(value);
+    else if (key === 'graduationYear') setGradYear(value);
+    else setProgramDuration(value);
+  };
+
   const save = async () => {
     if (profileSaving) return;
     if (!validProfileUrl('github', github)) { Alert.alert('Check GitHub URL', 'Enter a valid GitHub profile URL using https://github.com/username.'); return; }
@@ -339,7 +350,7 @@ export default function ProfileScreen() {
     if (!session) { router.push('/login' as never); return; }
     const nameParts = profileNameParts(user.name);
     setFirstName(user.givenName ?? nameParts[0] ?? ''); setMiddleName(user.middleName || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')); setLastName(user.familyName ?? (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')); setBio(user.shortBio); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
-    setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setSkills(user.skills.join(', ')); setInterests(user.interests.join(', '));
+    setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setProgramDuration(''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setSkills(user.skills.join(', ')); setInterests(user.interests.join(', '));
     setGithub(user.githubUrl || ''); setLinkedin(user.linkedinUrl || ''); setPortfolio(user.portfolioUrl || ''); setEditing(true);
   };
   const pickAvatar = async () => {
@@ -437,11 +448,7 @@ export default function ProfileScreen() {
           <Input label="First name" value={firstName} onChangeText={setFirstName}/>
           <Input label="Middle name (optional)" value={middleName} onChangeText={setMiddleName}/>
           <Input label="Last name" value={lastName} onChangeText={setLastName}/>
-          <Input label="College" value={college} onChangeText={setCollege}/>
-          <Input label="Degree" value={degree} onChangeText={setDegree}/>
-          <Input label="Branch" value={branch} onChangeText={setBranch}/>
-          <Input label="Study year" value={year} onChangeText={setYear} keyboardType="numeric"/>
-          <Input label="Graduation year" value={gradYear} onChangeText={setGradYear} keyboardType="numeric"/>
+          <AcademicIdentityFields college={college} degree={degree} branch={branch} studyYear={year} graduationYear={gradYear} programDuration={programDuration} onChange={updateAcademicField}/>
           <Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/>
           <Input label="Short bio" value={bio} onChangeText={setBio} multiline/>
           <SearchableMultiSelect label="Skills" values={normalizeSelections(skills.split(','))} suggestions={skillSuggestions} onChange={(values) => setSkills(values.join(', '))}/>
