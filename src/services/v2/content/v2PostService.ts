@@ -1,5 +1,6 @@
 import type { CommunityPost, CommunityPostComment, CommunityPostType } from '../../../types/index';
 import { requireSupabase } from '../../shared/supabase';
+import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2FeedRepository, type V2FeedItem, type V2FeedCursor } from './v2FeedRepository';
 import { toV2HomeEntry } from './v2FeedAdapter';
 import { V2ContentDraft, v2ContentWriteRepository, type V2CreateInput } from './v2ContentWriteRepository';
@@ -12,6 +13,17 @@ const kindFor = (type?: CommunityPostType) => type === 'question' ? 'problem' : 
 const post = (item: V2FeedItem): CommunityPost => toV2HomeEntry(item).data as CommunityPost;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function requireId(id: string) { if (!uuid.test(id)) throw new Error('Expected a canonical V2 content ID.'); }
+async function resolveContentId(id: string) {
+  if (uuid.test(id)) return id;
+  const { data, error } = await v2ReadRepository.schema().from('migration_content_map')
+    .select('content_id').eq('source_id', id).limit(2);
+  if (error) throw error;
+  if (!data?.length) throw new Error('This post is not linked to a V2 content record, so a comment cannot be added.');
+  if (data.length > 1) throw new Error('This post ID matches multiple V2 content records. Refresh the feed and try again.');
+  const contentId = data[0].content_id;
+  requireId(contentId);
+  return contentId;
+}
 async function commentModel(row: { id: string; author_id: string; body: string; created_at: string; updated_at: string }): Promise<CommunityPostComment> {
   const [{ user }, profiles] = await Promise.all([
     requireSupabase().auth.getUser().then(({ data, error }) => { if (error) throw error; return data; }),
@@ -54,9 +66,9 @@ export const postService = {
   async remove(id: string) { requireId(id); await v2ContentWriteRepository.removeContent(id); },
   async toggleLike(id: string) { requireId(id); const current = await v2InteractionRepository.reactionState([id]); return v2InteractionRepository.setReaction(id, !current.get(id)); },
   async toggleSave(id: string) { requireId(id); const current = await v2InteractionRepository.bookmarkState([id]); const saved = await v2InteractionRepository.setBookmark(id, !current.has(id)); notifySavedContentChanged({ kind: 'post', id, saved }); return saved; },
-  async comments(id: string) {
+  async comments(id: string, limit = 100) {
     requireId(id);
-    const rows = await v2InteractionRepository.comments(id, { limit: 100 });
+    const rows = await v2InteractionRepository.comments(id, { limit });
     if (!rows.length) return [] as CommunityPostComment[];
     const [{ data: { user }, error: authError }, byId] = await Promise.all([
       requireSupabase().auth.getUser(),
@@ -74,7 +86,8 @@ export const postService = {
     const byId = new Map(items.map((item) => [item.content.id, item]));
     return saved.flatMap((row) => { const item = byId.get(row.id); return item ? [{ ...post(item), savedAt: row.createdAt }] : []; });
   },
-  async addComment(id: string, body: string) { requireId(id); const commentId = await v2InteractionRepository.createComment(id, body); const row = await v2InteractionRepository.comment(commentId); if (!row) throw new Error('Comment was saved but cannot be read.'); return commentModel(row); },
+  async resolveContentId(id: string) { return resolveContentId(id); },
+  async addComment(id: string, body: string) { const contentId = await resolveContentId(id); const commentId = await v2InteractionRepository.createComment(contentId, body); const row = await v2InteractionRepository.comment(commentId); if (!row) throw new Error('Comment was saved but cannot be read.'); return commentModel(row); },
   async updateComment(id: string, body: string) { await v2InteractionRepository.editComment(id, body); const row = await v2InteractionRepository.comment(id); if (!row) throw new Error('Edited comment is unavailable.'); return commentModel(row); },
   async deleteComment(id: string) { await v2InteractionRepository.removeComment(id); },
   async getEngagementCounts(ids: string[]) { return v2InteractionRepository.engagement(ids); },
