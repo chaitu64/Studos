@@ -4,6 +4,9 @@
     "slug": "studos-app",
     "scheme": "studos",
     "version": "1.0.0",
+    "updates": {
+      "enabled": false
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

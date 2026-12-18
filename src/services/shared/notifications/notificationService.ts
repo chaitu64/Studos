@@ -36,14 +36,21 @@ export const notificationService = {
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
     if (!user) return [];
-    const { data, error } = await v2ReadRepository.schema().from('notifications')
-      .select('id,recipient_id,event_type,title,body,target_path,is_read,created_at')
-      .eq('recipient_id', user.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100);
+    const v2 = v2ReadRepository.schema();
+    const [notificationRows, preferenceRow] = await Promise.all([
+      v2.from('notifications').select('id,recipient_id,event_type,title,body,target_path,is_read,created_at')
+        .eq('recipient_id', user.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100),
+      v2.from('my_profile_preferences').select('preferences').maybeSingle(),
+    ]);
+    const { data, error } = notificationRows;
     if (error) {
       if (__DEV__) console.warn('[Supabase query failed]', { feature: 'load notifications', schema: 'studos_v2', relation: 'notifications', code: error.code, message: error.message });
       throw error;
     }
-    return (data || []).map((row) => ({
+    if (preferenceRow.error) throw preferenceRow.error;
+    const preferences = preferenceRow.data?.preferences as Record<string, unknown> | null;
+    if (preferences?.in_app_notifications === false) return [];
+    return (data || []).filter(row => row.event_type !== 'message' || preferences?.notify_messages !== false).map((row) => ({
       id: row.id, type: typeFor(row.event_type), title: row.title, message: row.body,
       timestamp: row.created_at, read: row.is_read, actionUrl: row.target_path || undefined,
     }));

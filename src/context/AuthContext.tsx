@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { useRouter, useSegments } from 'expo-router';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/shared/supabase';
 import { processAuthCallbackUrl } from '../services/shared/auth/authService';
 import type { AuthCallbackOutcome } from '../services/shared/auth/authService';
@@ -9,7 +9,7 @@ import { authIdentityProfile, getStudentProfile } from '../services/shared/profi
 import type { UserProfile } from '../types/index';
 import { getAuthSessionTransition, isCurrentProfileRequest, shouldBlockAuthenticatedTree } from './authLifecycle';
 
-type ProfileRouteState = 'unloaded' | 'loading' | 'incomplete' | 'complete';
+type ProfileRouteState = 'unloaded' | 'loading' | 'error' | 'incomplete' | 'complete';
 type AuthValue = {
   session: Session | null;
   profile: UserProfile | null;
@@ -39,7 +39,6 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   const profileRequest = useRef<{ userId: string; requestId: number; promise: Promise<void> } | null>(null);
   const router = useRouter();
   const segments = useSegments();
-  const params = useLocalSearchParams<{ edit?: string }>();
 
   const processAuthCallback = React.useCallback(async (url: string) => {
     setAuthCallback(null);
@@ -112,11 +111,11 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
         if (__DEV__) console.warn('[STUDOS profile]', { operation: 'load onboarding state', relation: 'profiles', code: error.code || 'unknown', message: error.message || 'Profile could not be loaded.' });
         if (isCurrentRequest()) {
           setProfileError(error.message || 'Profile could not be loaded.');
-          if (shouldBlock) {
-            profileResolvedUserIdRef.current = user.id;
-            setProfileResolvedUserId(user.id);
-            setProfileRouteState('incomplete');
-          }
+          // A failed read is not evidence that onboarding is incomplete. Resolve
+          // the loading shell so the provider can show a retryable error state;
+          // leave the route decision unset until a successful profile read.
+          if (shouldBlock) setProfileResolvedUserId(user.id);
+          setProfileRouteState('error');
         }
       } finally {
         if (profileRequest.current?.requestId === requestId) profileRequest.current = null;
@@ -229,13 +228,13 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
       return;
     }
     if (first === 'auth-callback' || first === 'reset-password') return;
-    if (profileRouteState === 'loading' || profileRouteState === 'unloaded') return;
+    if (profileRouteState === 'loading' || profileRouteState === 'unloaded' || profileRouteState === 'error') return;
     if (profileRouteState === 'incomplete') {
       if (first !== 'onboarding') router.replace('/onboarding');
-    } else if ((inAuth || first === 'onboarding') && !(first === 'onboarding' && params.edit === '1')) {
+    } else if (inAuth || first === 'onboarding') {
       router.replace('/(tabs)');
     }
-  }, [loading, router, segments, session, profileRouteState, params.edit]);
+  }, [loading, router, segments, session, profileRouteState]);
 
   const value = useMemo(() => ({
     session,
@@ -250,8 +249,15 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     processAuthCallback,
   }), [session, profile, profileError, loading, profileRouteState, refreshProfileRouteState, authError, authCallback, processAuthCallback]);
   if (shouldBlockAuthenticatedTree(loading, session?.user.id ?? null, profileResolvedUserId)) return <View style={styles.loading}><ActivityIndicator color="#FF3B30" /><Text style={styles.text}>Restoring your STUDOS profile…</Text></View>;
+  if (session && profileRouteState === 'error') return <View style={styles.loading}>
+    <Text style={styles.title}>We couldn’t load your profile</Text>
+    <Text accessibilityRole="alert" style={styles.text}>{profileError || 'Check your connection and retry. Your profile was not marked incomplete.'}</Text>
+    <Pressable accessibilityRole="button" onPress={() => void refreshProfileRouteState()} style={styles.retry}>
+      <Text style={styles.retryText}>Retry</Text>
+    </Pressable>
+  </View>;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);
-const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: '#090B0F', alignItems: 'center', justifyContent: 'center', gap: 12 }, text: { color: '#A5ACBA', fontSize: 14 } });
+const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: '#090B0F', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }, title: { color: '#F4F5F7', fontSize: 20, fontWeight: '700', textAlign: 'center' }, text: { color: '#A5ACBA', fontSize: 14, textAlign: 'center', maxWidth: 440 }, retry: { minHeight: 44, minWidth: 120, backgroundColor: '#C84545', borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }, retryText: { color: '#FFF', fontWeight: '700' } });

@@ -24,6 +24,7 @@ import type { StudentService } from '@/services/homeDiscoveryData';
 import { listStudyResources } from '@/services/resourceApi';
 import { subscribeStudyResourceChanges } from '@/services/shared/events/studyResourceEvents';
 import { visibleSearchResultCount } from '@/utils/globalSearch';
+import { v2ProfileHistoryService } from '@/services/v2/profile/v2ProfileHistoryService';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 
 const SEARCH_TABS = ['All', 'Students', 'Ideas', 'Problems', 'Help requests', 'Openings', 'Services', 'Study resources', 'Posts', 'Teams', 'Rooms'];
@@ -246,6 +247,7 @@ export default function GlobalSearchScreen() {
   const rememberRecentSearch = (term: string) => {
     const normalizedTerm = term.trim();
     if (!normalizedTerm) return;
+    void v2ProfileHistoryService.recordSearch(normalizedTerm).catch(() => undefined);
     setRecentSearches((previous) => [
       normalizedTerm,
       ...previous.filter((item) => item.toLowerCase() !== normalizedTerm.toLowerCase()),
