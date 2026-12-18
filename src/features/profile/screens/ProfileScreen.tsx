@@ -40,6 +40,8 @@ import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
 import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
 import { uploadProfileAvatar } from '@/services/shared/profiles/profileMediaService';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
+import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity';
+import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
@@ -90,12 +92,19 @@ export default function ProfileScreen() {
   const [avatarStoragePath, setAvatarStoragePath] = useState(user.avatarStoragePath || '');
   const [avatarAsset, setAvatarAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
+  const [followState, setFollowState] = useState<FollowState | null>(null);
   const [skills, setSkills] = useState(user.skills.join(', '));
   const [interests, setInterests] = useState(user.interests.join(', '));
   const [github, setGithub] = useState(user.githubUrl || '');
   const [linkedin, setLinkedin] = useState(user.linkedinUrl || '');
   const [portfolio, setPortfolio] = useState(user.portfolioUrl || '');
   const authenticatedId = session?.user.id;
+  useEffect(() => {
+    if (!authenticatedId) { setFollowState(null); return; }
+    let active = true;
+    void v2FollowService.state(authenticatedId).then((state) => { if (active) setFollowState(state); }).catch(() => { if (active) setFollowState(null); });
+    return () => { active = false; };
+  }, [authenticatedId]);
   useEffect(() => { portfolioAccountRef.current = authenticatedId; setPortfolioData(null); v2PageRequests.current.clear(); }, [authenticatedId]);
   const portfolioRequestId = useRef(0);
 
@@ -360,6 +369,7 @@ export default function ProfileScreen() {
       {dataErrors.profile ? <View accessibilityRole="alert" style={styles.profileLoadError}><Text style={styles.error}>{dataErrors.profile}</Text><Pressable accessibilityRole="button" onPress={() => void refreshAll()}><Text style={styles.profileRetry}>Retry</Text></Pressable></View> : null}
       <View style={styles.identityPanel}>
         <View style={styles.identityTop}><Avatar uri={user.avatar} name={user.name} size={68}/><View style={styles.identityCopy}><Text style={styles.name}>{user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'}</Text>{academicDetails.map((detail, index) => <Text key={`${index}:${detail}`} style={index === 1 ? styles.academicInstitution : styles.academic} numberOfLines={1}>{detail}</Text>)}{user.openToTeams ? <View style={styles.teamBadge}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.teamBadgeText}>Open to Teams</Text></View> : null}</View></View>
+        {followState ? <View accessibilityLabel="Follower statistics" style={{ flexDirection: 'row', gap: 18, marginTop: 10 }}><Text style={{ color: Colors.textMuted, fontSize: 11 }}><Text style={{ color: Colors.textPrimary, fontWeight: Typography.semiBold }}>{followState.followerCount}</Text> followers</Text><Text style={{ color: Colors.textMuted, fontSize: 11 }}><Text style={{ color: Colors.textPrimary, fontWeight: Typography.semiBold }}>{followState.followingCount}</Text> following</Text></View> : null}
         {user.shortBio?.trim() ? <Text style={styles.bio}>{user.shortBio.trim()}</Text> : null}
         {(user.skills.length > 0 || user.interests.length > 0) ? <View style={styles.aboutDetails}>{user.skills.length ? <View><Text style={styles.minorHeading}>Skills</Text><View style={styles.skills}>{user.skills.map((skill) => <View key={skill} style={styles.skill}><Text style={styles.skillText}>{skill}</Text></View>)}</View></View> : null}{user.interests.length ? <View><Text style={styles.minorHeading}>Interests</Text><View style={styles.skills}>{user.interests.map((interest) => <View key={interest} style={styles.interest}><Text style={styles.skillText}>{interest}</Text></View>)}</View></View> : null}</View> : null}
         <View style={styles.profileActions}><Pressable accessibilityRole="button" accessibilityLabel="My Teams" onPress={() => router.push("/teams/mine" as never)} style={styles.shareButton}><Ionicons name="people-circle-outline" size={17} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={() => router.push("/open-to-teams" as never)} style={styles.shareButton}><Ionicons name="people-outline" size={16} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" onPress={openEditor} style={styles.editButton}><Ionicons name="create-outline" size={15} color={Colors.textOnPrimary}/><Text style={styles.editText}>Edit Profile</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} style={styles.shareButton}><Ionicons name="share-outline" size={16} color={Colors.textPrimary}/></Pressable>{validProfileUrl('linkedin', user.linkedinUrl || '') && user.linkedinUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open LinkedIn" onPress={() => openLink('linkedin', user.linkedinUrl)} style={styles.shareButton}><Ionicons name="logo-linkedin" size={16} color={Colors.textPrimary}/></Pressable> : null}{validProfileUrl('portfolio', user.portfolioUrl || '') && user.portfolioUrl ? <Pressable accessibilityRole="link" accessibilityLabel="Open portfolio" onPress={() => openLink('portfolio', user.portfolioUrl)} style={styles.shareButton}><Ionicons name="globe-outline" size={16} color={Colors.textPrimary}/></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings' as never)} style={styles.shareButton}><Ionicons name="settings-outline" size={16} color={Colors.textPrimary}/></Pressable></View>
@@ -414,6 +424,7 @@ export default function ProfileScreen() {
           <SearchableMultiSelect label="Skills" values={normalizeSelections(skills.split(','))} suggestions={skillSuggestions} onChange={(values) => setSkills(values.join(', '))}/>
           <SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/>
           <Input label="GitHub URL" value={github} onChangeText={setGithub} autoCapitalize="none"/>
+          <Pressable accessibilityRole="link" accessibilityLabel="Open my GitHub profile" disabled={profileSaving} onPress={() => { if (validProfileUrl('github', github)) openLink('github', github); else Alert.alert('Check GitHub URL', 'Enter a valid GitHub profile URL first.'); }} style={{ minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 10, borderRadius: 9, backgroundColor: Colors.primarySubtle }}><Ionicons name="logo-github" size={16} color={Colors.primary}/><Text style={{ color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }}>Open my GitHub profile</Text><Ionicons name="open-outline" size={15} color={Colors.primary}/></Pressable>
           <Input label="LinkedIn URL" value={linkedin} onChangeText={setLinkedin} autoCapitalize="none"/>
           <Input label="Portfolio URL" value={portfolio} onChangeText={setPortfolio} autoCapitalize="none"/>
           <Pressable accessibilityRole="button" disabled={profileSaving} onPress={() => void save()} style={[styles.saveButton, profileSaving && styles.saveButtonDisabled]}>
@@ -477,7 +488,12 @@ function ActivityCard({ item, onRefresh, onOpen, viewerId, fallbackAuthor }: { i
   if (['idea', 'post', 'problem', 'help', 'service'].includes(item.kind) && item.data) {
     const data = item.kind === 'post' ? normalizeActivityPost(item, fallbackAuthor) : item.data;
     const entry = { kind: item.kind, id: item.id, createdAt: item.createdAt, data } as HomeFeedEntry;
-    return <HomeFeedItem entry={entry} onOpen={open} onAuthor={() => router.push('/(tabs)/profile' as never)}
+    const openAuthor = () => {
+      if (entry.kind === 'post') router.push(`/student/real/${entry.data.author.id}` as never);
+      else if (entry.kind === 'service') router.push(`/student/real/${entry.data.provider.id}` as never);
+      else router.push(studentProfileRoute(entry.data.author.identity) as never);
+    };
+    return <HomeFeedItem entry={entry} onOpen={open} onAuthor={openAuthor}
       onSpark={item.kind === 'idea' && item.data.source !== 'v2' ? () => void act(() => toggleIdeaSpark(item.id)) : undefined}
       onSaveIdea={item.kind === 'idea' && item.data.source !== 'v2' ? () => void act(() => toggleIdeaSave(item.id)) : undefined}
       onLike={item.kind === 'post' ? () => void act(() => postService.toggleLike(item.id)) : undefined}

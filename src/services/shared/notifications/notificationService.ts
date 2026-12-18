@@ -15,9 +15,21 @@ function requireReadWriteApproval() {
 }
 
 export const notificationService = {
-  // V2 publication and Realtime authorization have not been verified. Callers
-  // retain focus/manual refresh behavior without opening a public subscription.
-  subscribe(_userId: string, _refresh: () => void) { return () => {}; },
+  subscribe(userId: string, refresh: () => void) {
+    const db = requireSupabase();
+    let active = true;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    const startFallback = () => { if (!fallback) fallback = setInterval(() => { if (active) refresh(); }, 15000); };
+    const stopFallback = () => { if (fallback) clearInterval(fallback); fallback = undefined; };
+    const channel = db.channel(`notifications:${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'studos_v2', table: 'notifications', filter: `recipient_id=eq.${userId}` }, () => { if (active) refresh(); })
+      .subscribe((status, error) => {
+        if (!active) return;
+        if (status === 'SUBSCRIBED') { stopFallback(); refresh(); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { startFallback(); if (__DEV__) console.warn('[STUDOS notifications] Realtime unavailable; using periodic refresh.', error); }
+      });
+    return () => { active = false; stopFallback(); void db.removeChannel(channel); };
+  },
 
   async list(): Promise<NotificationItem[]> {
     const db = requireSupabase();

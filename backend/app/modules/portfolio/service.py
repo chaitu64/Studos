@@ -6,6 +6,7 @@ from backend.app.core.exceptions import BackendError
 from backend.app.integrations.supabase import SupabaseGateway
 from backend.app.modules.portfolio.schemas import FeaturedProjectOrder, FeaturedProjectWrite, PortfolioData, PortfolioDetailsUpdate
 from backend.app.modules.profile.service import AuthenticatedUser
+from backend.app.integrations.supabase import AuthorizedPrivilegedOperation, PrivilegedPurpose
 
 
 DETAIL_FIELDS = "user_id,background,strengths,career_goals,career_interests,preferred_roles,cgpa,cgpa_scale,cgpa_public,education_notes,updated_at"
@@ -21,11 +22,48 @@ class PortfolioService:
             503,
         )
 
-    def update_details(self, payload: PortfolioDetailsUpdate) -> None:
-        self.writes_disabled()
+    async def update_details(self, gateway: SupabaseGateway, user: AuthenticatedUser, payload: PortfolioDetailsUpdate) -> None:
+        operation = AuthorizedPrivilegedOperation.owner_scoped(
+            actor_user_id=user.user_id, target_user_id=user.user_id,
+            purpose=PrivilegedPurpose.PORTFOLIO_OWNER_WRITE, access_token=user.access_token,
+        )
+        body = payload.model_dump(exclude_unset=True)
+        body["user_id"] = user.user_id
+        response = await gateway.privileged_request(
+            operation, method="POST", schema="studos_v2", table="profile_portfolio_details",
+            params={"on_conflict": "user_id"}, json_body=body,
+            headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+        )
+        if response.status_code not in {200, 201, 204}:
+            raise BackendError("PORTFOLIO_DETAILS_SAVE_FAILED", "Portfolio details could not be saved.", 502)
 
-    def create_project(self, payload: FeaturedProjectWrite) -> None:
-        self.writes_disabled()
+    async def create_project(self, gateway: SupabaseGateway, user: AuthenticatedUser, payload: FeaturedProjectWrite) -> None:
+        operation = AuthorizedPrivilegedOperation.owner_scoped(
+            actor_user_id=user.user_id, target_user_id=user.user_id,
+            purpose=PrivilegedPurpose.PORTFOLIO_OWNER_WRITE, access_token=user.access_token,
+        )
+        existing = await gateway.user_request(
+            access_token=user.access_token, method="GET", schema="studos_v2", table="profile_portfolio_projects",
+            params={"select": "id,position", "user_id": f"eq.{user.user_id}", "order": "position.desc", "limit": "3"},
+        )
+        if existing.status_code != 200:
+            raise BackendError("PORTFOLIO_PROJECTS_UNAVAILABLE", "Featured projects are temporarily unavailable.", 503)
+        try:
+            rows = existing.json()
+        except ValueError as exc:
+            raise BackendError("PORTFOLIO_PROJECTS_UNAVAILABLE", "Featured projects are temporarily unavailable.", 503) from exc
+        if not isinstance(rows, list):
+            raise BackendError("PORTFOLIO_PROJECTS_UNAVAILABLE", "Featured projects are temporarily unavailable.", 503)
+        if len(rows) >= 3:
+            raise BackendError("PORTFOLIO_PROJECT_LIMIT_REACHED", "You can feature up to three projects.", 409)
+        body = payload.model_dump(mode="json", exclude_none=True)
+        body.update({"user_id": user.user_id, "position": max((int(row.get("position", -1)) for row in rows if isinstance(row, dict)), default=-1) + 1})
+        response = await gateway.privileged_request(
+            operation, method="POST", schema="studos_v2", table="profile_portfolio_projects",
+            json_body=body, headers={"Prefer": "return=minimal"},
+        )
+        if response.status_code not in {200, 201, 204}:
+            raise BackendError("PORTFOLIO_PROJECT_SAVE_FAILED", "Featured project could not be saved.", 502)
 
     def update_project(self, project_id: str, payload: FeaturedProjectWrite) -> None:
         self.writes_disabled()

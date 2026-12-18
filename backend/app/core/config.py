@@ -97,10 +97,10 @@ class Settings:
         environment = os.getenv("ENVIRONMENT", "development").strip().lower()
         publishable_key = _optional(os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("SUPABASE_ANON_KEY"))
         allowed_origins = _origins(os.getenv("ALLOWED_ORIGINS"))
-        # Expo Web may select a nearby port when the default is occupied. Only
-        # local development/test builds accept loopback origins dynamically.
+        # Expo Web may select a nearby port when the default is occupied. Local
+        # development/test builds also accept private-network origins.
         allowed_origin_regex = (
-            r"^https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$"
+            r"^https?://(?:(?:localhost|127\.0\.0\.1)|10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(?:1[6-9]|2[0-9]|3[0-1])\.[0-9]{1,3}\.[0-9]{1,3})(?::[0-9]{1,5})?$"
             if environment in {"development", "test"} else None
         )
         allowed_hosts = _origins(os.getenv("ALLOWED_HOSTS"))

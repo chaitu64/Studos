@@ -82,6 +82,11 @@ function Thread({ id }: { id: string }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [membersVisible, setMembersVisible] = useState(false);
   const [optionsVisible, setOptionsVisible] = useState(false);
+  const [selectedMessage, setSelectedMessage] = useState<ChatMessage | null>(null);
+  const [messageActionsVisible, setMessageActionsVisible] = useState(false);
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
+  const [editText, setEditText] = useState('');
+  const [messageActionBusy, setMessageActionBusy] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [conversationMembers, setConversationMembers] = useState<{ id: string; name: string; avatar: string }[]>([]);
@@ -278,6 +283,10 @@ function Thread({ id }: { id: string }) {
   };
   const openPartnerProfile = async () => {
     if (!conv || conv.type !== 'direct') return;
+    if (conv.peerId) {
+      router.push(`/student/real/${conv.peerId}` as never);
+      return;
+    }
     try {
       const members = conversationMembers.length ? conversationMembers : await chatService.members(conv.id);
       const partner = members.find((member) => member.id !== user.id);
@@ -299,6 +308,30 @@ function Thread({ id }: { id: string }) {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(partner.id).then(() => { Alert.alert('Student blocked', 'New messages are now blocked.'); safeBack('/messages'); }).catch((cause) => Alert.alert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
     ]);
+  };
+
+  const refreshAfterMessageAction = async () => {
+    setMessageActionsVisible(false);
+    setSelectedMessage(null);
+    await refreshThread();
+  };
+  const runMessageAction = async (action: () => Promise<unknown>, success?: string) => {
+    setMessageActionBusy(true);
+    try { await action(); await refreshAfterMessageAction(); if (success) Alert.alert('Message updated', success); }
+    catch (cause) { Alert.alert('Message action failed', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setMessageActionBusy(false); }
+  };
+  const openMessageActions = (message: ChatMessage) => {
+    if (message.id.startsWith('pending-')) return;
+    setSelectedMessage(message);
+    setMessageActionsVisible(true);
+  };
+  const saveEdit = async () => {
+    if (!editingMessage || !editText.trim()) return;
+    setMessageActionBusy(true);
+    try { await chatService.editMessage(editingMessage.id, editText); setEditingMessage(null); setEditText(''); await refreshThread(); }
+    catch (cause) { Alert.alert('Could not edit message', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setMessageActionBusy(false); }
   };
 
   if (!conv && loading) {
@@ -334,10 +367,10 @@ function Thread({ id }: { id: string }) {
             <Avatar uri={conv.avatar} name={conv.name} size={40} />
           </TouchableOpacity>
 
-          <View style={styles.headerInfo}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={conv.type === 'direct' ? `View ${conv.name}'s profile` : 'View team members'} onPress={() => { if (conv.type === 'team') void showMembers(); else void openPartnerProfile(); }} style={styles.headerInfo}>
             <Text style={styles.headerName} numberOfLines={1}>{readableName(conv.name)}</Text>
             <Text style={styles.headerSubtitle} numberOfLines={1}>{conv.subtitle}</Text>
-          </View>
+          </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Conversation options" onPress={() => setOptionsVisible(true)} style={styles.membersButton}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textSecondary} /></TouchableOpacity>
         </View>
 
@@ -380,9 +413,11 @@ function Thread({ id }: { id: string }) {
             return (
             <React.Fragment key={msg.id}>
             {index === 0 || new Date(messages[index - 1].timestamp).toDateString() !== new Date(msg.timestamp).toDateString() ? <Text style={styles.dateSeparator}>{formatDateSeparator(msg.timestamp)}</Text> : null}
-            <View style={[styles.bubbleWrapper, sameGroupBefore && styles.bubbleGrouped, msg.isCurrentUser ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
+            <TouchableOpacity activeOpacity={0.92} onLongPress={() => openMessageActions(msg)} style={[styles.bubbleWrapper, sameGroupBefore && styles.bubbleGrouped, msg.isCurrentUser ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
               {showAvatar ? (
-                <Avatar uri={msg.senderAvatar} name={msg.senderName} size={28} style={styles.msgAvatar} />
+                <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${msg.senderName}'s profile`} onPress={() => router.push(`/student/real/${msg.senderId}` as never)}>
+                  <Avatar uri={msg.senderAvatar} name={msg.senderName} size={28} style={styles.msgAvatar} />
+                </TouchableOpacity>
               ) : conv.type === 'team' && !msg.isCurrentUser ? <View style={styles.avatarSpacer} /> : null}
 
               <View
@@ -394,7 +429,9 @@ function Thread({ id }: { id: string }) {
                 ]}
               >
                 {showSender ? (
-                  <Text style={styles.senderLabel}>{msg.senderName}</Text>
+                  <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${msg.senderName}'s profile`} onPress={() => router.push(`/student/real/${msg.senderId}` as never)}>
+                    <Text style={styles.senderLabel}>{msg.senderName}</Text>
+                  </TouchableOpacity>
                 ) : null}
                 <Text
                   style={[
@@ -414,8 +451,11 @@ function Thread({ id }: { id: string }) {
                   {msg.id.startsWith('pending-') ? '  Sending' : lastOutgoing && conv.type === 'direct' && receipts.some((receipt) =>
                     receipt.at > msg.timestamp || (receipt.at === msg.timestamp && receipt.id >= msg.id)) ? '  Read' : ''}
                 </Text> : null}
+                {msg.editedAt && !msg.isDeleted ? <Text style={[styles.editedLabel, msg.isCurrentUser ? styles.timestampRight : styles.timestampLeft]}>Edited</Text> : null}
+                {msg.reactions?.length ? <View style={styles.reactionRow}>{msg.reactions.map((item) => <Text key={item.reaction} style={[styles.reactionChip, item.reacted && styles.reactionChipActive]}>{item.reaction === 'like' ? '👍' : item.reaction === 'heart' ? '❤️' : item.reaction === 'laugh' ? '😂' : item.reaction === 'wow' ? '😮' : item.reaction === 'sad' ? '😢' : '🎉'} {item.count}</Text>)}</View> : null}
+                {msg.isStarred || msg.isPinned ? <Text style={styles.messageFlags}>{msg.isStarred ? '★' : ''}{msg.isStarred && msg.isPinned ? ' · ' : ''}{msg.isPinned ? '📌' : ''}</Text> : null}
               </View>
-            </View>
+            </TouchableOpacity>
             </React.Fragment>
           ); })}
         </ScrollView>
@@ -461,10 +501,32 @@ function Thread({ id }: { id: string }) {
           <TouchableOpacity accessibilityRole="button" onPress={() => setOptionsVisible(false)} style={styles.menuAction}><Text style={styles.memberName}>Cancel</Text></TouchableOpacity>
         </View></View>
       </Modal>
+      <Modal visible={messageActionsVisible} transparent animationType="fade" onRequestClose={() => setMessageActionsVisible(false)}>
+        <View style={styles.membersOverlay}><View style={styles.membersCard}>
+          <Text style={styles.membersTitle}>Message actions</Text>
+          {selectedMessage ? <>
+            <TouchableOpacity disabled={messageActionBusy} onPress={() => void runMessageAction(() => chatService.toggleMessageReaction(selectedMessage.id, 'like'))} style={styles.menuAction}><Text style={styles.memberName}>👍 {selectedMessage.reactions?.find((item) => item.reaction === 'like')?.reacted ? 'Remove like' : 'Like'}</Text></TouchableOpacity>
+            <View style={styles.reactionPicker}>{(['heart', 'laugh', 'wow', 'sad', 'celebrate'] as const).map((reaction) => <TouchableOpacity key={reaction} disabled={messageActionBusy} onPress={() => void runMessageAction(() => chatService.toggleMessageReaction(selectedMessage.id, reaction))} style={styles.reactionButton}><Text style={styles.reactionEmoji}>{reaction === 'heart' ? '❤️' : reaction === 'laugh' ? '😂' : reaction === 'wow' ? '😮' : reaction === 'sad' ? '😢' : '🎉'}</Text></TouchableOpacity>)}</View>
+            <TouchableOpacity disabled={messageActionBusy} onPress={() => void runMessageAction(() => chatService.toggleMessageStar(selectedMessage.id))} style={styles.menuAction}><Text style={styles.memberName}>{selectedMessage.isStarred ? 'Unstar message' : 'Star message'}</Text></TouchableOpacity>
+            <TouchableOpacity disabled={messageActionBusy} onPress={() => void runMessageAction(() => chatService.toggleMessagePin(selectedMessage.id))} style={styles.menuAction}><Text style={styles.memberName}>{selectedMessage.isPinned ? 'Unpin message' : 'Pin message'}</Text></TouchableOpacity>
+            {selectedMessage.isCurrentUser && !selectedMessage.isDeleted ? <TouchableOpacity disabled={messageActionBusy} onPress={() => { setMessageActionsVisible(false); setEditingMessage(selectedMessage); setEditText(selectedMessage.text); }} style={styles.menuAction}><Text style={styles.memberName}>Edit message</Text></TouchableOpacity> : null}
+            <TouchableOpacity disabled={messageActionBusy} onPress={() => void runMessageAction(() => chatService.deleteMessageForMe(selectedMessage.id), 'Deleted from your view.')} style={styles.menuAction}><Text style={[styles.memberName, { color: Colors.error }]}>Delete for me</Text></TouchableOpacity>
+            {selectedMessage.isCurrentUser && !selectedMessage.isDeleted ? <TouchableOpacity disabled={messageActionBusy} onPress={() => void runMessageAction(() => chatService.deleteMessageForEveryone(selectedMessage.id), 'Deleted for everyone.')} style={styles.menuAction}><Text style={[styles.memberName, { color: Colors.error }]}>Delete for everyone</Text></TouchableOpacity> : null}
+          </> : null}
+          <TouchableOpacity onPress={() => setMessageActionsVisible(false)} style={styles.menuAction}><Text style={styles.memberName}>Cancel</Text></TouchableOpacity>
+        </View></View>
+      </Modal>
+      <Modal visible={Boolean(editingMessage)} transparent animationType="fade" onRequestClose={() => setEditingMessage(null)}>
+        <View style={styles.membersOverlay}><View style={styles.membersCard}>
+          <Text style={styles.membersTitle}>Edit message</Text>
+          <TextInput autoFocus multiline value={editText} onChangeText={setEditText} style={styles.editMessageInput} accessibilityLabel="Edit message" />
+          <View style={styles.editActions}><TouchableOpacity onPress={() => setEditingMessage(null)} style={styles.menuAction}><Text style={styles.memberName}>Cancel</Text></TouchableOpacity><TouchableOpacity disabled={messageActionBusy || !editText.trim()} onPress={() => void saveEdit()} style={[styles.menuAction, styles.editSave]}><Text style={styles.editSaveText}>{messageActionBusy ? 'Saving…' : 'Save'}</Text></TouchableOpacity></View>
+        </View></View>
+      </Modal>
       <Modal visible={membersVisible} transparent animationType="fade" onRequestClose={() => setMembersVisible(false)}>
         <View style={styles.membersOverlay}><View style={styles.membersCard}>
           <View style={styles.membersHeading}><Text style={styles.membersTitle}>Team members</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close team members" onPress={() => setMembersVisible(false)} style={styles.membersClose}><Ionicons name="close" size={20} color={Colors.textMuted} /></TouchableOpacity></View>
-          {membersError ? <Text accessibilityRole="alert" style={styles.loadErrorText}>{membersError}</Text> : conversationMembers.map((member) => <View key={member.id} style={styles.memberRow}><Avatar uri={member.avatar} name={member.name} size={38} /><Text style={styles.memberName}>{member.name}{member.id === user.id ? ' · You' : ''}</Text></View>)}
+          {membersError ? <Text accessibilityRole="alert" style={styles.loadErrorText}>{membersError}</Text> : conversationMembers.map((member) => <TouchableOpacity key={member.id} accessibilityRole="link" accessibilityLabel={`View ${member.name}'s profile`} onPress={() => { setMembersVisible(false); router.push(`/student/real/${member.id}` as never); }} style={styles.memberRow}><Avatar uri={member.avatar} name={member.name} size={38} /><Text style={styles.memberName}>{member.name}{member.id === user.id ? ' · You' : ''}</Text></TouchableOpacity>)}
         </View></View>
       </Modal>
     </SafeAreaView>
@@ -490,6 +552,18 @@ const styles = StyleSheet.create({
   memberRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   memberName: { color: Colors.textPrimary, fontSize: Typography.body, fontWeight: Typography.medium },
   menuAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14 },
+  reactionPicker: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
+  reactionButton: { padding: 8 },
+  reactionEmoji: { fontSize: 22 },
+  reactionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+  reactionChip: { paddingHorizontal: 5, paddingVertical: 2, borderRadius: 9, backgroundColor: Colors.surfaceHighlight, color: Colors.textSecondary, fontSize: 11 },
+  reactionChipActive: { borderWidth: 1, borderColor: Colors.primary },
+  messageFlags: { alignSelf: 'flex-end', color: Colors.textMuted, fontSize: 11, marginTop: 3 },
+  editedLabel: { alignSelf: 'flex-end', fontSize: 10, marginTop: 2 },
+  editMessageInput: { minHeight: 90, maxHeight: 180, marginTop: 12, padding: 12, color: Colors.textPrimary, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, textAlignVertical: 'top' },
+  editActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 8, gap: 8 },
+  editSave: { borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
+  editSaveText: { color: Colors.textOnPrimary, fontWeight: Typography.bold },
   scrollBottom: { alignSelf: 'flex-end', marginRight: 16, marginBottom: 6, width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.surfaceElevated, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border },
   safeArea: {
     flex: 1,

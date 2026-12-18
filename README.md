@@ -39,13 +39,47 @@ The package entry is `expo-router/entry`, so Expo Router discovers screens under
 
 `.gitignore` excludes installed dependencies (`node_modules/`), Expo cache (`.expo/`), build output (`dist/`, `web-build/`), local environment files (`.env` and `.env.*`), logs, and local `.gstack/` state. It explicitly keeps `.env.example` trackable. Do not add required source folders, `package.json`, `package-lock.json`, `app.json`, `tsconfig.json`, or referenced assets to `.gitignore`.
 
-## Setup
+## Run locally
 
-1. Install Node.js 22 or newer and run `npm install`.
-2. Copy `.env.example` to `.env` and set the Supabase project URL and publishable anon key. Never put a service-role key in the app.
-3. Start with `npx expo start` and open the app in Expo Go or a development build.
+Install Node.js 22 or newer. Python 3.10 or newer is only required when running the optional backend. Run commands from the repository root.
 
-The optional academic resource API can be started with `npm run start:backend` when local resource uploads or processing endpoints are needed.
+Install the frontend dependencies and create its local environment file:
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+```
+
+Edit `.env` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` to your Supabase project's URL and publishable/anon key. These are public client values; never put a service-role key in the Expo app.
+
+### Start the frontend
+
+In the first terminal, run:
+
+```powershell
+npm run web
+```
+
+Open [http://localhost:8081](http://localhost:8081). For Expo Go or a native development build instead, run `npm start` and follow the Expo CLI instructions.
+
+### Start the optional backend
+
+The backend is needed for API-backed features such as Experience records. In a second terminal, install its dependencies and create its local configuration:
+
+```powershell
+python -m pip install -r backend/requirements.txt
+Copy-Item backend/.env.example backend/.env
+```
+
+Edit `backend/.env` with the Supabase URL and publishable/anon key. Keep any service-role key backend-only; do not copy it into `.env` or any `EXPO_PUBLIC_*` variable. Then start the API:
+
+```powershell
+npm run start:backend
+```
+
+The API listens on [http://localhost:5001](http://localhost:5001); its interactive docs are at [http://localhost:5001/docs](http://localhost:5001/docs). Local backend configuration and feature-write prerequisites are documented in [backend/README.md](backend/README.md).
+
+For Android emulators, the frontend's default API address is `http://10.0.2.2:5001`; web and iOS use `http://localhost:5001`. For a physical device, set `EXPO_PUBLIC_STUDOS_API_URL` in the frontend `.env` to the development computer's LAN address and set `HOST=0.0.0.0` in `backend/.env`.
 
 Required public environment variables:
 

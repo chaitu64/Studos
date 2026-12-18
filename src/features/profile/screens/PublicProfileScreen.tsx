@@ -25,6 +25,7 @@ import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
 import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
 import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
+import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 
 const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
 const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -43,6 +44,9 @@ export default function StudentPortfolioScreen() {
   const [section, setSection] = useState<'portfolio' | 'experience' | 'contributions'>('portfolio');
   const [error, setError] = useState('');
   const [messaging, setMessaging] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followState, setFollowState] = useState<FollowState | null>(null);
   const [v2PageLoading, setV2PageLoading] = useState<string | null>(null);
   const pageRequests = useRef(new Set<string>());
   const loadRequest = useRef(0);
@@ -63,6 +67,13 @@ export default function StudentPortfolioScreen() {
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
   useEffect(() => subscribeStudyResourceChanges(() => { void load(); }), [load]);
+  useEffect(() => {
+    const targetUserId = data?.profile.authUserId || id;
+    if (!targetUserId || type !== 'real' || targetUserId === user.id) return;
+    let active = true;
+    void v2FollowService.state(targetUserId).then((state) => { if (active) { setFollowState(state); setFollowing(state.isFollowing); } }).catch(() => { if (active) setFollowState(null); });
+    return () => { active = false; };
+  }, [data?.profile.authUserId, id, type, user.id]);
 
 
   const messageStudent = async () => {
@@ -75,6 +86,16 @@ export default function StudentPortfolioScreen() {
       else Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
     } catch (cause) { Alert.alert('Could not open chat', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setMessaging(false); }
+  };
+
+  const toggleFollow = async () => {
+    if (!data || type !== 'real' || data.profile.id === user.id || followBusy) return;
+    setFollowBusy(true);
+    try {
+      const next = await v2FollowService.setFollowing(data.profile.authUserId, !following);
+      setFollowState(next); setFollowing(next.isFollowing);
+    } catch (cause) { Alert.alert('Could not update follow', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setFollowBusy(false); }
   };
 
   const openLink = (kind: 'github' | 'linkedin' | 'portfolio', value?: string) => {
@@ -195,7 +216,7 @@ export default function StudentPortfolioScreen() {
           <Text style={styles.name} numberOfLines={2}>{profile.name}</Text>
           {academics.length ? <Text style={styles.academic}>{academics.join(' · ')}</Text> : null}
           {profile.openToTeams ? <View style={styles.teamBadge}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.teamBadgeText}>Open to Teams</Text></View> : null}
-          {!isSelf && type === 'real' ? <Pressable accessibilityRole="button" accessibilityLabel="Message student" accessibilityState={{ disabled: messaging }} onPress={() => void messageStudent()} disabled={messaging} style={({ pressed }) => [styles.messageButton, pressed && styles.pressed]}><Ionicons name="chatbubble-ellipses-outline" size={15} color={Colors.primary}/><Text style={styles.messageText}>{messaging ? 'Opening…' : 'Message'}</Text></Pressable> : null}
+          {!isSelf && type === 'real' ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 2 }}><Pressable accessibilityRole="button" accessibilityLabel={following ? 'Unfollow student' : 'Follow student'} accessibilityState={{ disabled: followBusy, checked: following }} onPress={() => void toggleFollow()} disabled={followBusy} style={({ pressed }) => [styles.messageButton, following && { backgroundColor: Colors.primarySubtle }, pressed && styles.pressed]}><Ionicons name={following ? 'checkmark' : 'person-add-outline'} size={15} color={Colors.primary}/><Text style={styles.messageText}>{followBusy ? 'Updating…' : following ? 'Following' : 'Follow'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Message student" accessibilityState={{ disabled: messaging }} onPress={() => void messageStudent()} disabled={messaging} style={({ pressed }) => [styles.messageButton, pressed && styles.pressed]}><Ionicons name="chatbubble-ellipses-outline" size={15} color={Colors.primary}/><Text style={styles.messageText}>{messaging ? 'Opening…' : 'Message'}</Text></Pressable></View> : null}
         </View>
       </View>
 
@@ -205,6 +226,7 @@ export default function StudentPortfolioScreen() {
           <View style={styles.statCopy}><Text style={styles.statValue}>{stat.value}</Text><Text style={styles.statLabel}>{stat.label}</Text></View>
         </View>)}
       </View>
+      {followState ? <Text style={{ color: Colors.textMuted, fontSize: 11, marginTop: -5 }}>{followState.followerCount} followers · {followState.followingCount} following</Text> : null}
 
       {profile.shortBio?.trim() ? <Text style={styles.bio}>{profile.shortBio.trim()}</Text> : null}
       {profile.skills.length ? <View style={styles.profileSection}><Text style={styles.sectionHeading}>Skills</Text><View style={styles.chips}>{profile.skills.map((skill) => <Text key={skill} style={styles.skillChip}>{skill}</Text>)}</View></View> : null}

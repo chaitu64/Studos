@@ -1039,6 +1039,8 @@ export type Database = {
           content: string
           conversation_id: string
           created_at: string
+          deleted_at: string | null
+          edited_at: string | null
           id: string
           sender_id: string
         }
@@ -1049,6 +1051,8 @@ export type Database = {
           content: string
           conversation_id: string
           created_at?: string
+          deleted_at?: string | null
+          edited_at?: string | null
           id?: string
           sender_id: string
         }
@@ -1058,6 +1062,8 @@ export type Database = {
           content?: string
           conversation_id?: string
           created_at?: string
+          deleted_at?: string | null
+          edited_at?: string | null
           id?: string
           sender_id?: string
         }
@@ -3111,6 +3117,38 @@ export type Database = {
           p_conversation_id: string
         }
         Returns: Json
+      }
+      save_own_profile: {
+        Args: { p_private: Json; p_profile: Json }
+        Returns: boolean
+      }
+      get_chat_request_preference: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      set_chat_request_preference: {
+        Args: { p_enabled: boolean }
+        Returns: boolean
+      }
+      create_message_request: {
+        Args: { p_introductory_message?: string; p_recipient_id: string }
+        Returns: string
+      }
+      review_message_request: {
+        Args: { p_accept: boolean; p_request_id: string }
+        Returns: string
+      }
+      cancel_message_request: {
+        Args: { p_request_id: string }
+        Returns: boolean
+      }
+      block_user: {
+        Args: { p_blocked_id: string }
+        Returns: boolean
+      }
+      mark_conversation_read: {
+        Args: { p_conversation_id: string; p_message_id?: string }
+        Returns: boolean
       }
       set_bookmark: {
         Args: { p_content_id: string; p_enabled: boolean }

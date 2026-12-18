@@ -131,20 +131,10 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   if (avatar.trim() && !updated.avatarStoragePath && !validProfileUrl('portfolio', avatar)) throw new Error('Profile image URLs must use HTTPS.');
   normalizeSelections(updated.skills ?? current.skills);
   normalizeSelections(updated.interests ?? current.interests);
-  if (
-    (updated.phoneNumber !== undefined && updated.phoneNumber !== current.phoneNumber) ||
-    (updated.collegeEmail !== undefined && updated.collegeEmail !== current.collegeEmail) ||
-    (updated.dateOfBirth !== undefined && updated.dateOfBirth !== current.dateOfBirth)
-  ) {
-    throw new Error('Private profile edits require an owner-scoped V2 transactional update contract. No profile changes were saved.');
-  }
-
   if (!V2_PROFILE_DATABASE_WRITES_APPROVED) {
     throw new Error('Profile editing is unavailable until the V2 profile update contract and owner-only RLS permissions are verified in a nonproduction environment. Your changes have not been saved.');
   }
 
-  // This branch is intentionally guarded. It is a single V2 update scoped to
-  // the authenticated owner; private fields are never written to profiles.
   const parts = (updated.name ?? current.name).trim().split(/\s+/).filter(Boolean);
   const fallbackFirstName = parts[0] || '';
   const fallbackLastName = parts.length > 1 ? parts[parts.length - 1] : '';
@@ -169,9 +159,16 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
     onboarding_completed: true,
   };
   const v2 = v2ReadRepository.schema();
-  const saved = await v2.from('profiles').update(payload).eq('auth_user_id', user.id).select('id').maybeSingle();
+  const saved = await v2.rpc('save_own_profile', {
+    p_profile: payload,
+    p_private: {
+      college_email: updated.collegeEmail ?? current.collegeEmail ?? '',
+      date_of_birth: updated.dateOfBirth ?? current.dateOfBirth ?? '',
+      phone_number: updated.phoneNumber ?? current.phoneNumber ?? '',
+    },
+  });
   if (saved.error) throw profileNameMigrationError(saved.error);
-  if (!saved.data) throw new Error('The V2 profile update was not confirmed by the database.');
+  if (saved.data !== true) throw new Error('The V2 profile update was not confirmed by the database.');
   const refreshed = await getStudentProfile(id, current, user);
   return { ...refreshed, profileLinksAvailable: true };
 }

@@ -1,4 +1,5 @@
 import type { ChatConversation, ChatMessage } from '../../../types/index';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireSupabase } from '../supabase';
 import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '../../v2/profile/v2ProfileDirectoryRepository';
@@ -8,8 +9,10 @@ export type ChatRequest = {
   status: 'pending' | 'accepted' | 'declined' | 'cancelled'; created_at: string; conversation_id: string | null;
 };
 
-// V2 currently has no verified secure request/send/read/block RPC contract.
-export const chatRequestsEnabled = false;
+// Request mutations are guarded by authenticated V2 RPCs. Keep this single
+// capability flag so the UI cannot offer an operation before the contract is
+// available in the connected database.
+export const chatRequestsEnabled = true;
 
 function displayName(profile?: Partial<V2DirectoryProfile>) {
   return [profile?.first_name, profile?.middle_name, profile?.last_name]
@@ -31,10 +34,6 @@ async function requireMembership(v2: ReturnType<typeof v2ReadRepository.schema>,
     .eq('user_id', userId).eq('conversation_id', conversationId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error('This conversation is unavailable to your account.');
-}
-
-function unavailable(operation: string): never {
-  throw new Error(`${operation} is unavailable in V2 until a secure authorized database contract is deployed and verified.`);
 }
 
 export const chatService = {
@@ -59,13 +58,14 @@ export const chatService = {
     return rows.map((row) => {
       const otherIds = members.filter((member) => member.conversation_id === row.id && member.user_id !== user.id).map((member) => member.user_id);
       const isDirect = (row.conversation_type || row.kind) === 'direct';
-      const peerId = isDirect ? otherIds[0] || (row.direct_member_low === user.id ? row.direct_member_high : row.direct_member_low) : undefined;
+      const peerId = isDirect ? otherIds[0] || (row.direct_member_low === user.id ? row.direct_member_high : row.direct_member_low) || undefined : undefined;
       const peer = peerId ? profiles.get(peerId) : undefined;
       return {
         id: row.id,
         name: isDirect ? displayName(peer) : row.title || 'Group conversation',
         avatar: peer?.avatar_url || '',
         type: isDirect ? 'direct' as const : 'team' as const,
+        peerId,
         lastMessage: row.last_message_preview || '',
         lastMessageTime: row.last_message_at || row.created_at,
         // The V2 contract does not provide a verified unread aggregate.
@@ -110,7 +110,7 @@ export const chatService = {
     const { data, error } = await v2.from('conversation_requests').select('id')
       .eq('status', 'pending').or(`and(requester_id.eq.${user.id},recipient_id.eq.${otherAuthId}),and(requester_id.eq.${otherAuthId},recipient_id.eq.${user.id})`).limit(1);
     if (error) throw error;
-    return data?.length ? 'pending' : 'unavailable';
+    return data?.length ? 'pending' : 'available';
   },
 
   async existingConversation(otherAuthId: string): Promise<string | null> {
@@ -124,8 +124,20 @@ export const chatService = {
     return match.data?.id ?? null;
   },
 
-  async startOrRequest(_otherAuthId: string, _message: string): Promise<{ kind: 'conversation'; conversationId: string } | { kind: 'pending' } | { kind: 'request'; requestId: string }> { return unavailable('Starting a conversation'); },
-  async createRequest(_otherAuthId: string, _message: string): Promise<string> { return unavailable('Creating a message request'); },
+  async startOrRequest(otherAuthId: string, message: string): Promise<{ kind: 'conversation'; conversationId: string } | { kind: 'pending' } | { kind: 'request'; requestId: string }> {
+    const existing = await this.existingConversation(otherAuthId);
+    if (existing) return { kind: 'conversation', conversationId: existing };
+    const pending = await this.pendingRequestWith(otherAuthId);
+    if (pending) return { kind: 'pending' };
+    return { kind: 'request', requestId: await this.createRequest(otherAuthId, message) };
+  },
+  async createRequest(otherAuthId: string, message: string): Promise<string> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('create_message_request', { p_recipient_id: otherAuthId, p_introductory_message: message.trim() || undefined });
+    if (error) throw error;
+    if (typeof data !== 'string') throw new Error('The database did not confirm the message request.');
+    return data;
+  },
   async requests(): Promise<{ received: ChatRequest[]; sent: ChatRequest[] }> {
     const { user, v2 } = await currentUser();
     const { data, error } = await v2.from('conversation_requests')
@@ -159,11 +171,35 @@ export const chatService = {
     return data?.introductory_message || null;
   },
 
-  async respond(_requestId: string, _decision: 'accepted' | 'declined'): Promise<string | null> { return unavailable('Reviewing a message request'); },
-  async cancelRequest(_requestId: string): Promise<void> { return unavailable('Cancelling a message request'); },
-  async requestPreference(): Promise<boolean> { return false; },
-  async setRequestPreference(_enabled: boolean): Promise<void> { return unavailable('Changing message request preferences'); },
-  async blockUser(_targetUserId: string): Promise<void> { return unavailable('Blocking a messaging user'); },
+  async respond(requestId: string, decision: 'accepted' | 'declined'): Promise<string | null> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('review_message_request', { p_request_id: requestId, p_accept: decision === 'accepted' });
+    if (error) throw error;
+    if (decision === 'accepted' && typeof data !== 'string') throw new Error('The request was not accepted by the database. Please refresh and try again.');
+    return decision === 'accepted' ? data : null;
+  },
+  async cancelRequest(requestId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('cancel_message_request', { p_request_id: requestId });
+    if (error) throw error;
+    if (data !== true) throw new Error('This message request is no longer pending.');
+  },
+  async requestPreference(): Promise<boolean> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('get_chat_request_preference');
+    if (error) throw error;
+    return data !== false;
+  },
+  async setRequestPreference(enabled: boolean): Promise<void> {
+    const { v2 } = await currentUser();
+    const { error } = await v2.rpc('set_chat_request_preference', { p_enabled: enabled });
+    if (error) throw error;
+  },
+  async blockUser(targetUserId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const { error } = await v2.rpc('block_user', { p_blocked_id: targetUserId });
+    if (error) throw error;
+  },
 
   async members(conversationId: string): Promise<{ id: string; name: string; avatar: string }[]> {
     const { user, v2 } = await currentUser();
@@ -178,18 +214,81 @@ export const chatService = {
   async messages(conversationId: string, before?: { createdAt: string; id: string }): Promise<ChatMessage[]> {
     const { user, v2 } = await currentUser();
     await requireMembership(v2, user.id, conversationId);
-    let query = v2.from('messages').select('id,conversation_id,sender_id,body,created_at')
+    let query = v2.from('messages').select('id,conversation_id,sender_id,body,created_at,edited_at,deleted_at')
       .eq('conversation_id', conversationId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50);
     if (before) query = query.or(`created_at.lt.${before.createdAt},and(created_at.eq.${before.createdAt},id.lt.${before.id})`);
     const { data, error } = await query;
     if (error) throw error;
     const rows = [...(data || [])].reverse();
-    const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds([...new Set(rows.map((row) => row.sender_id))]);
+    const actionDb = v2 as unknown as SupabaseClient;
+    const messageIds = rows.map((row) => row.id);
+    const [profiles, hidden, stars, pins, reactions] = await Promise.all([
+      v2ProfileDirectoryRepository.byAuthOrProfileIds([...new Set(rows.map((row) => row.sender_id))]),
+      messageIds.length ? actionDb.from('message_user_deletions').select('message_id').eq('user_id', user.id).in('message_id', messageIds) : Promise.resolve({ data: [], error: null }),
+      messageIds.length ? actionDb.from('message_stars').select('message_id').eq('user_id', user.id).in('message_id', messageIds) : Promise.resolve({ data: [], error: null }),
+      messageIds.length ? actionDb.from('message_pins').select('message_id').in('message_id', messageIds) : Promise.resolve({ data: [], error: null }),
+      messageIds.length ? actionDb.from('message_reactions').select('message_id,user_id,reaction').in('message_id', messageIds) : Promise.resolve({ data: [], error: null }),
+    ]);
+    for (const result of [hidden, stars, pins, reactions]) if (result.error) throw result.error;
+    const hiddenIds = new Set((hidden.data || []).map((row: { message_id: string }) => row.message_id));
+    const starredIds = new Set((stars.data || []).map((row: { message_id: string }) => row.message_id));
+    const pinnedIds = new Set((pins.data || []).map((row: { message_id: string }) => row.message_id));
+    const reactionRows = reactions.data || [];
     return rows.map((row) => ({
       id: row.id, conversationId: row.conversation_id, senderId: row.sender_id,
       senderName: displayName(profiles.get(row.sender_id)), senderAvatar: profiles.get(row.sender_id)?.avatar_url || '',
-      text: row.body, timestamp: row.created_at, isCurrentUser: row.sender_id === user.id,
-    }));
+      text: hiddenIds.has(row.id) ? 'Message deleted for you' : row.deleted_at ? 'This message was deleted' : row.body,
+      timestamp: row.created_at, isCurrentUser: row.sender_id === user.id,
+      editedAt: row.edited_at || undefined, deletedAt: row.deleted_at || undefined, isDeleted: Boolean(row.deleted_at),
+      isStarred: starredIds.has(row.id), isPinned: pinnedIds.has(row.id),
+      reactions: [...new Set(reactionRows.map((item: { reaction: string }) => item.reaction))].map((reaction) => {
+        const matching = reactionRows.filter((item: { reaction: string }) => item.reaction === reaction);
+        return { reaction, count: matching.length, reacted: matching.some((item: { user_id: string }) => item.user_id === user.id) };
+      }),
+    })).filter((message) => !hiddenIds.has(message.id));
+  },
+
+  async editMessage(messageId: string, body: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const actionDb = v2 as unknown as SupabaseClient;
+    const { data, error } = await actionDb.rpc('edit_message', { p_message_id: messageId, p_body: body.trim() });
+    if (error) throw error;
+    if (data !== true) throw new Error('This message could not be edited.');
+  },
+  async deleteMessageForEveryone(messageId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const actionDb = v2 as unknown as SupabaseClient;
+    const { data, error } = await actionDb.rpc('delete_message_for_everyone', { p_message_id: messageId });
+    if (error) throw error;
+    if (data !== true) throw new Error('This message could not be deleted for everyone.');
+  },
+  async deleteMessageForMe(messageId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const actionDb = v2 as unknown as SupabaseClient;
+    const { data, error } = await actionDb.rpc('delete_message_for_me', { p_message_id: messageId });
+    if (error) throw error;
+    if (data !== true) throw new Error('This message could not be deleted for you.');
+  },
+  async toggleMessageStar(messageId: string): Promise<boolean> {
+    const { v2 } = await currentUser();
+    const actionDb = v2 as unknown as SupabaseClient;
+    const { data, error } = await actionDb.rpc('toggle_message_star', { p_message_id: messageId });
+    if (error) throw error;
+    return data === true;
+  },
+  async toggleMessagePin(messageId: string): Promise<boolean> {
+    const { v2 } = await currentUser();
+    const actionDb = v2 as unknown as SupabaseClient;
+    const { data, error } = await actionDb.rpc('toggle_message_pin', { p_message_id: messageId });
+    if (error) throw error;
+    return data === true;
+  },
+  async toggleMessageReaction(messageId: string, reaction: string): Promise<boolean> {
+    const { v2 } = await currentUser();
+    const actionDb = v2 as unknown as SupabaseClient;
+    const { data, error } = await actionDb.rpc('toggle_message_reaction', { p_message_id: messageId, p_reaction: reaction });
+    if (error) throw error;
+    return data === true;
   },
 
   async sendMessage(conversationId: string, body: string, clientMessageId?: string): Promise<{ id: string; timestamp: string }> {
@@ -207,7 +306,12 @@ export const chatService = {
     if (typeof result?.id !== 'string' || typeof result.created_at !== 'string') throw new Error('The database did not confirm the message.');
     return { id: result.id, timestamp: result.created_at };
   },
-  async markRead(_conversationId: string, _messageId: string): Promise<void> { return unavailable('Updating message read status'); },
+  async markRead(conversationId: string, messageId: string): Promise<void> {
+    const { v2 } = await currentUser();
+    const { data, error } = await v2.rpc('mark_conversation_read', { p_conversation_id: conversationId, p_message_id: messageId });
+    if (error) throw error;
+    if (data !== true) throw new Error('This conversation is unavailable to your account.');
+  },
 
   async readReceipts(conversationId: string) {
     const { user, v2 } = await currentUser();
@@ -277,7 +381,22 @@ export const chatService = {
       if (channel) void db.removeChannel(channel);
     };
   },
-  subscribeRequests(_userId: string, _refresh: () => void) { return () => {}; },
+  subscribeRequests(userId: string, refresh: () => void) {
+    const db = requireSupabase();
+    let active = true;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    const startFallback = () => { if (!fallback) fallback = setInterval(() => { if (active) refresh(); }, 15000); };
+    const stopFallback = () => { if (fallback) clearInterval(fallback); fallback = undefined; };
+    const channel = db.channel(`chat-requests:${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'studos_v2', table: 'conversation_requests', filter: `recipient_id=eq.${userId}` }, () => { if (active) refresh(); })
+      .on('postgres_changes', { event: '*', schema: 'studos_v2', table: 'conversation_requests', filter: `requester_id=eq.${userId}` }, () => { if (active) refresh(); })
+      .subscribe((status, error) => {
+        if (!active) return;
+        if (status === 'SUBSCRIBED') { stopFallback(); refresh(); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { startFallback(); if (__DEV__) console.warn('[STUDOS chat] Request realtime unavailable; using periodic refresh.', error); }
+      });
+    return () => { active = false; stopFallback(); void db.removeChannel(channel); };
+  },
   subscribeMessages(conversationId: string, onMessage: () => void, onStatus?: (status: string, error?: Error) => void, onReceipt?: () => void) {
     const db = requireSupabase();
     let active = true;

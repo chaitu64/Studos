@@ -27,13 +27,25 @@ async def read_owner_portfolio(
 
 
 @router.patch("/details", response_model=ApiResponse[dict[str, bool]])
-async def update_portfolio_details(payload: PortfolioDetailsUpdate, request: Request, user: AuthenticatedUser = Depends(authenticated_user)):
-    request.app.state.portfolio.update_details(payload)
+async def update_portfolio_details(
+    payload: PortfolioDetailsUpdate,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticated_user),
+    gateway: SupabaseGateway = Depends(get_supabase_gateway),
+) -> ApiResponse[dict[str, bool]]:
+    await request.app.state.portfolio.update_details(gateway, user, payload)
+    return ApiResponse(data={"saved": True}, meta=Meta(request_id=request.state.request_id))
 
 
 @router.post("/projects", response_model=ApiResponse[dict[str, bool]])
-async def create_featured_project(payload: FeaturedProjectWrite, request: Request, user: AuthenticatedUser = Depends(authenticated_user)):
-    request.app.state.portfolio.create_project(payload)
+async def create_featured_project(
+    payload: FeaturedProjectWrite,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticated_user),
+    gateway: SupabaseGateway = Depends(get_supabase_gateway),
+) -> ApiResponse[dict[str, bool]]:
+    await request.app.state.portfolio.create_project(gateway, user, payload)
+    return ApiResponse(data={"saved": True}, meta=Meta(request_id=request.state.request_id))
 
 
 @router.patch("/projects/{project_id}", response_model=ApiResponse[dict[str, bool]])

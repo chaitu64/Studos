@@ -1,15 +1,27 @@
 import { requireSupabase, supabaseProjectRef } from '../supabase';
 import { Platform } from 'react-native';
-import * as Linking from 'expo-linking';
 import { parseAuthCallbackUrl } from './authCallbackUrl';
 
 export type SignupInput = { email: string; password: string; first_name?: string; middle_name?: string; last_name?: string; college?: string; degree?: string; branch?: string; study_year?: number; graduation_year?: number; bio?: string; phone_number?: string; skills?: string[]; interests?: string[]; github_url?: string; linkedin_url?: string; portfolio_url?: string };
 
-export const getAuthCallbackUrl = () => Linking.createURL('auth-callback');
-export const getPasswordRecoveryUrl = () => Linking.createURL('reset-password');
+const nativeRouteUrl = (route: 'auth-callback' | 'reset-password') => `studos://${route}`;
+
+const webRouteUrl = (route: 'auth-callback' | 'reset-password') => {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}/${route}`;
+  }
+  // Expo Go can generate a temporary exp:// URL containing the current LAN
+  // address and port. That URL is not a reliable email redirect and usually
+  // is not allow-listed in Supabase.
+  return nativeRouteUrl(route);
+};
+
+export const getAuthCallbackUrl = () => webRouteUrl('auth-callback');
+export const getPasswordRecoveryUrl = () => webRouteUrl('reset-password');
 
 const oauthExchanges = new Map<string, ReturnType<ReturnType<typeof requireSupabase>['auth']['exchangeCodeForSession']>>();
 const callbackRequests = new Map<string, Promise<AuthCallbackOutcome>>();
+const authCallbackParams = ['code', 'access_token', 'refresh_token', 'token_hash', 'type', 'error', 'error_code', 'error_description', 'error_message', 'email'] as const;
 
 type AuthErrorDetails = { code?: string; status?: number; message?: string; name?: string };
 const redactAuthMessage = (message: string) => message
@@ -45,10 +57,10 @@ export function authErrorMessage(error: unknown, fallback: string) {
     return 'Use a password with at least 8 characters, including a lowercase letter, an uppercase letter, and a number.';
   }
   if (/error sending confirmation email/i.test(message)) {
-    return 'STUDOS could not send the confirmation email. Check the email server settings, then try resending. If an account was created, it must be confirmed before you can log in.';
+    return 'Supabase could not send a confirmation email. Disable email confirmation in your Supabase Authentication settings to allow sign-in without verification, or configure email delivery.';
   }
-  if (/email_not_confirmed|user_not_confirmed/i.test(code)) {
-    return 'This account still needs email confirmation. Check your inbox or request another confirmation email.';
+  if (/email_not_confirmed|user_not_confirmed|email_not_verified/i.test(code)) {
+    return 'Email confirmation is still enabled in Supabase. Disable it in your project Authentication settings to sign in without verification.';
   }
   if (/otp_expired|access_denied|token_not_found|invalid_token/i.test(`${code} ${message}`)
     || /expired|already been used|invalid.*link|link.*invalid/i.test(message)) {
@@ -118,7 +130,11 @@ export const authService = {
     return result;
   },
   resendVerification: async (email: string) => {
-    const result = await requireSupabase().auth.resend({ type: 'signup', email: email.trim().toLowerCase() });
+    const result = await requireSupabase().auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: getAuthCallbackUrl() },
+    });
     logAuthError('resendSignupConfirmation', result.error);
     return result;
   },
@@ -137,13 +153,32 @@ const fingerprint = (value: string) => {
 };
 
 export function processAuthCallbackUrl(rawUrl: string): Promise<AuthCallbackOutcome> {
-  const key = fingerprint(rawUrl);
+  // The root Linking listener receives the original URL while the
+  // /auth-callback route rebuilds it from route params. Supabase verification
+  // tokens are one-time use, so those two equivalent URLs must share a key.
+  const key = fingerprint(normalizeAuthCallbackUrl(rawUrl));
   const existing = callbackRequests.get(key);
   if (existing) return existing;
   const request = processAuthCallbackUrlOnce(rawUrl);
   callbackRequests.set(key, request);
   while (callbackRequests.size > 32) callbackRequests.delete(callbackRequests.keys().next().value!);
   return request;
+}
+
+function normalizeAuthCallbackUrl(rawUrl: string) {
+  try {
+    const url = new URL(rawUrl);
+    const values = new URLSearchParams();
+    const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+    for (const key of authCallbackParams) {
+      const value = url.searchParams.get(key) || hash.get(key);
+      if (value) values.set(key, value);
+    }
+    values.sort();
+    return `${url.protocol}//${url.host}${url.pathname}?${values.toString()}`;
+  } catch {
+    return rawUrl;
+  }
 }
 
 async function processAuthCallbackUrlOnce(rawUrl: string): Promise<AuthCallbackOutcome> {
@@ -162,12 +197,11 @@ async function processAuthCallbackUrlOnce(rawUrl: string): Promise<AuthCallbackO
   }
 
   try {
-    if (code) {
-      const { error } = await authService.completeOAuthSignIn(code);
-      if (error) throw error;
-      return { status: 'success', method: 'code' };
-    }
-
+    // Supabase email links can contain both a redirect code and a one-time
+    // token hash. The token hash is the credential for signup/recovery
+    // verification, while the code is the PKCE credential used by OAuth.
+    // Prefer the explicit token hash so an email link is not incorrectly sent
+    // through the OAuth code-exchange path.
     if (tokenHash) {
       const allowedTypes = ['signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email'] as const;
       if (!allowedTypes.includes(type as (typeof allowedTypes)[number])) {
@@ -176,6 +210,12 @@ async function processAuthCallbackUrlOnce(rawUrl: string): Promise<AuthCallbackO
       const { error } = await requireSupabase().auth.verifyOtp({ type: type as (typeof allowedTypes)[number], token_hash: tokenHash });
       if (error) throw error;
       return { status: 'success', method: 'token_hash' };
+    }
+
+    if (code) {
+      const { error } = await authService.completeOAuthSignIn(code);
+      if (error) throw error;
+      return { status: 'success', method: 'code' };
     }
 
     if (accessToken && refreshToken) {

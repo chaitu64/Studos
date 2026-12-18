@@ -162,6 +162,12 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   isCurrentUser: boolean;
+  editedAt?: string;
+  deletedAt?: string;
+  isDeleted?: boolean;
+  isStarred?: boolean;
+  isPinned?: boolean;
+  reactions?: { reaction: string; count: number; reacted: boolean }[];
   replyTo?: {
     id: string;
     senderName: string;
@@ -174,6 +180,7 @@ export interface ChatConversation {
   name: string;
   avatar: string;
   type: 'direct' | 'team' | 'idea' | 'match';
+  peerId?: string;
   lastMessage: string;
   lastMessageTime: string;
   /** Undefined when the active messaging backend does not expose an authorized aggregate. */

@@ -100,17 +100,6 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
         sessionRef.current?.user.id ?? null,
       );
       try {
-        const provider = String(user.app_metadata?.provider || '');
-        if (!user.email_confirmed_at && provider !== 'google') {
-          if (isCurrentRequest()) {
-            profileResolvedUserIdRef.current = user.id;
-            setProfileResolvedUserId(user.id);
-            setProfileError(null);
-            setProfileRouteState('incomplete');
-          }
-          return;
-        }
-
         const loadedProfile = await getStudentProfile(user.id, authIdentityProfile(user), user);
         if (!isCurrentRequest()) return;
         profileResolvedUserIdRef.current = user.id;
@@ -215,7 +204,8 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
         }
       });
     const linking = Linking.addEventListener('url', ({ url }) => handleAuthUrl(url));
-    void Linking.getInitialURL().then((url) => handleAuthUrl(url ?? null)).catch(() => {
+    const browserUrl = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.href : null;
+    void Linking.getInitialURL().then((url) => handleAuthUrl(url ?? browserUrl)).catch(() => {
       if (active) setAuthError('The authentication link could not be opened. Return to login and try again.');
     });
     return () => {
@@ -239,11 +229,6 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
       return;
     }
     if (first === 'auth-callback' || first === 'reset-password') return;
-    const provider = String(session.user.app_metadata?.provider || '');
-    if (!session.user.email_confirmed_at && provider !== 'google') {
-      if (first !== 'verify-email') router.replace({ pathname: '/verify-email', params: { email: session.user.email || '' } });
-      return;
-    }
     if (profileRouteState === 'loading' || profileRouteState === 'unloaded') return;
     if (profileRouteState === 'incomplete') {
       if (first !== 'onboarding') router.replace('/onboarding');

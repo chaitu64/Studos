@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '@/components/navigation/Header';
 import { HomeFeedItem } from '@/features/home/components/HomeFeedItem';
@@ -92,7 +92,7 @@ export default function V2ContentDetail() {
     <Header />
     <ScrollView contentContainerStyle={{ width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 32 }}>
       {routeLoading ? <ActivityIndicator color={Colors.primary} /> : error ? <Text accessibilityRole="alert" style={{ color: Colors.textPrimary }}>{error}</Text> : item ? <>
-        <HomeFeedItem entry={toV2HomeEntry(item)} onOpen={() => {}} onAuthor={() => {}} />
+        <HomeFeedItem entry={toV2HomeEntry(item)} onOpen={() => {}} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)} />
         <V2CommentThread contentId={item.content.id} />
         {item.content.content_type === 'problem' && item.problem ? <V2ProblemSolutions problemId={item.content.id} ownerId={item.content.author_id} acceptedSolutionId={item.problem.accepted_solution_id} resolutionStatus={item.problem.resolution_status} /> : null}
         {item.content.content_type === 'idea' && idea ? <IdeaDetails idea={idea}/> : null}
