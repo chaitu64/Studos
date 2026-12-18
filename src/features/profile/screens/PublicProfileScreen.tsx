@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
@@ -26,6 +26,8 @@ import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileReposi
 import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
 import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
 import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
+import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
+import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 
 const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
 const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -47,6 +49,9 @@ export default function StudentPortfolioScreen() {
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [followState, setFollowState] = useState<FollowState | null>(null);
+  const [privatePreview, setPrivatePreview] = useState<{ auth_user_id: string; first_name: string; middle_name: string | null; last_name: string; college: string | null; branch: string | null; degree: string | null; avatar_url: string | null } | null>(null);
+  const [postCount, setPostCount] = useState<number | null>(null);
+  const [muted, setMuted] = useState(false);
   const [v2PageLoading, setV2PageLoading] = useState<string | null>(null);
   const pageRequests = useRef(new Set<string>());
   const loadRequest = useRef(0);
@@ -56,6 +61,22 @@ export default function StudentPortfolioScreen() {
     if (!id || (type !== 'real' && type !== 'demo')) { setError('This student profile link is invalid.'); setLoading(false); return; }
     setError('');
     try {
+      if (type === 'real' && id !== user.id) {
+        const { data: canViewProfile, error: visibilityError } = await v2ReadRepository.schema().rpc('can_view_profile', { p_user_id: id });
+        if (visibilityError) throw visibilityError;
+        if (canViewProfile !== true) {
+          const { data: preview, error: previewError } = await v2ReadRepository.schema().rpc('read_profile_preview', { p_user_id: id });
+          if (previewError) throw previewError;
+          const row = preview?.[0];
+          if (!row) throw new Error('This profile is private or unavailable.');
+          setPrivatePreview(row);
+          setData(null);
+          const state = await v2FollowService.state(id);
+          if (requestId === loadRequest.current) { setFollowState(state); setFollowing(state.isFollowing); }
+          return;
+        }
+        setPrivatePreview(null);
+      }
       const result = await studentDirectoryService.portfolio({ type, id } as StudentIdentity);
       if (requestId !== loadRequest.current) return;
       setData(result);
@@ -63,17 +84,33 @@ export default function StudentPortfolioScreen() {
       if (requestId !== loadRequest.current) return;
       setError(cause instanceof Error ? cause.message : 'Could not load this profile.');
     } finally { if (requestId === loadRequest.current) { setLoading(false); setRefreshing(false); } }
-  }, [id, type]);
+  }, [id, type, user.id]);
 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
   useEffect(() => subscribeStudyResourceChanges(() => { void load(); }), [load]);
   useEffect(() => {
     const targetUserId = data?.profile.authUserId || id;
-    if (!targetUserId || type !== 'real' || targetUserId === user.id) return;
+    if (!targetUserId || type !== 'real') return;
     let active = true;
-    void v2FollowService.state(targetUserId).then((state) => { if (active) { setFollowState(state); setFollowing(state.isFollowing); } }).catch(() => { if (active) setFollowState(null); });
+    void Promise.all([
+      v2FollowService.state(targetUserId),
+      v2ReadRepository.schema().from('contents').select('id', { count: 'exact', head: true }).eq('author_id', targetUserId).eq('status', 'published').is('deleted_at', null),
+    ]).then(([state, posts]) => {
+      if (posts.error) throw posts.error;
+      if (active) { setFollowState(state); setFollowing(state.isFollowing); setPostCount(posts.count ?? 0); }
+    }).catch(() => { if (active) { setFollowState(null); setPostCount(null); } });
     return () => { active = false; };
   }, [data?.profile.authUserId, id, type, user.id]);
+  useEffect(() => {
+    const targetUserId = data?.profile.authUserId;
+    if (!targetUserId || type !== 'real' || targetUserId === user.id) return;
+    let active = true;
+    void (async () => {
+      try { const { data: row } = await v2ReadRepository.schema().from('user_mutes').select('muted_id').eq('user_id', user.id).eq('muted_id', targetUserId).maybeSingle(); if (active) setMuted(Boolean(row)); }
+      catch { if (active) setMuted(false); }
+    })();
+    return () => { active = false; };
+  }, [data?.profile.authUserId, type, user.id]);
 
 
   const messageStudent = async () => {
@@ -89,13 +126,47 @@ export default function StudentPortfolioScreen() {
   };
 
   const toggleFollow = async () => {
-    if (!data || type !== 'real' || data.profile.id === user.id || followBusy) return;
+    const targetId = data?.profile.authUserId || privatePreview?.auth_user_id;
+    if (!targetId || type !== 'real' || targetId === user.id || followBusy) return;
     setFollowBusy(true);
     try {
-      const next = await v2FollowService.setFollowing(data.profile.authUserId, !following);
+      const next = await v2FollowService.setFollowing(targetId, followState?.followStatus !== 'following' && followState?.followStatus !== 'requested');
       setFollowState(next); setFollowing(next.isFollowing);
     } catch (cause) { Alert.alert('Could not update follow', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setFollowBusy(false); }
+  };
+
+  const shareProfile = async () => {
+    if (!data) return;
+    const url = typeof window !== 'undefined' ? `${window.location.origin}/student/real/${data.profile.authUserId}` : `studos://student/real/${data.profile.authUserId}`;
+    try { await Share.share({ message: `${data.profile.name} on STUDOS: ${url}`, url }); }
+    catch (cause) { Alert.alert('Could not share profile', cause instanceof Error ? cause.message : 'Please try again.'); }
+  };
+
+  const reportStudent = () => {
+    if (!data || type !== 'real' || data.profile.authUserId === user.id) return;
+    Alert.alert('Report this student', 'Your report is sent privately to the StudOS moderation team.', [
+      ...(['spam', 'harassment', 'impersonation', 'inappropriate', 'other'] as const).map(reason => ({ text: reason[0].toUpperCase() + reason.slice(1), onPress: () => {
+        void (async () => {
+          try { const { error } = await v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'user', p_target_id: data.profile.authUserId, p_reason: reason }); if (error) throw error; Alert.alert('Report sent', 'Thank you for helping keep StudOS safe.'); }
+          catch (cause) { Alert.alert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.'); }
+        })();
+      } })),
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const showStudentActions = () => {
+    if (!data || type !== 'real' || data.profile.authUserId === user.id) return;
+    Alert.alert(data.profile.name, 'Choose an action for this student.', [
+      { text: muted ? 'Unmute' : 'Mute', onPress: () => { const next = !muted; setMuted(next); void v2ProfileManagementRepository.setMute(data.profile.authUserId, next).catch(cause => { setMuted(!next); Alert.alert('Mute setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }); } },
+      { text: 'Report', onPress: reportStudent },
+      { text: 'Block', style: 'destructive', onPress: () => Alert.alert('Block this student?', 'They will be blocked from interacting with you where supported.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(data.profile.authUserId).then(() => { Alert.alert('Student blocked', 'This student has been blocked.'); safeBack(); }).catch(cause => Alert.alert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
+      ]) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const openLink = (kind: 'github' | 'linkedin' | 'portfolio', value?: string) => {
@@ -180,15 +251,20 @@ export default function StudentPortfolioScreen() {
   const openResource = (item: any) => router.push(resourceReaderRoute(item));
 
   if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><ActivityIndicator color={Colors.primary}/></View></SafeAreaView>;
+  if (!data && privatePreview) {
+    const name = [privatePreview.first_name, privatePreview.middle_name, privatePreview.last_name].filter(Boolean).join(' ') || 'StudOS student';
+    const requested = followState?.followStatus === 'requested';
+    return <SafeAreaView style={styles.safe} edges={['top']}><ScrollView contentContainerStyle={styles.content}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.brand}>STUDOS</Text><View style={{ width: 22 }}/></View><View style={styles.privatePreview}><Avatar uri={privatePreview.avatar_url || undefined} name={name} size={76}/><Text style={styles.name}>{name}</Text><Text style={styles.academic}>{[privatePreview.college, privatePreview.degree, privatePreview.branch].filter(Boolean).join(' · ')}</Text><Ionicons name="lock-closed-outline" size={24} color={Colors.primary}/><Text style={styles.errorTitle}>Private account</Text><Text style={styles.body}>Send a follow request to see this student’s profile and portfolio.</Text><Pressable accessibilityRole="button" disabled={followBusy} onPress={() => void toggleFollow()} style={styles.privateFollowButton}><Text style={styles.retryText}>{followBusy ? 'Updating…' : requested ? 'Requested · Cancel' : 'Request to follow'}</Text></Pressable></View></ScrollView></SafeAreaView>;
+  }
   if (!data) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable></View><View style={styles.errorBox}><Text style={styles.errorTitle}>Profile unavailable</Text><Text style={styles.body}>{error || 'Try again in a moment.'}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable></View></SafeAreaView>;
 
   const { profile } = data;
   const isSelf = type === 'real' && profile.id === user.id;
+  const connectionRoute = (tab: 'followers' | 'following') => router.push({ pathname: '/profile/connections', params: { userId: profile.authUserId, tab } } as never);
   const profileStats = [
-    { label: 'Projects', value: data.activity.Builds.length, icon: 'code-slash-outline' as const },
-    { label: 'Ideas', value: data.activity.Ideas.length, icon: 'bulb-outline' as const },
-    { label: 'Achievements', value: data.activity.Achievements.length, icon: 'ribbon-outline' as const },
-    { label: 'Activities', value: new Map(Object.values(data.activity).flat().map((item) => [`${item.kind}:${item.id}`, item])).size, icon: 'stats-chart-outline' as const },
+    { label: 'Posts', value: postCount ?? '—', icon: 'albums-outline' as const, onPress: () => { setSection('contributions'); setActiveTab('Stories'); } },
+    { label: 'Followers', value: followState?.followerCount ?? '—', icon: 'people-outline' as const, onPress: () => connectionRoute('followers') },
+    { label: 'Following', value: followState?.followingCount ?? '—', icon: 'person-add-outline' as const, onPress: () => connectionRoute('following') },
   ];
   const socials = [
     { kind: 'linkedin' as const, label: 'LinkedIn', value: profile.linkedinUrl, icon: 'logo-linkedin' as const },
@@ -207,7 +283,7 @@ export default function StudentPortfolioScreen() {
     >
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10} style={styles.backButton}><Ionicons name="chevron-back" size={20} color={Colors.textPrimary}/><Text style={styles.backText}>Students</Text></Pressable>
-        <View style={styles.brandActions}><Text style={styles.brand}>STUDOS</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile' as never)} style={styles.editButton}><Text style={styles.editText}>Edit profile</Text></Pressable> : null}</View>
+        <View style={styles.brandActions}><Text style={styles.brand}>STUDOS</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile' as never)} style={styles.editButton}><Text style={styles.editText}>Edit profile</Text></Pressable> : type === 'real' ? <><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} hitSlop={8}><Ionicons name="share-outline" size={19} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" accessibilityLabel="More student actions" onPress={showStudentActions} hitSlop={8}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textPrimary}/></Pressable></> : null}</View>
       </View>
 
       <View style={styles.hero}>
@@ -221,12 +297,11 @@ export default function StudentPortfolioScreen() {
       </View>
 
       <View style={styles.statsGrid} accessibilityLabel="Profile statistics">
-        {profileStats.map((stat) => <View key={stat.label} accessible accessibilityLabel={`${stat.value} ${stat.label}`} style={styles.statCard}>
+        {profileStats.map((stat) => <Pressable key={stat.label} accessibilityRole="button" accessibilityLabel={`${stat.value} ${stat.label}`} onPress={stat.onPress} style={styles.statCard}>
           <View style={styles.statIcon}><Ionicons name={stat.icon} size={16} color={Colors.primary}/></View>
           <View style={styles.statCopy}><Text style={styles.statValue}>{stat.value}</Text><Text style={styles.statLabel}>{stat.label}</Text></View>
-        </View>)}
+        </Pressable>)}
       </View>
-      {followState ? <Text style={{ color: Colors.textMuted, fontSize: 11, marginTop: -5 }}>{followState.followerCount} followers · {followState.followingCount} following</Text> : null}
 
       {profile.shortBio?.trim() ? <Text style={styles.bio}>{profile.shortBio.trim()}</Text> : null}
       {profile.skills.length ? <View style={styles.profileSection}><Text style={styles.sectionHeading}>Skills</Text><View style={styles.chips}>{profile.skills.map((skill) => <Text key={skill} style={styles.skillChip}>{skill}</Text>)}</View></View> : null}
@@ -309,12 +384,14 @@ function PublicActivityItem({ item, viewerId, onOpen, onRefresh }: { item: Stude
 }
 
 const styles = StyleSheet.create({
+  privatePreview: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 28, minHeight: 420 },
+  privateFollowButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, borderRadius: 10, backgroundColor: Colors.primarySubtle },
   analyticsNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.card },
   safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingTop: 8, paddingBottom: 30, gap: 12 },
   topBar: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, backButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 3 }, backText: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.semiBold }, brandActions: { flexDirection: 'row', alignItems: 'center', gap: 12 }, brand: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.bold, letterSpacing: 1.1 },
   editButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, editText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
   hero: { flexDirection: 'row', alignItems: 'flex-start', gap: 13, padding: 14, borderRadius: BorderRadius.lg, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border }, identity: { flex: 1, minWidth: 0, gap: 5 }, name: { color: Colors.textPrimary, fontSize: 19, lineHeight: 23, fontWeight: Typography.bold }, academic: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 }, teamBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: Colors.primarySubtle }, teamBadgeText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold }, messageButton: { minHeight: 34, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, paddingHorizontal: 10, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border }, messageText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }, statCard: { width: '48%', minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 11, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surface }, statIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: Colors.primarySubtle }, statCopy: { flex: 1, gap: 2 }, statValue: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold, fontVariant: ['tabular-nums'] }, statLabel: { color: Colors.textMuted, fontSize: 10, lineHeight: 14 },
+  statsGrid: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', gap: 6 }, statCard: { flex: 1, minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 7, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surface }, statIcon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: Colors.primarySubtle }, statCopy: { flex: 1, gap: 2, minWidth: 0 }, statValue: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.bold, fontVariant: ['tabular-nums'] }, statLabel: { color: Colors.textMuted, fontSize: 9, lineHeight: 13 },
   bio: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 }, profileSection: { gap: 6 }, sectionHeading: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.semiBold }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, skillChip: { overflow: 'hidden', color: Colors.textSecondary, backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: 30, paddingHorizontal: 9, paddingVertical: 5, fontSize: 11 }, interestChip: { overflow: 'hidden', color: Colors.primary, backgroundColor: Colors.primarySubtle, borderRadius: 30, paddingHorizontal: 9, paddingVertical: 5, fontSize: 11 },
   socials: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, social: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, socialText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, sectionTabs: { flexDirection: 'row', gap: 22, borderBottomWidth: 1, borderBottomColor: Colors.border }, sectionTab: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 2, borderBottomColor: 'transparent', paddingHorizontal: 2 }, sectionTabActive: { borderBottomColor: Colors.primary }, sectionTabText: { color: Colors.textMuted, fontSize: 12, fontWeight: Typography.medium }, sectionTabTextActive: { color: Colors.textPrimary, fontWeight: Typography.semiBold }, activityHead: { marginTop: 3 }, activityTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.bold }, tabs: { gap: 7, paddingRight: 8 }, tab: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, backgroundColor: Colors.surface }, activeTab: { backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primary }, tabText: { color: Colors.textMuted, fontSize: 12, fontWeight: Typography.semiBold }, activeTabText: { color: Colors.primary }, workHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, repoMeta: { color: Colors.textMuted, fontSize: 10, marginTop: 6 }, repoLink: { color: Colors.primary, fontSize: 11, marginTop: 4 }, loadMore: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   activityList: { gap: 8 }, activityCard: { position: 'relative', gap: 5, padding: 12, paddingRight: 34, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.card }, cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, cardKind: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold, textTransform: 'capitalize' }, cardDate: { color: Colors.textMuted, fontSize: 10 }, cardTitle: { color: Colors.textPrimary, fontSize: 14, lineHeight: 18, fontWeight: Typography.semiBold }, cardDescription: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 }, cardArrow: { position: 'absolute', right: 12, top: '50%' }, empty: { minHeight: 68, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, emptyText: { color: Colors.textMuted, fontSize: 12 }, inlineError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 11, paddingVertical: 9, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, inlineErrorText: { flex: 1, color: Colors.warning, fontSize: 11 }, retry: { alignSelf: 'flex-start', marginTop: 12, paddingVertical: 8, paddingHorizontal: 12 }, retryText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, errorBox: { margin: 20, padding: 18, backgroundColor: Colors.card, borderRadius: BorderRadius.lg }, errorTitle: { color: Colors.textPrimary, fontWeight: Typography.bold, fontSize: 17, marginBottom: 5 }, body: { color: Colors.textMuted, fontSize: 13, lineHeight: 19 }, pressed: { opacity: 0.78 },

@@ -158,7 +158,7 @@ export const v2IdeaHubRepository = {
       const safeAttachments = (attachments.data || []).filter((row) => row.content_id === content.id).map((row) => row.external_url).filter((url): url is string => validHttpUrl(url));
       const authorName = formatStudentName(profile);
       return {
-        id: content.id, source: 'v2' as const, visibility: content.visibility === 'private' ? 'private' : 'public',
+        id: content.id, source: 'v2' as const, isOwn: content.author_id === user.id, visibility: content.visibility === 'private' ? 'private' : 'public',
         author: { id: content.author_id, identity: { type: 'real', id: content.author_id }, name: authorName, avatarUrl: visibleString(profile.avatar_url), college: visibleString(profile.college), branch: visibleString(profile.branch), studyYear: profile.study_year == null ? null : String(profile.study_year) },
         title: content.title, description: content.description, problemStatement: detail?.problem_statement || '', proposedSolution: detail?.proposed_solution || '', targetAudience: detail?.target_audience || '',
         category: content.category_id ? categoriesById.get(content.category_id) || null : null, ideaType: detail?.idea_type || null, stage: detail?.stage || null,
@@ -176,7 +176,9 @@ export const v2IdeaHubRepository = {
     const { data: { user }, error } = await requireSupabase().auth.getUser();
     if (error) throw error;
     if (!user) throw new Error('Sign in to discover ideas.');
-    return this.page({ ...options, visibility: 'public', excludeAuthorId: user.id });
+    // Discovery includes the viewer's published ideas too; RLS and content status
+    // remain the authority for which rows are visible.
+    return this.page({ ...options, visibility: 'public' });
   },
   async detail(id: string): Promise<StudentIdea | null> {
     if (!uuidPattern.test(id)) throw new Error('Invalid V2 idea ID.');

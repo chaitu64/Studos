@@ -170,5 +170,8 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   if (saved.error) throw profileNameMigrationError(saved.error);
   if (saved.data !== true) throw new Error('The V2 profile update was not confirmed by the database.');
   const refreshed = await getStudentProfile(id, current, user);
+  if (!refreshed.onboardingCompleted) {
+    throw new Error('Your profile was saved, but Supabase did not confirm onboarding completion. Please retry; you have not been redirected.');
+  }
   return { ...refreshed, profileLinksAvailable: true };
 }

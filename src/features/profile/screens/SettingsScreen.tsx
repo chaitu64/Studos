@@ -1,140 +1,227 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
-import { router } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAuth } from '@/context/AuthContext';
-import { useApp } from '@/context/AppContext';
-import { authService } from '@/services/shared/auth/authService';
+import Constants from 'expo-constants';
 import { Avatar } from '@/components/ui/Avatar';
-import { Button } from '@/components/ui/Button';
-import { Colors, Spacing, Typography, BorderRadius } from '@/constants/theme';
+import { Colors, Typography } from '@/constants/theme';
+import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
+import { authService } from '@/services/shared/auth/authService';
 import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
+import { requireSupabase } from '@/services/shared/supabase';
+import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
+import type { Json } from '@/types/v2Database.generated';
+import { submitIssueReport } from '@/services/issueReportService';
+import type { IssueReportCategory } from '@/types/issueReport';
+
+const recordPath = (kind: string) => router.push({ pathname: '/settings/records', params: { kind } } as never);
+const preferenceRows: { key: string; label: string; description: string }[] = [
+  { key: 'notify_messages', label: 'Messages', description: 'Show message alerts in your StudOS notifications.' },
+];
 
 export default function SettingsScreen() {
   const { user } = useApp();
   const { session } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
+  const [preferences, setPreferences] = useState<Record<string, Json>>({});
+  const [privacy, setPrivacy] = useState<{ profile_visibility: string; portfolio_public: boolean; allow_comments: boolean; allow_team_invitations: boolean } | null>(null);
   const [allowChatRequests, setAllowChatRequests] = useState(true);
-  const [savingChatPrivacy, setSavingChatPrivacy] = useState(false);
-  const [chatPreferenceError, setChatPreferenceError] = useState('');
-  useEffect(() => {
-    if (!chatRequestsEnabled) return;
-    let active = true;
-    void chatService.requestPreference().then((enabled) => {
-      if (active) setAllowChatRequests(enabled);
-    }).catch((cause) => {
-      if (active) setChatPreferenceError(cause instanceof Error ? cause.message : 'Could not load this privacy setting.');
-    });
-    return () => { active = false; };
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportCategory, setReportCategory] = useState<IssueReportCategory>('Bug / Working Issue');
+  const [reportTitle, setReportTitle] = useState('');
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportSaving, setReportSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const results = await Promise.allSettled([
+      v2ProfileManagementRepository.readPreferences(),
+      v2ProfileManagementRepository.readPrivacy(),
+      chatRequestsEnabled ? chatService.requestPreference() : Promise.resolve(true),
+    ]);
+    if (results[0].status === 'fulfilled') setPreferences(results[0].value);
+    if (results[1].status === 'fulfilled' && results[1].value) setPrivacy({ profile_visibility: results[1].value.profile_visibility || 'public', portfolio_public: results[1].value.portfolio_public === true, allow_comments: results[1].value.allow_comments !== false, allow_team_invitations: results[1].value.allow_team_invitations !== false });
+    if (results[2].status === 'fulfilled') setAllowChatRequests(results[2].value);
+    setLoading(false);
   }, []);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  const updateChatPreference = async (enabled: boolean) => {
-    setSavingChatPrivacy(true);
-    try { await chatService.setRequestPreference(enabled); setAllowChatRequests(enabled); }
-    catch (cause) { Alert.alert('Privacy setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
-    finally { setSavingChatPrivacy(false); }
+  const updatePreference = async (key: string, value: boolean | string) => {
+    const previous = preferences;
+    setPreferences(current => ({ ...current, [key]: value })); setBusy(key);
+    try { await v2ProfileManagementRepository.updatePreferences({ [key]: value }); }
+    catch (cause) { setPreferences(previous); Alert.alert('Preference not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setBusy(null); }
   };
-
-  const signOut = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
+  const updatePrivacy = async (key: keyof NonNullable<typeof privacy>, value: boolean | string) => {
+    if (!privacy) return;
+    const previous = privacy;
+    const updated = { ...privacy, [key]: value };
+    setPrivacy(updated); setBusy(key);
     try {
-      const { error } = await authService.signOut();
+      await v2ProfileManagementRepository.updatePrivacy({
+        profile_visibility: key === 'profile_visibility' ? value as 'public' | 'private' : undefined,
+        portfolio_public: key === 'portfolio_public' ? value as boolean : undefined,
+        allow_comments: key === 'allow_comments' ? value as boolean : undefined,
+        allow_team_invitations: key === 'allow_team_invitations' ? value as boolean : undefined,
+      });
+    } catch (cause) { setPrivacy(previous); Alert.alert('Privacy setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setBusy(null); }
+  };
+  const changeEmail = async () => {
+    const email = newEmail.trim();
+    if (!email || !email.includes('@')) { Alert.alert('Check email address', 'Enter a valid email address.'); return; }
+    setEmailSaving(true);
+    try {
+      const { error } = await requireSupabase().auth.updateUser({ email });
       if (error) throw error;
-      router.replace('/login');
-    } catch (cause) {
-      Alert.alert('Sign out failed', cause instanceof Error ? cause.message : 'Please try again.');
-    } finally {
-      setSigningOut(false);
-    }
+      setEmailOpen(false); setNewEmail('');
+      Alert.alert('Check your inbox', 'Supabase sent a verification link to your new email address.');
+    } catch (cause) { Alert.alert('Email not changed', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setEmailSaving(false); }
+  };
+  const signOut = async () => {
+    Alert.alert('Log out?', 'You will need to sign in again to use StudOS.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log Out', style: 'destructive', onPress: () => { void authService.signOut().then(({ error }) => { if (error) throw error; router.replace('/login'); }).catch(cause => Alert.alert('Log out failed', cause instanceof Error ? cause.message : 'Please try again.')); } },
+    ]);
+  };
+  const signOutOthers = async () => {
+    setBusy('sessions');
+    try { const { error } = await requireSupabase().auth.signOut({ scope: 'others' }); if (error) throw error; Alert.alert('Sessions cleared', 'Other active sessions have been signed out.'); }
+    catch (cause) { Alert.alert('Could not sign out other sessions', cause instanceof Error ? cause.message : 'This session action is unavailable.'); }
+    finally { setBusy(null); }
+  };
+  const submitProfileReport = async () => {
+    setReportSaving(true);
+    try {
+      await submitIssueReport({ category: reportCategory, title: reportTitle, description: reportDescription, screen: 'Profile' });
+      setReportOpen(false); setReportTitle(''); setReportDescription('');
+      Alert.alert('Submitted', 'Your report was sent to StudOS support.');
+    } catch (cause) { Alert.alert('Report not submitted', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setReportSaving(false); }
+  };
+  const toggleChat = async (value: boolean) => {
+    const previous = allowChatRequests; setAllowChatRequests(value); setBusy('chat');
+    try { await chatService.setRequestPreference(value); }
+    catch (cause) { setAllowChatRequests(previous); Alert.alert('Message setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    finally { setBusy(null); }
   };
 
-  return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.account}>
-          <Avatar uri={user.avatar || session?.user.user_metadata?.avatar_url} name={user.name || session?.user.email || 'Student'} size={56} />
-          <View style={styles.accountCopy}>
-            <Text style={styles.name} numberOfLines={2}>{user.name || session?.user.user_metadata?.full_name || 'Student'}</Text>
-            <Text style={styles.email} numberOfLines={2}>{session?.user.email || 'Signed in account'}</Text>
-            <Text style={styles.school} numberOfLines={2}>{[user.college, user.degree, user.branch].filter(Boolean).join(' · ') || 'Student profile'}</Text>
-          </View>
-        </View>
+  const row = (icon: React.ComponentProps<typeof Ionicons>['name'], label: string, detail: string, onPress: () => void) => <SettingsRow key={label} icon={icon} label={label} detail={detail} onPress={onPress}/>;
+  const toggle = (icon: React.ComponentProps<typeof Ionicons>['name'], label: string, detail: string, value: boolean, disabled: boolean, onChange: (next: boolean) => void) => <View key={label} style={styles.toggleRow}><IconBox icon={icon}/><View style={styles.copy}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.detail}>{detail}</Text></View><Switch accessibilityLabel={label} value={value} disabled={disabled} onValueChange={onChange} trackColor={{ false: Colors.surfaceHighlight, true: Colors.primary }} thumbColor={Colors.textPrimary}/></View>;
 
-        <Text style={styles.sectionTitle}>ACCOUNT</Text>
-        <View style={styles.group}>
-          <SettingsRow icon="person-outline" label="Edit profile" detail="Update your student portfolio" onPress={() => router.push('/(tabs)/profile')} />
-          <View style={styles.divider} />
-          <SettingsRow icon="key-outline" label="Change password" detail="Send a password reset email" onPress={() => router.push('/forgot-password')} />
-        </View>
+  return <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.title}>Settings & Activity</Text><View style={{ width: 22 }}/></View>
+      <View style={styles.account}><Avatar uri={user.avatar} name={user.name || 'Student'} size={48}/><View style={styles.copy}><Text style={styles.accountName}>{user.name || 'Student'}</Text><Text numberOfLines={1} style={styles.detail}>{session?.user.email || user.college || 'StudOS account'}</Text></View></View>
+      {loading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 10 }}/> : null}
 
-        <Text style={styles.sectionTitle}>PRIVACY & PREFERENCES</Text>
-        <View style={styles.group}>
-          <View style={styles.infoRow}>
-            <View style={styles.infoIcon}><Ionicons name="shield-checkmark-outline" size={19} color={Colors.accentCyan} /></View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowLabel}>Message requests</Text>
-              <Text style={styles.rowDetail}>{chatRequestsEnabled ? 'Allow other students to send you private chat requests.' : 'Message requests are temporarily unavailable.'}</Text>
-            </View>
-            <Switch accessibilityLabel="Allow message requests" value={allowChatRequests} disabled={!chatRequestsEnabled || savingChatPrivacy} onValueChange={(value) => void updateChatPreference(value)} trackColor={{ false: Colors.surfaceHighlight, true: Colors.primary }} thumbColor={Colors.textPrimary} />
-          </View>
-          {chatPreferenceError ? <Text accessibilityRole="alert" style={styles.rowDetail}>Could not load message request preference: {chatPreferenceError}</Text> : null}
-          <View style={styles.divider} />
-          <View style={styles.infoRow}>
-            <View style={styles.infoIcon}><Ionicons name="color-palette-outline" size={19} color={Colors.accentPurple} /></View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowLabel}>Appearance</Text>
-              <Text style={styles.rowDetail}>STUDOS currently follows its dark appearance.</Text>
-            </View>
-          </View>
-        </View>
+      <Section title="ACCOUNT">
+        {row('person-outline', 'Edit Profile', 'Update your student profile and portfolio', () => router.push('/(tabs)/profile' as never))}
+        {row('person-circle-outline', 'Personal Information', 'Name, college, branch and study year', () => router.push('/(tabs)/profile' as never))}
+        {row('shield-checkmark-outline', 'Account Security', 'Password and active sessions', () => router.push('/forgot-password' as never))}
+        {row('mail-outline', 'Change Email', session?.user.email || 'Use Supabase email verification', () => { setNewEmail(''); setEmailOpen(true); })}
+        {row('key-outline', 'Change Password', 'Send a secure password reset link', () => router.push('/forgot-password' as never))}
+        {row('phone-portrait-outline', 'Login Sessions', 'Sign out other active sessions', () => void signOutOthers())}
+      </Section>
 
-        <Text style={styles.sectionTitle}>ABOUT</Text>
-        <View style={styles.group}>
-          <View style={styles.infoRow}>
-            <View style={styles.wordmark}><Text style={styles.wordmarkText}>S</Text></View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowLabel}>STUDOS</Text>
-              <Text style={styles.rowDetail}>A place to learn, share, and build with students.</Text>
-            </View>
-          </View>
-        </View>
+      <Section title="YOUR ACTIVITY">
+        {row('heart-outline', 'Liked Posts', 'Posts and content you reacted to', () => recordPath('likes'))}
+        {row('arrow-up-circle-outline', 'Upvoted Posts', 'Items you upvoted', () => recordPath('upvotes'))}
+        {row('chatbubble-outline', 'Comments', 'Comments you have written', () => recordPath('comments'))}
+        {row('bar-chart-outline', 'Poll Votes', 'Polls you have voted in', () => recordPath('poll-votes'))}
+        {row('bulb-outline', 'Problem Solutions', 'Solutions you submitted', () => recordPath('solutions'))}
+        {row('time-outline', 'Recently Viewed', 'Private viewing history', () => recordPath('recent'))}
+        {row('search-outline', 'Search History', 'Private search history', () => recordPath('searches'))}
+        {row('albums-outline', 'All Activity', 'Reactions, comments, votes and contributions', () => recordPath('activity'))}
+      </Section>
 
-        <Button title={signingOut ? 'Signing out…' : 'Sign out'} variant="outline" onPress={signOut} disabled={signingOut} loading={signingOut} icon={signingOut ? undefined : <Ionicons name="log-out-outline" size={18} color={Colors.error} />} />
-      </ScrollView>
-    </SafeAreaView>
-  );
+      <Section title="SAVED ITEMS">
+        {row('bookmark-outline', 'All Saved Items', 'Posts, projects, resources and tools', () => recordPath('saved'))}
+        {row('bookmark-outline', 'Saved Posts', 'Saved StudOS content', () => recordPath('saved'))}
+        {row('construct-outline', 'Saved AI Tools', 'Saved verified toolkit entries', () => recordPath('saved'))}
+        {row('library-outline', 'Saved Study Resources', 'Saved published resources', () => recordPath('saved'))}
+        {row('folder-outline', 'Collections', 'Organize saved items into collections', () => recordPath('collections'))}
+      </Section>
+
+      <Section title="MANAGE YOUR CONTENT">
+        {row('paper-plane-outline', 'Published Posts', 'Your published content', () => recordPath('published'))}
+        {row('document-outline', 'Drafts', 'Unpublished content', () => recordPath('drafts'))}
+        {row('archive-outline', 'Archived Posts', 'Content you archived', () => recordPath('archived'))}
+        {row('trash-outline', 'Recently Deleted', 'Restore content where the database allows it', () => recordPath('deleted'))}
+      </Section>
+
+      <Section title="PRIVACY AND SAFETY">
+        {privacy ? <>
+          {toggle('lock-closed-outline', 'Private profile', 'Only public profile details are visible when this is off.', privacy.profile_visibility === 'private', busy === 'profile_visibility', value => void updatePrivacy('profile_visibility', value ? 'private' : 'public'))}
+          {toggle('briefcase-outline', 'Show public portfolio', 'Controls portfolio details and public experience visibility.', privacy.portfolio_public, busy === 'portfolio_public', value => void updatePrivacy('portfolio_public', value))}
+          {toggle('chatbubble-ellipses-outline', 'Allow comments', 'Let students comment where the content workflow allows it.', privacy.allow_comments, busy === 'allow_comments', value => void updatePrivacy('allow_comments', value))}
+          {toggle('people-outline', 'Allow team invitations', 'Let students send team invitations where supported.', privacy.allow_team_invitations, busy === 'allow_team_invitations', value => void updatePrivacy('allow_team_invitations', value))}
+          <Text style={styles.privacyNote}>Profile privacy does not change the visibility of posts you have already published. Each post keeps its own visibility setting.</Text>
+        </> : null}
+        {toggle('chatbubble-outline', 'Message requests', chatRequestsEnabled ? 'Allow students to send private chat requests.' : 'Message requests are temporarily unavailable.', allowChatRequests, busy === 'chat' || !chatRequestsEnabled, value => void toggleChat(value))}
+        {row('ban-outline', 'Blocked Accounts', 'Review or unblock students', () => recordPath('blocked'))}
+        {row('person-add-outline', 'Follow Requests', 'Review requests from private accounts', () => router.push('/profile/follow-requests' as never))}
+        {row('volume-mute-outline', 'Muted Accounts', 'Manage accounts hidden from relevant feeds', () => recordPath('muted'))}
+        {row('eye-off-outline', 'Hidden Posts', 'Manage posts hidden from your feed', () => recordPath('hidden'))}
+        {row('flag-outline', 'Report History', 'Review reports you submitted', () => recordPath('reports'))}
+      </Section>
+
+      <Section title="STUDENT WORKSPACE">
+        {row('people-outline', 'My Teams', 'Teams you own or have joined', () => router.push('/teams/mine' as never))}
+        {row('mail-unread-outline', 'Collaboration Requests', 'Requests, invitations and accepted work', () => recordPath('collaborations'))}
+        {row('construct-outline', 'My Toolkit Reviews', 'Reviews and helpful votes', () => recordPath('activity'))}
+        {row('create-outline', 'My Tool Suggestions', 'Manage toolkit submissions', () => router.push('/toolkit/submissions' as never))}
+        {row('book-outline', 'Study Resource Contributions', 'Resources shared to Study Hub', () => router.push('/(tabs)/profile' as never))}
+        {row('briefcase-outline', 'Service Requests', 'Requests related to your services', () => recordPath('collaborations'))}
+      </Section>
+
+      <Section title="PREFERENCES">
+        {toggle('notifications-outline', 'In-app notifications', 'Show supported alerts in StudOS. Push and email delivery are not configured for this app.', preferences.in_app_notifications !== false, busy === 'in_app_notifications', value => void updatePreference('in_app_notifications', value))}
+        {preferenceRows.map(item => toggle('notifications-outline', item.label, item.description, preferences[item.key] !== false, busy === item.key, value => void updatePreference(item.key, value)))}
+        {toggle('time-outline', 'Search history', 'Off by default. Save your searches on this account.', preferences.search_history_enabled === true, busy === 'search_history_enabled', value => void updatePreference('search_history_enabled', value))}
+        {toggle('eye-outline', 'Viewing history', 'Off by default. Save recently viewed published content.', preferences.history_enabled === true, busy === 'history_enabled', value => void updatePreference('history_enabled', value))}
+        <View style={styles.staticRow}><IconBox icon="color-palette-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Appearance</Text><Text style={styles.detail}>StudOS currently uses its dark appearance.</Text></View></View>
+        <View style={styles.staticRow}><IconBox icon="language-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Language</Text><Text style={styles.detail}>Current preference: {String(preferences.language || 'en')}</Text></View></View>
+      </Section>
+
+      <Section title="HELP AND SUPPORT">
+        {row('help-circle-outline', 'Report a Problem or Request a Feature', 'Send feedback to StudOS support', () => setReportOpen(true))}
+        {row('document-text-outline', 'My Reports', 'View reports submitted from this account', () => recordPath('reports'))}
+        <View style={styles.staticRow}><IconBox icon="document-text-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Privacy Policy and Terms</Text><Text style={styles.detail}>No verified policy URLs are configured in the app.</Text></View></View>
+        <View style={styles.staticRow}><IconBox icon="information-circle-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>About StudOS</Text><Text style={styles.detail}>Student collaboration and portfolio workspace · v{Constants.expoConfig?.version || '1.0.0'}</Text></View></View>
+      </Section>
+
+      <Section title="ACCOUNT MANAGEMENT">
+        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => void signOut()}/>
+      </Section>
+    </ScrollView>
+
+    <Modal visible={emailOpen} transparent animationType="fade" onRequestClose={() => setEmailOpen(false)}>
+      <View style={styles.scrim}><View style={styles.emailSheet}><Text style={styles.modalTitle}>Change email</Text><Text style={styles.detail}>Supabase will ask you to verify the new address.</Text><TextInput accessibilityLabel="New email address" value={newEmail} onChangeText={setNewEmail} autoCapitalize="none" keyboardType="email-address" placeholder="name@example.com" placeholderTextColor={Colors.textMuted} style={styles.input}/><View style={styles.modalActions}><Pressable accessibilityRole="button" onPress={() => setEmailOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={emailSaving} onPress={() => void changeEmail()} style={styles.confirm}><Text style={styles.confirmText}>{emailSaving ? 'Sending…' : 'Continue'}</Text></Pressable></View></View></View>
+    </Modal>
+    <Modal visible={reportOpen} transparent animationType="slide" onRequestClose={() => setReportOpen(false)}>
+      <View style={styles.scrim}><View style={styles.emailSheet}><Text style={styles.modalTitle}>Contact StudOS support</Text>
+        <View style={styles.reportTypes}>{(['Bug / Working Issue', 'Suggestion', 'Design Issue', 'Other'] as IssueReportCategory[]).map(category => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: reportCategory === category }} onPress={() => setReportCategory(category)} style={[styles.reportType, reportCategory === category && styles.reportTypeActive]}><Text style={[styles.reportTypeText, reportCategory === category && styles.reportTypeTextActive]}>{category}</Text></Pressable>)}</View>
+        <TextInput accessibilityLabel="Report title" value={reportTitle} onChangeText={setReportTitle} maxLength={120} placeholder="Short title" placeholderTextColor={Colors.textMuted} style={styles.input}/>
+        <TextInput accessibilityLabel="Report details" value={reportDescription} onChangeText={setReportDescription} maxLength={3000} multiline textAlignVertical="top" placeholder="Describe the issue or idea" placeholderTextColor={Colors.textMuted} style={[styles.input, styles.reportDescription]}/>
+        <View style={styles.modalActions}><Pressable accessibilityRole="button" onPress={() => setReportOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={reportSaving} onPress={() => void submitProfileReport()} style={styles.confirm}><Text style={styles.confirmText}>{reportSaving ? 'Sending…' : 'Submit'}</Text></Pressable></View>
+      </View></View>
+    </Modal>
+  </SafeAreaView>;
 }
 
-function SettingsRow({ icon, label, detail, onPress }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; detail: string; onPress: () => void }) {
-  return (
-    <TouchableOpacity accessibilityRole="button" style={styles.row} onPress={onPress} activeOpacity={0.75}>
-      <View style={styles.infoIcon}><Ionicons name={icon} size={19} color={Colors.textMuted} /></View>
-      <View style={styles.rowCopy}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.rowDetail}>{detail}</Text></View>
-      <Ionicons name="chevron-forward" size={18} color={Colors.textSubtle} />
-    </TouchableOpacity>
-  );
-}
+function Section({ title, children }: { title: string; children: React.ReactNode }) { return <View style={styles.section}><Text style={styles.sectionTitle}>{title}</Text><View style={styles.group}>{children}</View></View>; }
+function IconBox({ icon }: { icon: React.ComponentProps<typeof Ionicons>['name'] }) { return <View style={styles.iconBox}><Ionicons name={icon} size={17} color={Colors.textMuted}/></View>; }
+function SettingsRow({ icon, label, detail, onPress, destructive = false }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; detail: string; onPress: () => void; destructive?: boolean }) { return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]}><IconBox icon={icon}/><View style={styles.copy}><Text style={[styles.rowLabel, destructive && { color: Colors.error }]}>{label}</Text><Text style={styles.detail}>{detail}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textSubtle}/></Pressable>; }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.screenPadding, paddingBottom: 36, gap: 12 },
-  account: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: BorderRadius.xl, backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, marginBottom: 8 },
-  accountCopy: { flex: 1, minWidth: 0, gap: 3 },
-  name: { color: Colors.textPrimary, fontSize: Typography.title3, lineHeight: 24, fontWeight: Typography.bold },
-  email: { color: Colors.textSecondary, fontSize: Typography.footnote, lineHeight: 18 },
-  school: { color: Colors.textMuted, fontSize: Typography.caption, lineHeight: 17 },
-  sectionTitle: { color: Colors.textMuted, fontSize: Typography.caption, lineHeight: 17, fontWeight: Typography.bold, letterSpacing: 0.8, marginTop: 5 },
-  group: { backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: BorderRadius.lg, paddingHorizontal: 12 },
-  row: { minHeight: 68, paddingVertical: 11, flexDirection: 'row', alignItems: 'center', gap: 11 },
-  infoRow: { minHeight: 68, paddingVertical: 11, flexDirection: 'row', alignItems: 'center', gap: 11 },
-  infoIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: Colors.surfaceHighlight, alignItems: 'center', justifyContent: 'center' },
-  rowCopy: { flex: 1, minWidth: 0, gap: 2 },
-  rowLabel: { color: Colors.textPrimary, fontSize: Typography.subhead, lineHeight: 20, fontWeight: Typography.semiBold },
-  rowDetail: { color: Colors.textMuted, fontSize: Typography.caption, lineHeight: 17 },
-  divider: { height: 1, marginLeft: 46, backgroundColor: Colors.divider },
-  comingSoon: { color: Colors.textSubtle, fontSize: 11, fontWeight: Typography.semiBold, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 99, backgroundColor: Colors.surfaceHighlight },
-  wordmark: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primarySubtle },
-  wordmarkText: { color: Colors.primary, fontSize: 21, lineHeight: 25, fontWeight: Typography.bold },
+  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 10, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 10 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
 });
