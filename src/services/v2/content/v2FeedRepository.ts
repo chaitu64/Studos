@@ -83,6 +83,8 @@ async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]
   const v2 = v2ReadRepository.schema();
   const ids = contents.map((row) => row.id);
   const [profiles, projects, ideas, polls, helps, problems, services, teamOpenings, achievements, options, attachments, tags, skills, links, bookmarks, reactions, engagement] = await Promise.all([
+    // Public content must remain readable when the profile directory is
+    // incomplete or restricted by RLS. Author metadata is supplementary.
     v2ProfileDirectoryRepository.byAuthIds([...new Set(contents.map((row) => row.author_id))]),
     v2.from('project_details').select('*').in('content_id', ids),
     v2.from('idea_details').select('*').in('content_id', ids),
@@ -125,12 +127,12 @@ async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]
   const engagementMap = new Map(engagement.map((row) => [row.content_id, row]));
   return contents.map((content) => {
     const profile = profileMap.get(content.author_id);
-    if (!profile) throw new Error('V2 author profile is unavailable.');
-    const name = [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ').trim();
-    if (!name) throw new Error('V2 author name is unavailable.');
+    const name = profile
+      ? [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ').trim() || 'StudOS member'
+      : 'StudOS member';
     return {
       content,
-      author: { id: content.author_id, name, avatar: profile.avatar_url || '', college: profile.college || '', branch: profile.branch || '' },
+      author: { id: content.author_id, name, avatar: profile?.avatar_url || '', college: profile?.college || '', branch: profile?.branch || '' },
       project: projectsById.get(content.id), idea: ideasById.get(content.id), poll: pollsById.get(content.id),
       help: helpsById.get(content.id), problem: problemsById.get(content.id), service: servicesById.get(content.id), teamOpening: openingsById.get(content.id), achievement: achievementsById.get(content.id),
       pollOptions: (options.data || []).filter((row) => row.poll_id === content.id).sort((a, b) => a.position - b.position),

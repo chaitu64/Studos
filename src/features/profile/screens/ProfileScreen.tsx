@@ -59,8 +59,12 @@ function portfolioFiltersFor(section: string) {
 }
 
 export default function ProfileScreen() {
-  const { user, updateProfile, dataErrors, refreshAll } = useApp();
-  const { session } = useAuth();
+  const { user: appUser, updateProfile, dataErrors, refreshAll } = useApp();
+  const { session, profile: authenticatedProfile } = useAuth();
+  // AppContext briefly exposes an Auth-only snapshot while its data loads.
+  // Prefer the fully loaded owner profile so opening the editor never
+  // replaces stored fields with empty fallback values.
+  const user = authenticatedProfile && authenticatedProfile.id === session?.user.id ? authenticatedProfile : appUser;
   const [section, setSection] = useState<ProfileSection>('portfolio');
   const [mountedProfileTabs, setMountedProfileTabs] = useState<Set<'portfolio' | 'experience'>>(() => new Set(['portfolio']));
   const [showAllSkills, setShowAllSkills] = useState(false);
@@ -317,6 +321,10 @@ export default function ProfileScreen() {
         givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
         shortBio: bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
       });
+      // Rehydrate all shared profile consumers after the owner profile write;
+      // otherwise AppContext can replace the edited local state with its
+      // previously loaded snapshot.
+      await refreshAll();
       setEditing(false);
       Alert.alert('Profile updated', refreshed.profileLinksAvailable === false ? 'Your profile details were saved. Professional links will save after migration 010 is deployed.' : 'Your portfolio information has been saved.');
     } catch (error) { Alert.alert('Could not update profile', error instanceof Error ? error.message : 'Please try again.'); }

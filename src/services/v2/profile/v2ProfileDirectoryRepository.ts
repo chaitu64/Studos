@@ -9,13 +9,14 @@ export type V2DirectoryProfile = {
   college: string | null;
   branch: string | null;
   degree: string | null;
+  study_year: string | null;
   avatar_url: string | null;
   onboarding_completed: boolean;
 };
 
 export type V2RecentDirectoryProfile = V2DirectoryProfile & { created_at: string };
 
-const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,avatar_url,onboarding_completed' as const;
+const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
 
 /** Authenticated V2 profile directory reads. Private profile columns are never selected here. */
 export const v2ProfileDirectoryRepository = {
@@ -34,12 +35,10 @@ export const v2ProfileDirectoryRepository = {
   },
 
   async byAuthIds(authIds: string[]): Promise<Map<string, V2DirectoryProfile>> {
-    const ids = [...new Set(authIds.filter(Boolean))].slice(0, 100);
-    if (!ids.length) return new Map();
-    const { data, error } = await v2ReadRepository.schema().from('profiles')
-      .select(safeColumns).in('auth_user_id', ids);
-    if (error) throw error;
-    return new Map((data || []).map((row) => [row.auth_user_id, row]));
+    // Content rows normally store auth_user_id, but older V2 records and
+    // some relationship tables can carry profiles.id. Resolve both forms so
+    // one legacy identity cannot make an otherwise readable feed fail.
+    return this.byAuthOrProfileIds(authIds);
   },
 
   async byAuthOrProfileIds(identities: string[]): Promise<Map<string, V2DirectoryProfile>> {
