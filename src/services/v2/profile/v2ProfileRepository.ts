@@ -103,14 +103,13 @@ export const v2ProfileRepository = {
     const items = contentTypes.flatMap((type) => pages[type].items);
     if (!own) return { ownerAuthId, items, pages, skills: null, links: null, featured: null, followers: null, following: null };
     const v2 = v2ReadRepository.schema();
-    const [skillRows, links, featured, followers, following] = await Promise.all([
+    const [skillRows, links, featured, followCounts] = await Promise.all([
       v2.from('profile_skills').select('user_id,skill_id,proficiency').eq('user_id', ownerAuthId).limit(100),
       v2.from('profile_links').select('id,user_id,link_type,url').eq('user_id', ownerAuthId).limit(50),
       v2.from('profile_featured_items').select('user_id,content_id,position').eq('user_id', ownerAuthId).order('position').limit(50),
-      v2.from('follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', ownerAuthId),
-      v2.from('follows').select('following_id', { count: 'exact', head: true }).eq('follower_id', ownerAuthId),
+      v2.rpc('get_follow_counts', { p_user_id: ownerAuthId }),
     ]);
-    for (const result of [skillRows, links, featured, followers, following]) if (result.error) throw result.error;
+    for (const result of [skillRows, links, featured, followCounts]) if (result.error) throw result.error;
     const skillIds = (skillRows.data || []).map((row: ProfileSkill) => row.skill_id);
     let names = new Map<string, string>();
     if (skillIds.length) {
@@ -123,7 +122,8 @@ export const v2ProfileRepository = {
       skills: (skillRows.data || []).flatMap((row: ProfileSkill) => { const name = names.get(row.skill_id); return name ? [{ name, proficiency: row.proficiency }] : []; }),
       links: links.data || [],
       featured: (featured.data || []).filter((row: Featured) => items.some((item) => item.id === row.content_id)),
-      followers: followers.count, following: following.count,
+      followers: followCounts.data?.[0]?.follower_count ?? 0,
+      following: followCounts.data?.[0]?.following_count ?? 0,
     };
   },
 };

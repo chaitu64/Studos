@@ -57,7 +57,8 @@ class PortfolioService:
         if len(rows) >= 3:
             raise BackendError("PORTFOLIO_PROJECT_LIMIT_REACHED", "You can feature up to three projects.", 409)
         body = payload.model_dump(mode="json", exclude_none=True)
-        body.update({"user_id": user.user_id, "position": max((int(row.get("position", -1)) for row in rows if isinstance(row, dict)), default=-1) + 1})
+        # The database constrains positions to the 1-based range 1..3.
+        body.update({"user_id": user.user_id, "position": max((int(row.get("position", 0)) for row in rows if isinstance(row, dict)), default=0) + 1})
         response = await gateway.privileged_request(
             operation, method="POST", schema="studos_v2", table="profile_portfolio_projects",
             json_body=body, headers={"Prefer": "return=minimal"},

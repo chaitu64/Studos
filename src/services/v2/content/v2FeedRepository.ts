@@ -54,6 +54,26 @@ function cursorFilter(cursor: V2FeedCursor) {
   return `published_at.lt.${at},and(published_at.eq.${at},id.lt.${cursor.id})`;
 }
 
+async function feedExclusions(userId: string) {
+  const v2 = v2ReadRepository.schema();
+  const [mutes, hidden] = await Promise.all([
+    v2.from('user_mutes').select('muted_id').eq('user_id', userId),
+    v2.from('hidden_contents').select('content_id').eq('user_id', userId),
+  ]);
+  if (mutes.error) throw mutes.error;
+  if (hidden.error) throw hidden.error;
+  return {
+    authors: [...new Set((mutes.data || []).map(row => row.muted_id))],
+    content: [...new Set((hidden.data || []).map(row => row.content_id))],
+  };
+}
+
+function excludeFromFeed<T extends { not: (column: string, operator: string, value: string) => T }>(query: T, exclusions: { authors: string[]; content: string[] }) {
+  if (exclusions.authors.length) query = query.not('author_id', 'in', `(${exclusions.authors.join(',')})`);
+  if (exclusions.content.length) query = query.not('id', 'in', `(${exclusions.content.join(',')})`);
+  return query;
+}
+
 function byContent<T extends { content_id: string }>(rows: T[]) {
   return new Map(rows.map((row) => [row.content_id, row]));
 }
@@ -131,10 +151,12 @@ export const v2FeedRepository = {
     const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in before reading the V2 feed.');
+    const exclusions = await feedExclusions(user.id);
     const limit = Math.min(20, Math.max(1, options.limit || 20));
     let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
       .eq('status', 'published').is('deleted_at', null).in('content_type', options.kind === 'team_opening' ? ['team_opening'] : HOME_KINDS)
       .order('published_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1);
+    query = excludeFromFeed(query, exclusions);
     if (options.kind) query = query.eq('content_type', options.kind);
     if (options.authorId) query = query.eq('author_id', options.authorId);
     if (options.cursor) query = query.or(cursorFilter(options.cursor));
@@ -152,8 +174,11 @@ export const v2FeedRepository = {
     const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in before reading V2 content.');
-    const { data, error } = await v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
+    const exclusions = await feedExclusions(user.id);
+    let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
       .in('id', ids.slice(0, 100)).eq('status', 'published').is('deleted_at', null);
+    query = excludeFromFeed(query, exclusions);
+    const { data, error } = await query;
     if (error) throw error;
     return enrich((data || []) as Content[], user.id);
   },
@@ -162,8 +187,11 @@ export const v2FeedRepository = {
     const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in before reading V2 content.');
-    const { data, error } = await v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
-      .eq('id', id).eq('status', 'published').is('deleted_at', null).maybeSingle();
+    const exclusions = await feedExclusions(user.id);
+    let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
+      .eq('id', id).eq('status', 'published').is('deleted_at', null);
+    query = excludeFromFeed(query, exclusions);
+    const { data, error } = await query.maybeSingle();
     if (error) throw error;
     if (!data) return null;
     const item = (await enrich([data as Content], user.id))[0];

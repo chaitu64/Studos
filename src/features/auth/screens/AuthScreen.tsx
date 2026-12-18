@@ -64,7 +64,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
         router.replace({ pathname: '/login', params: { email, notice: 'If you already have an account, log in. Otherwise, try a different email address.' } });
         return;
       }
-      if (data.session) router.replace('/onboarding');
+      if (data.session) router.replace('/(tabs)');
       else router.replace({
         pathname: '/login',
         params: {

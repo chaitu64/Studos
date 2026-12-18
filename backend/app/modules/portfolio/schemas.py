@@ -41,11 +41,11 @@ class FeaturedProjectWrite(BaseModel):
     github_repository_id: int | None = Field(default=None, gt=0)
     github_repository_full_name: str | None = Field(default=None, max_length=200)
     title: str = Field(min_length=1, max_length=180)
-    summary: str | None = Field(default=None, max_length=3000)
+    summary: str | None = Field(default=None, max_length=2000)
     role_title: str | None = Field(default=None, max_length=180)
-    technologies: list[str] = Field(default_factory=list, max_length=30)
-    project_url: HttpUrl | None = None
-    demo_url: HttpUrl | None = None
+    technologies: list[str] = Field(default_factory=list, max_length=20)
+    project_url: HttpUrl | None = Field(default=None, max_length=2048)
+    demo_url: HttpUrl | None = Field(default=None, max_length=2048)
     visibility: Literal["private", "public"] = "private"
 
 

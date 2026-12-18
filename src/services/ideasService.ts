@@ -25,6 +25,7 @@ export type StudentIdea = {
   id: string;
   /** Identifies the repository that produced this row for source-safe navigation. */
   source?: 'legacy' | 'v2';
+  isOwn?: boolean;
   visibility: 'public' | 'private';
   author: IdeaAuthor;
   title: string;
