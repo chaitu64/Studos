@@ -1,6 +1,5 @@
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
 import { requireSupabase } from '@/services/shared/supabase';
+import { backendBaseUrl } from '@/services/shared/backendConfig';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 
 export type ExperienceAttachment = { id: string; attachment_kind: 'certificate' | 'photo' | 'document'; original_filename: string | null; mime_type: string; file_size_bytes: number; created_at: string | null; preview_url: string | null };
@@ -11,19 +10,10 @@ export type ExperienceCapabilities = { writes_enabled: boolean; uploads_enabled:
 export const EXPERIENCE_FILE_LIMIT = 10 * 1024 * 1024;
 type Envelope<T> = { data: T; meta?: { request_id?: string } };
 
-function baseUrl() {
-  const configured = process.env.EXPO_PUBLIC_STUDOS_API_URL?.trim();
-  if (configured) return configured.replace(/\/$/, '');
-  if (Platform.OS === 'web') return 'http://localhost:5001';
-  if (Platform.OS === 'android') return 'http://10.0.2.2:5001';
-  const host = Constants.expoConfig?.hostUri?.split(':')[0];
-  return host ? `http://${host}:5001` : 'http://localhost:5001';
-}
-
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data, error } = await requireSupabase().auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Sign in to view experience records.');
-  const response = await fetch(`${baseUrl()}/api/v1${path}`, { ...init, headers: { Accept: 'application/json', Authorization: `Bearer ${data.session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+  const response = await fetch(`${backendBaseUrl()}/api/v1${path}`, { ...init, headers: { Accept: 'application/json', Authorization: `Bearer ${data.session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
   const body = await response.json().catch(() => null) as (Envelope<T> | { error?: { code?: string; message?: string } }) | null;
   if (!response.ok || !body || !('data' in body)) {
     const error = new Error(body && 'error' in body ? body.error?.message || 'Experience records are unavailable.' : 'Experience records are unavailable.') as Error & { code?: string };

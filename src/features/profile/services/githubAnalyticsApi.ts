@@ -1,18 +1,8 @@
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
 import { requireSupabase } from '@/services/shared/supabase';
+import { backendBaseUrl } from '@/services/shared/backendConfig';
 import type { CachedGitHubAnalytics, PublicGitHubAnalytics } from '../types/githubAnalytics';
 
 type Envelope<T> = { data: T; meta: { request_id: string } };
-
-function backendBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_STUDOS_API_URL?.trim();
-  if (configured) return configured.replace(/\/$/, '');
-  if (Platform.OS === 'web') return 'http://localhost:5001';
-  if (Platform.OS === 'android') return 'http://10.0.2.2:5001';
-  const host = Constants.expoConfig?.hostUri?.split(':')[0];
-  return host ? `http://${host}:5001` : 'http://localhost:5001';
-}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data, error } = await requireSupabase().auth.getSession();

@@ -9,7 +9,7 @@ import { authIdentityProfile, getStudentProfile } from '../services/shared/profi
 import type { UserProfile } from '../types/index';
 import { getAuthSessionTransition, isCurrentProfileRequest, shouldBlockAuthenticatedTree } from './authLifecycle';
 
-type ProfileRouteState = 'unloaded' | 'loading' | 'incomplete' | 'complete';
+type ProfileRouteState = 'unloaded' | 'loading' | 'incomplete' | 'complete' | 'unavailable';
 type AuthValue = {
   session: Session | null;
   profile: UserProfile | null;
@@ -115,7 +115,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
           if (shouldBlock) {
             profileResolvedUserIdRef.current = user.id;
             setProfileResolvedUserId(user.id);
-            setProfileRouteState('incomplete');
+            setProfileRouteState('unavailable');
           }
         }
       } finally {
@@ -167,7 +167,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
       }
     };
     const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
-      if (event !== 'INITIAL_SESSION') receivedAuthEvent = true;
+      receivedAuthEvent = true;
       applySession(event, event === 'SIGNED_OUT' ? null : nextSession);
     });
     const syncAutoRefresh = (state: string | null) => {
@@ -222,17 +222,18 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   useEffect(() => {
     if (loading || !supabaseConfigured) return;
     const first = segments[0] || 'index';
-    const authRoutes = ['index', 'welcome', 'login', 'signup', 'forgot-password', 'reset-password', 'auth-callback', 'verify-email'];
+    const startRoutes = ['index', 'welcome'];
+    const authRoutes = ['login', 'signup', 'forgot-password', 'reset-password', 'auth-callback', 'verify-email'];
+    const isStartRoute = startRoutes.includes(first);
     const inAuth = authRoutes.includes(first);
     if (!session) {
-      if (!inAuth) router.replace('/login');
+      if (!inAuth && !isStartRoute) router.replace('/login');
       return;
     }
     if (first === 'auth-callback' || first === 'reset-password') return;
     if (profileRouteState === 'loading' || profileRouteState === 'unloaded') return;
-    if (profileRouteState === 'incomplete') {
-      if (first !== 'onboarding') router.replace('/onboarding');
-    } else if ((inAuth || first === 'onboarding') && !(first === 'onboarding' && params.edit === '1')) {
+    if (profileRouteState === 'incomplete' && (first === 'signup' || first === 'onboarding')) return;
+    if ((inAuth || isStartRoute || first === 'onboarding') && !(first === 'onboarding' && params.edit === '1')) {
       router.replace('/(tabs)');
     }
   }, [loading, router, segments, session, profileRouteState, params.edit]);

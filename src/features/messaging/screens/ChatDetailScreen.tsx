@@ -46,13 +46,6 @@ function formatDateSeparator(value: string) {
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
   return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
-function readableName(value: string) {
-  return value === value.toLocaleUpperCase() && /[A-Z]/.test(value)
-    ? value.toLocaleLowerCase().replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase())
-    : value;
-}
-
-
 export default function ChatConversationScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -368,7 +361,7 @@ function Thread({ id }: { id: string }) {
           </TouchableOpacity>
 
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={conv.type === 'direct' ? `View ${conv.name}'s profile` : 'View team members'} onPress={() => { if (conv.type === 'team') void showMembers(); else void openPartnerProfile(); }} style={styles.headerInfo}>
-            <Text style={styles.headerName} numberOfLines={1}>{readableName(conv.name)}</Text>
+            <Text style={styles.headerName} numberOfLines={1}>{conv.name}</Text>
             <Text style={styles.headerSubtitle} numberOfLines={1}>{conv.subtitle}</Text>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Conversation options" onPress={() => setOptionsVisible(true)} style={styles.membersButton}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textSecondary} /></TouchableOpacity>
