@@ -9,11 +9,12 @@ export type V2DirectoryProfile = {
   college: string | null;
   branch: string | null;
   degree: string | null;
+  study_year: string | null;
   avatar_url: string | null;
   onboarding_completed: boolean;
 };
 
-const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,avatar_url,onboarding_completed' as const;
+const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
 
 /** Authenticated V2 profile directory reads. Private profile columns are never selected here. */
 export const v2ProfileDirectoryRepository = {

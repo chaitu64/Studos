@@ -5,6 +5,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { BorderRadius, Colors, Typography } from '@/constants/theme';
 import { experienceApi, EXPERIENCE_FILE_LIMIT, type ExperienceAttachment, type ExperienceItem, type ExperiencePayload, type ExperienceUploadRequest } from '@/features/profile/services/experienceApi';
+import { readOwnerExperiences } from '@/features/profile/services/experienceRepository';
+import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 
 type Mode = 'owner' | 'visitor';
 type Props = { mode: Mode; profileUserId: string };
@@ -31,9 +33,10 @@ const choices: CategoryChoice[] = [
 ];
 const mainFilters = [
   { key: 'all', label: 'All' }, { key: 'hackathon', label: 'Hackathons' }, { key: 'internship', label: 'Internships' },
-  { key: 'certification', label: 'Certificates' }, { key: 'achievement', label: 'Achievements' }, { key: 'leadership', label: 'Leadership' },
+  { key: 'certification', label: 'Certifications' }, { key: 'achievement', label: 'Achievements' }, { key: 'leadership', label: 'Leadership' },
+  { key: 'volunteering', label: 'Volunteering' }, { key: 'employment', label: 'Work experience' },
 ];
-const moreFilters = choices.slice(5).map(({ key, label }) => ({ key, label }));
+const moreFilters = choices.map(({ key, label }) => ({ key, label }));
 const emptyDraft = (): Draft => ({ title: '', organization: '', role_title: '', description: '', start_date: '', end_date: '', credential_id: '', credential_url: '', visibility: 'public' });
 const allowedMime = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -50,7 +53,13 @@ function dateLabel(start: string | null, end: string | null) {
   return start ? date(start) : end ? date(end) : '';
 }
 function fileSize(value: number) { return value < 1024 * 1024 ? `${Math.max(1, Math.round(value / 1024))} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`; }
-function errorText(error: unknown) { return error instanceof Error ? error.message : 'The experience could not be saved. Please retry.'; }
+function errorText(error: unknown) {
+  if (__DEV__) console.warn('[Profile experience] request failed', { message: error instanceof Error ? error.message : 'Unknown error', code: (error as { code?: string } | null)?.code });
+  const message = error instanceof Error ? error.message : '';
+  if (/^(Choose a |Files must be|Resume must be|Enter |End date|Use YYYY-MM-DD|Allow photo access|The selected file)/.test(message)) return message;
+  if (/sign in|session|auth/i.test(message)) return 'Sign in again to manage your experience.';
+  return 'Couldn’t update your experience. Please try again.';
+}
 
 export function ExperienceTab({ mode, profileUserId }: Props) {
   const owner = mode === 'owner';
@@ -58,6 +67,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   const [loading, setLoading] = useState(true);
   const [writesEnabled, setWritesEnabled] = useState(false);
   const [error, setError] = useState('');
+  const [writeAccessUnavailable, setWriteAccessUnavailable] = useState(false);
   const [formError, setFormError] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
   const [filter, setFilter] = useState('all');
@@ -74,16 +84,33 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (!profileUserId) { setItems([]); setLoading(false); setWritesEnabled(false); return; }
-    setLoading(true); setError(''); if (owner) setWritesEnabled(false);
+    setLoading(true); setError(''); setWriteAccessUnavailable(false); if (owner) setWritesEnabled(false);
     try {
-      const rows = owner ? await experienceApi.own(signal) : await experienceApi.public(profileUserId, signal);
+      let rows: ExperienceItem[];
+      if (owner) rows = await readOwnerExperiences(profileUserId);
+      else {
+        const { data, error } = await v2ReadRepository.schema().rpc('read_public_portfolio', { p_user_id: profileUserId });
+        if (error) throw error;
+        const portfolio = data && typeof data === 'object' ? data as { experiences?: Record<string, unknown>[] } : null;
+        rows = (portfolio?.experiences || []).map(item => ({
+          id: String(item.id), category: String(item.category || 'experience'), title: String(item.title || ''),
+          organization: typeof item.organization === 'string' ? item.organization : null,
+          role_title: typeof item.role_title === 'string' ? item.role_title : null,
+          description: typeof item.description === 'string' ? item.description : null,
+          start_date: typeof item.start_date === 'string' ? item.start_date : null,
+          end_date: typeof item.end_date === 'string' ? item.end_date : null,
+          credential_id: null, credential_url: typeof item.credential_url === 'string' ? item.credential_url : null,
+          visibility: 'public', verification_status: item.verification_status === 'verified' ? 'verified' : 'self_reported',
+          created_at: null, updated_at: null, source_work_experience_id: null, source_content_id: null, attachments: [],
+        }));
+      }
       if (owner) {
-        try { const capabilities = await experienceApi.capabilities(signal); if (!signal?.aborted) setWritesEnabled(capabilities.writes_enabled && capabilities.uploads_enabled); }
-        catch { if (!signal?.aborted) setWritesEnabled(false); }
+        try { const capabilities = await experienceApi.capabilities(signal); if (!signal?.aborted) { setWritesEnabled(capabilities.writes_enabled && capabilities.uploads_enabled); setWriteAccessUnavailable(!capabilities.writes_enabled); } }
+        catch (cause) { if (!signal?.aborted) { setWritesEnabled(false); setWriteAccessUnavailable(true); if (__DEV__) console.warn('[Profile experience] capabilities unavailable', cause); } }
       }
       if (!signal?.aborted) setItems(rows);
     } catch (cause) {
-      if (!signal?.aborted) { setItems([]); setError(errorText(cause)); }
+      if (!signal?.aborted) { setItems([]); if (__DEV__) console.warn('[Profile experience] load failed', cause); setError('Couldn’t load your experience. Please try again.'); }
     } finally { if (!signal?.aborted) setLoading(false); }
   }, [owner, profileUserId]);
 
@@ -96,16 +123,18 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   const visible = useMemo(() => items.filter(item => {
     if (filter === 'all') return true;
     if (filter === 'hackathon') return item.category === 'hackathon' || item.category === 'competition';
-    if (filter === 'internship') return item.category === 'internship' || item.category === 'employment';
+    if (filter === 'internship') return item.category === 'internship';
+    if (filter === 'employment') return item.category === 'employment' || item.category === 'internship';
     if (filter === 'certification') return item.category === 'certification' || item.category === 'course';
     if (filter === 'achievement') return item.category === 'achievement' || item.category === 'award';
-    if (filter === 'leadership') return item.category === 'leadership' || item.category === 'volunteering';
+    if (filter === 'leadership') return item.category === 'leadership';
     return item.category === filter;
   }), [filter, items]);
 
   const startNew = () => { setEditing(null); setDraftExperienceId(''); setDraft(emptyDraft()); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); setSaveNotice(''); setChoice(null); setCategoryPicker(true); };
   const openNewForm = (value: CategoryChoice) => { setCategoryPicker(false); setChoice(value); setEditing(null); setDraftExperienceId(''); setDraft(emptyDraft()); setFiles([]); setRemovedAttachmentIds([]); setFormError(''); setSaveNotice(''); };
   const openEdit = (item: ExperienceItem) => {
+    if (item.verification_status === 'verified') { Alert.alert('Verified record', 'Verified experience records cannot be edited by students. Contact support if a correction is needed.'); return; }
     if (!uuidPattern.test(item.id)) { Alert.alert('This record is read-only', 'Legacy experience records can be viewed here. Add a new Experience record to make changes.'); return; }
     setDetails(null); setEditing(item); setDraftExperienceId(item.id); setChoice(categoryChoice(item.category));
     setDraft({ title: item.title, organization: item.organization || '', role_title: item.role_title || '', description: item.description || '', start_date: item.start_date || '', end_date: item.end_date || '', credential_id: item.credential_id || '', credential_url: item.credential_url || '', visibility: item.visibility });
@@ -217,6 +246,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   };
 
   const removeExperience = (item: ExperienceItem) => {
+    if (item.verification_status === 'verified') { Alert.alert('Verified record', 'Verified experience records cannot be removed by students. Contact support if a correction is needed.'); return; }
     if (!uuidPattern.test(item.id)) { Alert.alert('This record is read-only', 'Legacy records are not changed from the Experience screen.'); return; }
     Alert.alert('Delete experience?', 'This removes the experience from your portfolio and its attached files.', [
       { text: 'Cancel', style: 'cancel' },
@@ -241,6 +271,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
     </ScrollView>
     {loading ? <ActivityIndicator accessibilityLabel="Loading experiences" color={Colors.primary} style={styles.loading}/> : null}
     {error ? <View accessibilityRole="alert" style={styles.errorCard}><Text style={styles.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
+    {!loading && !error && owner && writeAccessUnavailable ? <Text style={styles.readOnlyNotice}>Experience editing is unavailable right now. Your records remain viewable.</Text> : null}
     {!loading && !error && visible.length === 0 ? <View style={styles.empty}>
       <View style={styles.emptyIcon}><Ionicons name="ribbon-outline" size={21} color={Colors.primary}/></View>
       <Text style={styles.emptyTitle}>{owner ? 'Your journey starts here' : 'No public experiences yet'}</Text>
@@ -301,10 +332,11 @@ function ExperienceCard({ item, owner, writesEnabled, onOpen, onEdit, onDelete }
     {item.organization ? <Text style={styles.cardOrganization}>{item.organization}</Text> : null}
     {dateLabel(item.start_date, item.end_date) ? <Text style={styles.cardDate}>{dateLabel(item.start_date, item.end_date)}</Text> : null}
     {item.role_title ? <Text style={styles.cardRole}>{item.role_title}</Text> : null}
-    {item.verification_status === 'self_reported' ? <Text style={styles.selfReported}>Student submitted</Text> : null}
+    <Text style={styles.selfReported}>{item.verification_status === 'verified' ? 'Verified' : 'Student submitted · not independently verified'}</Text>
     {item.description ? <Text style={styles.cardDescription} numberOfLines={3}>{item.description}</Text> : null}
+    {item.credential_url && /^https:\/\//i.test(item.credential_url) ? <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(item.credential_url!)} style={styles.credentialLink}><Text style={styles.linkText}>Open credential</Text><Ionicons name="open-outline" size={14} color={Colors.primary}/></Pressable> : null}
     {item.attachments[0] ? <View style={styles.cardFile}>{item.attachments[0].preview_url ? <Image source={{ uri: item.attachments[0].preview_url }} accessibilityLabel={item.attachments[0].original_filename || 'Experience photo'} style={styles.cardThumbnail}/> : <Ionicons name={item.attachments[0].mime_type.startsWith('image/') ? 'image-outline' : 'document-text-outline'} size={17} color={Colors.primary}/>}<Text style={styles.fileName} numberOfLines={1}>{item.attachments[0].original_filename || 'Attached file'}</Text></View> : null}
-    <View style={styles.cardActions}><Pressable accessibilityRole="button" onPress={onOpen} style={styles.viewButton}><Text style={styles.viewText}>View details</Text><Ionicons name="arrow-forward" size={15} color={Colors.primary}/></Pressable>{owner && uuidPattern.test(item.id) ? <View style={styles.cardOwnerActions}><Pressable accessibilityRole="button" accessibilityState={{ disabled: !writesEnabled }} disabled={!writesEnabled} onPress={onEdit} style={[styles.smallAction, !writesEnabled && styles.disabled]}><Text style={styles.smallActionText}>Edit</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ disabled: !writesEnabled }} disabled={!writesEnabled} onPress={onDelete} style={[styles.smallAction, !writesEnabled && styles.disabled]}><Text style={styles.deleteText}>Delete</Text></Pressable></View> : null}</View>
+    <View style={styles.cardActions}><Pressable accessibilityRole="button" onPress={onOpen} style={styles.viewButton}><Text style={styles.viewText}>View details</Text><Ionicons name="arrow-forward" size={15} color={Colors.primary}/></Pressable>{owner && item.verification_status !== 'verified' && uuidPattern.test(item.id) ? <View style={styles.cardOwnerActions}><Pressable accessibilityRole="button" accessibilityState={{ disabled: !writesEnabled }} disabled={!writesEnabled} onPress={onEdit} style={[styles.smallAction, !writesEnabled && styles.disabled]}><Text style={styles.smallActionText}>Edit</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ disabled: !writesEnabled }} disabled={!writesEnabled} onPress={onDelete} style={[styles.smallAction, !writesEnabled && styles.disabled]}><Text style={styles.deleteText}>Delete</Text></Pressable></View> : null}</View>
   </View>;
 }
 
@@ -334,5 +366,5 @@ const styles = StyleSheet.create({
   cardFile: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 8 }, cardThumbnail: { width: 52, height: 40, borderRadius: 6, backgroundColor: Colors.background }, fileName: { flex: 1, color: Colors.textSecondary, fontSize: 11 }, cardActions: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, viewButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }, viewText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, cardOwnerActions: { flexDirection: 'row', gap: 6 }, smallAction: { minHeight: 44, minWidth: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7 }, smallActionText: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold }, deleteText: { color: Colors.warning, fontSize: 11, fontWeight: Typography.semiBold },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, sheet: { width: '100%', maxWidth: 680, maxHeight: '86%', alignSelf: 'center', padding: 18, paddingBottom: 30, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surfaceElevated }, formSheet: { maxHeight: '94%' }, detailSheet: { maxHeight: '86%' }, sheetHead: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }, sheetTitle: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, sheetSubtitle: { color: Colors.textMuted, fontSize: 11, marginTop: 3 }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, categoryOption: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 7, borderTopWidth: 1, borderTopColor: Colors.border }, categoryMark: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: Colors.primarySubtle }, optionText: { flex: 1, color: Colors.textPrimary, fontSize: 13 }, field: { gap: 5, marginTop: 12 }, fieldLabel: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, fieldHint: { color: Colors.textMuted, fontSize: 10, lineHeight: 15 }, input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface }, multiline: { minHeight: 108, textAlignVertical: 'top' }, visibilityRow: { flexDirection: 'row', gap: 8, marginTop: 6 }, visibilityChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1, borderColor: Colors.border, borderRadius: 20 }, visibilityChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primarySubtle },
   attachmentActions: { flexDirection: 'row', gap: 8, marginTop: 16 }, pickButton: { minHeight: 46, flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface }, pickText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, fileLimit: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, marginTop: 6 }, filePreview: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, paddingHorizontal: 8, borderRadius: 10, backgroundColor: Colors.surface }, thumbnail: { width: 42, height: 42, borderRadius: 7, backgroundColor: Colors.background }, fileIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: Colors.primarySubtle }, fileCopy: { flex: 1, gap: 3 }, fileMeta: { color: Colors.textMuted, fontSize: 10 }, removeFile: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, formError: { color: Colors.warning, fontSize: 11, lineHeight: 17, marginTop: 10 }, saveButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 14, borderRadius: 11, backgroundColor: Colors.primary }, saveText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, disabled: { opacity: 0.55 },
-  linkButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }, linkText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, categoryLabel: { color: Colors.primary, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1 }, detailTitle: { color: Colors.textPrimary, fontSize: 22, lineHeight: 28, fontWeight: Typography.bold, marginTop: 6 }, detailMeta: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 4 }, detailDescription: { color: Colors.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 12 }, attachment: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, borderTopWidth: 1, borderTopColor: Colors.border }, attachmentName: { flex: 1, color: Colors.textSecondary, fontSize: 12 }, ownerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 15, paddingTop: 9, borderTopWidth: 1, borderTopColor: Colors.border }, ownerAction: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: Colors.surface }, ownerActionText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
+  credentialLink: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 5 }, linkButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }, linkText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, categoryLabel: { color: Colors.primary, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1 }, detailTitle: { color: Colors.textPrimary, fontSize: 22, lineHeight: 28, fontWeight: Typography.bold, marginTop: 6 }, detailMeta: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 4 }, detailDescription: { color: Colors.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 12 }, attachment: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, borderTopWidth: 1, borderTopColor: Colors.border }, attachmentName: { flex: 1, color: Colors.textSecondary, fontSize: 12 }, ownerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 15, paddingTop: 9, borderTopWidth: 1, borderTopColor: Colors.border }, ownerAction: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: Colors.surface }, ownerActionText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
 });

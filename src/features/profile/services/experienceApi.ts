@@ -1,5 +1,5 @@
 import { requireSupabase } from '@/services/shared/supabase';
-import { backendBaseUrl } from '@/services/shared/backendConfig';
+import { backendApiUrl } from '@/services/shared/backendApi';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 
 export type ExperienceAttachment = { id: string; attachment_kind: 'certificate' | 'photo' | 'document'; original_filename: string | null; mime_type: string; file_size_bytes: number; created_at: string | null; preview_url: string | null };
@@ -13,7 +13,7 @@ type Envelope<T> = { data: T; meta?: { request_id?: string } };
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data, error } = await requireSupabase().auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Sign in to view experience records.');
-  const response = await fetch(`${backendBaseUrl()}/api/v1${path}`, { ...init, headers: { Accept: 'application/json', Authorization: `Bearer ${data.session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+  const response = await fetch(backendApiUrl(`/api/v1${path}`), { ...init, headers: { Accept: 'application/json', Authorization: `Bearer ${data.session.access_token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
   const body = await response.json().catch(() => null) as (Envelope<T> | { error?: { code?: string; message?: string } }) | null;
   if (!response.ok || !body || !('data' in body)) {
     const error = new Error(body && 'error' in body ? body.error?.message || 'Experience records are unavailable.' : 'Experience records are unavailable.') as Error & { code?: string };

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Colors, Typography } from '@/constants/theme';
 import type { StudentIdea } from '@/services/ideasService';
 import { v2IdeaHubRepository } from '@/services/v2/discovery/v2IdeaHubRepository';
@@ -62,7 +62,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     finally { setLoading(false); setRefreshing(false); }
   }, [category, onCategoriesChange, search]);
 
-  useEffect(() => { const timer = setTimeout(() => { void loadFirst(); }, 0); return () => clearTimeout(timer); }, [loadFirst]);
+  useFocusEffect(useCallback(() => { void loadFirst(true); }, [loadFirst]));
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore || !cursor) return;
@@ -107,7 +107,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   };
 
   const idea = remaining[0];
-  const canContribute = Boolean(idea?.collaborationOpen && idea.requestStatus !== 'pending' && idea.requestStatus !== 'accepted');
+  const canContribute = Boolean(idea && !idea.isOwn && idea.collaborationOpen && idea.requestStatus !== 'pending' && idea.requestStatus !== 'accepted');
   const descriptionIsRedundant = Boolean(idea && idea.problemStatement && overlaps(idea.description, idea.problemStatement));
   const rolePreview = idea?.rolesNeeded.slice(0, 4) || [];
   const hiddenRoles = Math.max(0, (idea?.rolesNeeded.length || 0) - rolePreview.length);
@@ -121,9 +121,10 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   return <View style={styles.root}>
     <View style={styles.progressRow}><View style={styles.progressTrack}><View style={[styles.progressFill, total != null && total > 0 ? { width: `${Math.min(100, (passed.size / total) * 100)}%` } : styles.progressIndeterminate]}/></View><Text style={styles.progressText}>{progress}</Text></View>
     <View style={styles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => openContribution(idea)} onView={() => router.push({ pathname: '/ideahub/[id]', params: { id: idea.id, source: 'v2' } } as never)} viewLabel="Discuss" equalActions style={styles.frame}>
+      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => openContribution(idea)} onView={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
         <ScrollView style={styles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 20 : 24 }]} showsVerticalScrollIndicator={false}>
           <View style={styles.metaTop}>
+            {idea.isOwn ? <Text style={[styles.category, { color: '#F4B4B7', backgroundColor: '#512B32' }]}>Your Idea</Text> : null}
             {idea.category ? <Text style={styles.category}>{idea.category}</Text> : null}
             {idea.ideaType ? <Text style={styles.meta}>{idea.ideaType}</Text> : null}
             {idea.stage ? <Text style={styles.meta}>{idea.stage}</Text> : null}
@@ -140,7 +141,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
             <View style={styles.roleRow}>{rolePreview.slice(0, 2).map((item) => <Text key={item} numberOfLines={1} style={[styles.chip, styles.roleChip]}>{item}</Text>)}</View>
             {rolePreview.length > 2 || hiddenRoles > 0 ? <View style={styles.roleRow}>{rolePreview.slice(2, 4).map((item) => <Text key={item} numberOfLines={1} style={[styles.chip, styles.roleChip, hiddenRoles > 0 && styles.roleChipCompact]}>{item}</Text>)}{hiddenRoles > 0 ? <Text style={[styles.chip, styles.moreChip]}>+{hiddenRoles} more</Text> : null}</View> : null}
           </View></View> : null}
-          <View style={styles.footer}><View style={styles.collaborationStatus}><View style={[styles.statusDot, !idea.collaborationOpen && styles.statusClosed]}/><Text style={styles.collabText}>{idea.collaborationOpen ? 'Open to collaboration' : 'Collaboration closed'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Read full idea" onPress={() => router.push({ pathname: '/ideahub/[id]', params: { id: idea.id, source: 'v2' } } as never)} style={styles.readMore}><Text numberOfLines={1} style={styles.readMoreText}>Read full idea</Text><Ionicons name="arrow-forward-outline" size={14} color="#F07B80"/></Pressable></View>
+          <View style={styles.footer}><View style={styles.collaborationStatus}><View style={[styles.statusDot, !idea.collaborationOpen && styles.statusClosed]}/><Text style={styles.collabText}>{idea.collaborationOpen ? 'Open to collaboration' : 'Collaboration closed'}</Text></View>{idea.isOwn ? <Pressable accessibilityRole="button" accessibilityLabel="View idea" onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={styles.readMore}><Text numberOfLines={1} style={styles.readMoreText}>View Idea</Text><Ionicons name="arrow-forward-outline" size={14} color="#F07B80"/></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Read full idea" onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={styles.readMore}><Text numberOfLines={1} style={styles.readMoreText}>Read full idea</Text><Ionicons name="arrow-forward-outline" size={14} color="#F07B80"/></Pressable>}</View>
         </ScrollView>
       </SwipeCardDeck>
     </View>

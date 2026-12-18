@@ -51,6 +51,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id", "content_type"]
           },
+          {
+            foreignKeyName: "achievement_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "achievement_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
         ]
       }
       app_change_requests: {
@@ -194,7 +208,117 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "attachments_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attachments_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
         ]
+      }
+      bookmark_collection_contents: {
+        Row: {
+          added_at: string
+          collection_id: string
+          content_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          added_at?: string
+          collection_id: string
+          content_id: string
+          user_id?: string
+        }
+        Update: {
+          added_at?: string
+          collection_id?: string
+          content_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bookmark_collection_contents_collection_id_user_id_fkey"
+            columns: ["collection_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "bookmark_collections"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "bookmark_collection_contents_user_id_content_id_fkey"
+            columns: ["user_id", "content_id"]
+            isOneToOne: false
+            referencedRelation: "bookmarks"
+            referencedColumns: ["user_id", "content_id"]
+          },
+        ]
+      }
+      bookmark_collection_tools: {
+        Row: {
+          added_at: string
+          collection_id: string
+          tool_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          added_at?: string
+          collection_id: string
+          tool_id: string
+          user_id?: string
+        }
+        Update: {
+          added_at?: string
+          collection_id?: string
+          tool_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bookmark_collection_tools_collection_id_user_id_fkey"
+            columns: ["collection_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "bookmark_collections"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "bookmark_collection_tools_user_id_tool_id_fkey"
+            columns: ["user_id", "tool_id"]
+            isOneToOne: false
+            referencedRelation: "tool_bookmarks"
+            referencedColumns: ["user_id", "tool_id"]
+          },
+        ]
+      }
+      bookmark_collections: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       bookmarks: {
         Row: {
@@ -219,6 +343,20 @@ export type Database = {
             columns: ["content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bookmarks_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bookmarks_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
         ]
@@ -333,6 +471,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id", "content_type"]
           },
+          {
+            foreignKeyName: "collaboration_requests_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "collaboration_requests_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
         ]
       }
       comment_reactions: {
@@ -403,6 +555,20 @@ export type Database = {
             columns: ["content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comments_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comments_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
           {
@@ -546,6 +712,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "content_collaborators_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_collaborators_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
         ]
       }
       content_links: {
@@ -582,6 +762,67 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "content_links_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_links_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      content_owner_lifecycle: {
+        Row: {
+          action: string
+          changed_at: string
+          content_id: string
+          previous_status: Database["studos_v2"]["Enums"]["publication_state"]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          changed_at: string
+          content_id: string
+          previous_status: Database["studos_v2"]["Enums"]["publication_state"]
+          user_id: string
+        }
+        Update: {
+          action?: string
+          changed_at?: string
+          content_id?: string
+          previous_status?: Database["studos_v2"]["Enums"]["publication_state"]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "content_owner_lifecycle_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: true
+            referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_owner_lifecycle_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: true
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_owner_lifecycle_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: true
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
         ]
       }
       content_skills: {
@@ -607,6 +848,20 @@ export type Database = {
             columns: ["content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_skills_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_skills_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
           {
@@ -641,10 +896,65 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "content_tags_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_tags_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "content_tags_tag_id_fkey"
             columns: ["tag_id"]
             isOneToOne: false
             referencedRelation: "tags"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      content_view_history: {
+        Row: {
+          content_id: string
+          last_viewed_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_id: string
+          last_viewed_at?: string
+          user_id?: string
+        }
+        Update: {
+          content_id?: string
+          last_viewed_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "content_view_history_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_view_history_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_view_history_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
         ]
@@ -812,6 +1122,13 @@ export type Database = {
         }
         Relationships: []
       }
+      follow_requests: {
+        Row: { created_at: string; recipient_id: string; requester_id: string; status: string; updated_at: string }
+        ComputedFields: never
+        Insert: { created_at?: string; recipient_id: string; requester_id: string; status?: string; updated_at?: string }
+        Update: { created_at?: string; recipient_id?: string; requester_id?: string; status?: string; updated_at?: string }
+        Relationships: []
+      }
       follows: {
         Row: {
           created_at: string
@@ -897,10 +1214,79 @@ export type Database = {
             referencedColumns: ["id", "content_type"]
           },
           {
+            foreignKeyName: "help_request_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "help_request_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
             foreignKeyName: "help_request_details_related_content_id_fkey"
             columns: ["related_content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "help_request_details_related_content_id_fkey"
+            columns: ["related_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "help_request_details_related_content_id_fkey"
+            columns: ["related_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hidden_contents: {
+        Row: {
+          content_id: string
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_id: string
+          created_at?: string
+          user_id?: string
+        }
+        Update: {
+          content_id?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hidden_contents_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hidden_contents_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hidden_contents_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
         ]
@@ -946,6 +1332,20 @@ export type Database = {
             columns: ["content_id", "content_type"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "idea_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "idea_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id", "content_type"]
           },
         ]
@@ -1032,6 +1432,127 @@ export type Database = {
         }
         Relationships: []
       }
+      message_pins: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          message_id: string
+          pinned_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          message_id: string
+          pinned_by: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          message_id?: string
+          pinned_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_pins_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "message_pins_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      message_reactions: {
+        Row: {
+          created_at: string
+          message_id: string
+          reaction: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          message_id: string
+          reaction: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          message_id?: string
+          reaction?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_reactions_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      message_stars: {
+        Row: {
+          created_at: string
+          message_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          message_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          message_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_stars_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      message_user_deletions: {
+        Row: {
+          deleted_at: string
+          message_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          deleted_at?: string
+          message_id: string
+          user_id: string
+        }
+        Update: {
+          deleted_at?: string
+          message_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_user_deletions_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           body: string
@@ -1097,6 +1618,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "migration_content_map_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "migration_content_map_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
         ]
       }
       moderation_actions: {
@@ -1126,6 +1661,13 @@ export type Database = {
           report_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "moderation_actions_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "my_reports"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "moderation_actions_report_id_fkey"
             columns: ["report_id"]
@@ -1192,6 +1734,20 @@ export type Database = {
             columns: ["content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "open_to_teams_evidence_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "open_to_teams_evidence_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
           {
@@ -1290,6 +1846,20 @@ export type Database = {
             columns: ["content_id", "content_type"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "poll_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "poll_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id", "content_type"]
           },
         ]
@@ -1471,6 +2041,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id", "content_type"]
           },
+          {
+            foreignKeyName: "problem_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "problem_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
         ]
       }
       problem_solutions: {
@@ -1548,6 +2132,187 @@ export type Database = {
           },
         ]
       }
+      profile_education_history: {
+        Row: {
+          created_at: string
+          description: string
+          end_date: string | null
+          field_of_study: string
+          id: string
+          institution_name: string
+          qualification: string
+          start_date: string | null
+          updated_at: string
+          user_id: string
+          visibility: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          end_date?: string | null
+          field_of_study?: string
+          id?: string
+          institution_name: string
+          qualification: string
+          start_date?: string | null
+          updated_at?: string
+          user_id?: string
+          visibility?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          end_date?: string | null
+          field_of_study?: string
+          id?: string
+          institution_name?: string
+          qualification?: string
+          start_date?: string | null
+          updated_at?: string
+          user_id?: string
+          visibility?: string
+        }
+        Relationships: []
+      }
+      profile_experience_attachments: {
+        Row: {
+          attachment_kind: string
+          created_at: string
+          experience_id: string
+          file_size_bytes: number
+          id: string
+          mime_type: string
+          original_filename: string | null
+          owner_id: string
+          storage_path: string
+        }
+        ComputedFields: never
+        Insert: {
+          attachment_kind: string
+          created_at?: string
+          experience_id: string
+          file_size_bytes: number
+          id?: string
+          mime_type: string
+          original_filename?: string | null
+          owner_id: string
+          storage_path: string
+        }
+        Update: {
+          attachment_kind?: string
+          created_at?: string
+          experience_id?: string
+          file_size_bytes?: number
+          id?: string
+          mime_type?: string
+          original_filename?: string | null
+          owner_id?: string
+          storage_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_experience_attachments_experience_id_fkey"
+            columns: ["experience_id"]
+            isOneToOne: false
+            referencedRelation: "profile_experiences"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_experiences: {
+        Row: {
+          category: string
+          created_at: string
+          credential_id: string | null
+          credential_url: string | null
+          description: string | null
+          end_date: string | null
+          id: string
+          organization: string | null
+          removed_at: string | null
+          role_title: string | null
+          source_content_id: string | null
+          source_work_experience_id: string | null
+          start_date: string | null
+          title: string
+          updated_at: string
+          user_id: string
+          verification_status: string
+          visibility: string
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          created_at?: string
+          credential_id?: string | null
+          credential_url?: string | null
+          description?: string | null
+          end_date?: string | null
+          id?: string
+          organization?: string | null
+          removed_at?: string | null
+          role_title?: string | null
+          source_content_id?: string | null
+          source_work_experience_id?: string | null
+          start_date?: string | null
+          title: string
+          updated_at?: string
+          user_id?: string
+          verification_status?: string
+          visibility?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          credential_id?: string | null
+          credential_url?: string | null
+          description?: string | null
+          end_date?: string | null
+          id?: string
+          organization?: string | null
+          removed_at?: string | null
+          role_title?: string | null
+          source_content_id?: string | null
+          source_work_experience_id?: string | null
+          start_date?: string | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+          verification_status?: string
+          visibility?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_experiences_source_content_id_fkey"
+            columns: ["source_content_id"]
+            isOneToOne: false
+            referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_experiences_source_content_id_fkey"
+            columns: ["source_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_experiences_source_content_id_fkey"
+            columns: ["source_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_experiences_source_work_experience_id_fkey"
+            columns: ["source_work_experience_id"]
+            isOneToOne: false
+            referencedRelation: "work_experience"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profile_featured_items: {
         Row: {
           content_id: string
@@ -1573,6 +2338,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "profile_featured_items_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_featured_items_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
         ]
       }
       profile_links: {
@@ -1596,6 +2375,129 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      profile_portfolio_details: {
+        Row: {
+          background: string | null
+          career_goals: string | null
+          career_interests: string[]
+          cgpa: number | null
+          cgpa_public: boolean
+          cgpa_scale: number
+          education_notes: string | null
+          preferred_roles: string[]
+          strengths: string[]
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          background?: string | null
+          career_goals?: string | null
+          career_interests?: string[]
+          cgpa?: number | null
+          cgpa_public?: boolean
+          cgpa_scale?: number
+          education_notes?: string | null
+          preferred_roles?: string[]
+          strengths?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          background?: string | null
+          career_goals?: string | null
+          career_interests?: string[]
+          cgpa?: number | null
+          cgpa_public?: boolean
+          cgpa_scale?: number
+          education_notes?: string | null
+          preferred_roles?: string[]
+          strengths?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      profile_portfolio_projects: {
+        Row: {
+          created_at: string
+          demo_url: string | null
+          github_repository_full_name: string | null
+          github_repository_id: number | null
+          id: string
+          position: number
+          project_url: string | null
+          role_title: string | null
+          source_content_id: string | null
+          source_type: string
+          summary: string | null
+          technologies: string[]
+          title: string
+          updated_at: string
+          user_id: string
+          visibility: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          demo_url?: string | null
+          github_repository_full_name?: string | null
+          github_repository_id?: number | null
+          id?: string
+          position: number
+          project_url?: string | null
+          role_title?: string | null
+          source_content_id?: string | null
+          source_type?: string
+          summary?: string | null
+          technologies?: string[]
+          title: string
+          updated_at?: string
+          user_id?: string
+          visibility?: string
+        }
+        Update: {
+          created_at?: string
+          demo_url?: string | null
+          github_repository_full_name?: string | null
+          github_repository_id?: number | null
+          id?: string
+          position?: number
+          project_url?: string | null
+          role_title?: string | null
+          source_content_id?: string | null
+          source_type?: string
+          summary?: string | null
+          technologies?: string[]
+          title?: string
+          updated_at?: string
+          user_id?: string
+          visibility?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_portfolio_projects_source_content_id_fkey"
+            columns: ["source_content_id"]
+            isOneToOne: false
+            referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_portfolio_projects_source_content_id_fkey"
+            columns: ["source_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_portfolio_projects_source_content_id_fkey"
+            columns: ["source_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profile_private: {
         Row: {
@@ -1771,6 +2673,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id", "content_type"]
           },
+          {
+            foreignKeyName: "project_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "project_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
         ]
       }
       reactions: {
@@ -1802,6 +2718,20 @@ export type Database = {
             columns: ["content_id", "content_type"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "reactions_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "reactions_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id", "content_type"]
           },
         ]
@@ -1885,6 +2815,20 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "reports_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "reports_message_id_fkey"
             columns: ["message_id"]
             isOneToOne: false
@@ -1902,7 +2846,21 @@ export type Database = {
             foreignKeyName: "reports_tool_id_fkey"
             columns: ["tool_id"]
             isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
             referencedRelation: "tools"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_tool_review_id_fkey"
+            columns: ["tool_review_id"]
+            isOneToOne: false
+            referencedRelation: "tool_review_feed"
             referencedColumns: ["id"]
           },
           {
@@ -1970,6 +2928,20 @@ export type Database = {
             referencedColumns: ["id", "content_type"]
           },
           {
+            foreignKeyName: "resource_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "resource_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
             foreignKeyName: "resource_details_institution_id_fkey"
             columns: ["institution_id"]
             isOneToOne: false
@@ -1977,6 +2949,25 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      search_history: {
+        Row: {
+          last_searched_at: string
+          query: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          last_searched_at?: string
+          query: string
+          user_id?: string
+        }
+        Update: {
+          last_searched_at?: string
+          query?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       service_details: {
         Row: {
@@ -2033,6 +3024,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id", "content_type"]
           },
+          {
+            foreignKeyName: "service_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "service_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
         ]
       }
       service_interest_requests: {
@@ -2072,6 +3077,20 @@ export type Database = {
             referencedRelation: "contents"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "service_interest_requests_service_content_id_fkey"
+            columns: ["service_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_interest_requests_service_content_id_fkey"
+            columns: ["service_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
         ]
       }
       service_portfolio_evidence: {
@@ -2106,10 +3125,38 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "service_portfolio_evidence_evidence_content_id_fkey"
+            columns: ["evidence_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_portfolio_evidence_evidence_content_id_fkey"
+            columns: ["evidence_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "service_portfolio_evidence_service_content_id_fkey"
             columns: ["service_content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_portfolio_evidence_service_content_id_fkey"
+            columns: ["service_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_portfolio_evidence_service_content_id_fkey"
+            columns: ["service_content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
         ]
@@ -2344,6 +3391,20 @@ export type Database = {
             referencedColumns: ["id", "content_type"]
           },
           {
+            foreignKeyName: "team_opening_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
+            foreignKeyName: "team_opening_details_content_id_content_type_fkey"
+            columns: ["content_id", "content_type"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
+            referencedColumns: ["id", "content_type"]
+          },
+          {
             foreignKeyName: "team_opening_details_team_id_fkey"
             columns: ["team_id"]
             isOneToOne: false
@@ -2405,6 +3466,13 @@ export type Database = {
             foreignKeyName: "tool_bookmarks_tool_id_fkey"
             columns: ["tool_id"]
             isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tool_bookmarks_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
             referencedRelation: "tools"
             referencedColumns: ["id"]
           },
@@ -2455,6 +3523,47 @@ export type Database = {
             foreignKeyName: "tool_category_links_tool_id_fkey"
             columns: ["tool_id"]
             isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tool_category_links_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
+            referencedRelation: "tools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tool_helpful_votes: {
+        Row: {
+          created_at: string
+          tool_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          tool_id: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          tool_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tool_helpful_votes_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tool_helpful_votes_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
             referencedRelation: "tools"
             referencedColumns: ["id"]
           },
@@ -2503,6 +3612,13 @@ export type Database = {
             foreignKeyName: "tool_offers_tool_id_fkey"
             columns: ["tool_id"]
             isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tool_offers_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
             referencedRelation: "tools"
             referencedColumns: ["id"]
           },
@@ -2514,7 +3630,7 @@ export type Database = {
           created_at: string
           id: string
           rating: number
-          review_text: string | null
+          review_text: string
           status: string
           tool_id: string
           updated_at: string
@@ -2522,11 +3638,11 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          author_id: string
+          author_id?: string
           created_at?: string
           id?: string
           rating: number
-          review_text?: string | null
+          review_text: string
           status?: string
           tool_id: string
           updated_at?: string
@@ -2537,13 +3653,20 @@ export type Database = {
           created_at?: string
           id?: string
           rating?: number
-          review_text?: string | null
+          review_text?: string
           status?: string
           tool_id?: string
           updated_at?: string
           use_case?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "tool_reviews_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tool_reviews_tool_id_fkey"
             columns: ["tool_id"]
@@ -2557,13 +3680,16 @@ export type Database = {
         Row: {
           created_at: string
           description: string
+          helpful_count: number
           id: string
           logo_url: string | null
           name: string
+          pricing_details: string | null
           pricing_model: string | null
           slug: string
           submitted_by: string | null
           updated_at: string
+          use_cases: string | null
           verification_status: string
           website_url: string
         }
@@ -2571,26 +3697,32 @@ export type Database = {
         Insert: {
           created_at?: string
           description?: string
+          helpful_count?: number
           id?: string
           logo_url?: string | null
           name: string
+          pricing_details?: string | null
           pricing_model?: string | null
           slug: string
           submitted_by?: string | null
           updated_at?: string
+          use_cases?: string | null
           verification_status?: string
           website_url: string
         }
         Update: {
           created_at?: string
           description?: string
+          helpful_count?: number
           id?: string
           logo_url?: string | null
           name?: string
+          pricing_details?: string | null
           pricing_model?: string | null
           slug?: string
           submitted_by?: string | null
           updated_at?: string
+          use_cases?: string | null
           verification_status?: string
           website_url?: string
         }
@@ -2634,20 +3766,51 @@ export type Database = {
         }
         Relationships: []
       }
+      user_mutes: {
+        Row: {
+          created_at: string
+          muted_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          muted_id: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          muted_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_settings: {
         Row: {
+          allow_comments: boolean
+          allow_team_invitations: boolean
+          portfolio_public: boolean
           preferences: NonNullable<Json>
+          profile_visibility: string
           updated_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          allow_comments?: boolean
+          allow_team_invitations?: boolean
+          portfolio_public?: boolean
           preferences?: NonNullable<Json>
+          profile_visibility?: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          allow_comments?: boolean
+          allow_team_invitations?: boolean
+          portfolio_public?: boolean
           preferences?: NonNullable<Json>
+          profile_visibility?: string
           updated_at?: string
           user_id?: string
         }
@@ -2694,6 +3857,20 @@ export type Database = {
             columns: ["content_id"]
             isOneToOne: false
             referencedRelation: "contents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_completions_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_content"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "work_completions_content_id_fkey"
+            columns: ["content_id"]
+            isOneToOne: false
+            referencedRelation: "my_recently_viewed"
             referencedColumns: ["id"]
           },
           {
@@ -2853,7 +4030,233 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      my_activity: {
+        Row: {
+          activity_type: string | null
+          content_type: string | null
+          detail: string | null
+          item_id: string | null
+          occurred_at: string | null
+          status: string | null
+          target_id: string | null
+          title: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      my_collaboration_activity: {
+        Row: {
+          activity_type: string | null
+          direction: string | null
+          item_id: string | null
+          occurred_at: string | null
+          status: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      my_collection_items: {
+        Row: {
+          added_at: string | null
+          collection_id: string | null
+          content_type: string | null
+          description: string | null
+          item_id: string | null
+          item_kind: string | null
+          title: string | null
+          website_url: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      my_content: {
+        Row: {
+          content_type: Database["studos_v2"]["Enums"]["content_kind"] | null
+          created_at: string | null
+          description: string | null
+          id: string | null
+          published_at: string | null
+          status: Database["studos_v2"]["Enums"]["publication_state"] | null
+          title: string | null
+          updated_at: string | null
+          visibility: Database["studos_v2"]["Enums"]["visibility_kind"] | null
+        }
+        ComputedFields: never
+        Insert: {
+          content_type?: Database["studos_v2"]["Enums"]["content_kind"] | null
+          created_at?: string | null
+          description?: string | null
+          id?: string | null
+          published_at?: string | null
+          status?: Database["studos_v2"]["Enums"]["publication_state"] | null
+          title?: string | null
+          updated_at?: string | null
+          visibility?: Database["studos_v2"]["Enums"]["visibility_kind"] | null
+        }
+        Update: {
+          content_type?: Database["studos_v2"]["Enums"]["content_kind"] | null
+          created_at?: string | null
+          description?: string | null
+          id?: string | null
+          published_at?: string | null
+          status?: Database["studos_v2"]["Enums"]["publication_state"] | null
+          title?: string | null
+          updated_at?: string | null
+          visibility?: Database["studos_v2"]["Enums"]["visibility_kind"] | null
+        }
+        Relationships: []
+      }
+      my_profile_preferences: {
+        Row: {
+          preferences: Json | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      my_profile_privacy: {
+        Row: {
+          allow_comments: boolean | null
+          allow_team_invitations: boolean | null
+          portfolio_public: boolean | null
+          profile_visibility: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      my_recently_viewed: {
+        Row: {
+          content_type: Database["studos_v2"]["Enums"]["content_kind"] | null
+          description: string | null
+          id: string | null
+          last_viewed_at: string | null
+          title: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      my_reports: {
+        Row: {
+          created_at: string | null
+          details: string | null
+          id: string | null
+          reason: string | null
+          reviewed_at: string | null
+          status: string | null
+          target_id: string | null
+          target_type: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          details?: string | null
+          id?: string | null
+          reason?: string | null
+          reviewed_at?: string | null
+          status?: string | null
+          target_id?: never
+          target_type?: never
+        }
+        Update: {
+          created_at?: string | null
+          details?: string | null
+          id?: string | null
+          reason?: string | null
+          reviewed_at?: string | null
+          status?: string | null
+          target_id?: never
+          target_type?: never
+        }
+        Relationships: []
+      }
+      my_saved_items: {
+        Row: {
+          content_type: string | null
+          description: string | null
+          item_id: string | null
+          item_kind: string | null
+          saved_at: string | null
+          title: string | null
+          website_url: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      tool_directory: {
+        Row: {
+          description: string | null
+          helped_by_me: boolean | null
+          helpful_count: number | null
+          id: string | null
+          logo_url: string | null
+          name: string | null
+          pricing_details: string | null
+          pricing_model: string | null
+          slug: string | null
+          use_cases: string | null
+          website_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          description?: string | null
+          helped_by_me?: never
+          helpful_count?: number | null
+          id?: string | null
+          logo_url?: string | null
+          name?: string | null
+          pricing_details?: string | null
+          pricing_model?: string | null
+          slug?: string | null
+          use_cases?: string | null
+          website_url?: string | null
+        }
+        Update: {
+          description?: string | null
+          helped_by_me?: never
+          helpful_count?: number | null
+          id?: string | null
+          logo_url?: string | null
+          name?: string | null
+          pricing_details?: string | null
+          pricing_model?: string | null
+          slug?: string | null
+          use_cases?: string | null
+          website_url?: string | null
+        }
+        Relationships: []
+      }
+      tool_review_feed: {
+        Row: {
+          author_avatar_url: string | null
+          author_name: string | null
+          created_at: string | null
+          id: string | null
+          is_mine: boolean | null
+          rating: number | null
+          review_text: string | null
+          tool_id: string | null
+          updated_at: string | null
+          use_case: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "tool_reviews_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
+            referencedRelation: "tool_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tool_reviews_tool_id_fkey"
+            columns: ["tool_id"]
+            isOneToOne: false
+            referencedRelation: "tools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       accept_problem_solution: {
@@ -2891,6 +4294,7 @@ export type Database = {
         Args: { p_id: string; p_team_id: string }
         Returns: string
       }
+      block_user: { Args: { p_blocked_id: string }; Returns: boolean }
       can_read_connect_availability: {
         Args: {
           p_available: boolean
@@ -2904,11 +4308,20 @@ export type Database = {
         Args: { p_member_id: string; p_team_id: string }
         Returns: boolean
       }
+      cancel_message_request: {
+        Args: { p_request_id: string }
+        Returns: boolean
+      }
       cast_poll_vote: {
         Args: { p_option_id: string; p_poll_id: string }
         Returns: string
       }
+      change_own_content_state: {
+        Args: { p_action: string; p_content_id: string }
+        Returns: string
+      }
       check_collaboration_open: { Args: { p_id: string }; Returns: undefined }
+      clear_profile_history: { Args: { p_kind: string }; Returns: undefined }
       close_connect_recruitment: { Args: { p_id: string }; Returns: string }
       close_team_opening: { Args: { p_id: string }; Returns: string }
       create_comment: {
@@ -2931,6 +4344,10 @@ export type Database = {
         Args: { p_payload?: Json; p_title: string; p_visibility?: string }
         Returns: string
       }
+      create_message_request: {
+        Args: { p_introductory_message?: string; p_recipient_id: string }
+        Returns: string
+      }
       create_team_match_opening: {
         Args: {
           p_description: string
@@ -2944,6 +4361,14 @@ export type Database = {
           p_visibility: Database["studos_v2"]["Enums"]["visibility_kind"]
         }
         Returns: string
+      }
+      delete_message_for_everyone: {
+        Args: { p_message_id: string }
+        Returns: boolean
+      }
+      delete_message_for_me: {
+        Args: { p_message_id: string }
+        Returns: boolean
       }
       edit_comment: { Args: { p_body: string; p_id: string }; Returns: string }
       edit_connect_recruitment: {
@@ -2972,6 +4397,10 @@ export type Database = {
         }
         Returns: string
       }
+      edit_message: {
+        Args: { p_body: string; p_message_id: string }
+        Returns: boolean
+      }
       edit_service: {
         Args: {
           p_category_id: string
@@ -2981,6 +4410,10 @@ export type Database = {
           p_title: string
         }
         Returns: string
+      }
+      get_chat_request_preference: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
       }
       get_connect_recruitment_details: {
         Args: { p_ids: string[] }
@@ -3010,6 +4443,42 @@ export type Database = {
           is_following: boolean
         }[]
       }
+      can_view_profile: { Args: { p_user_id: string }; Returns: boolean }
+      list_profile_connections: {
+        Args: {
+          p_direction: string
+          p_limit?: number
+          p_offset?: number
+          p_profile_user_id: string
+          p_search?: string
+        }
+        Returns: {
+          auth_user_id: string
+          avatar_url: string
+          branch: string
+          college: string
+          degree: string
+          first_name: string
+          follows_viewer: boolean
+          id: string
+          is_following: boolean
+          last_name: string
+          middle_name: string
+          mutual_count: number
+          mutual_names: string[]
+          total_count: number
+        }[]
+      }
+      get_follow_status: { Args: { p_user_id: string }; Returns: string }
+      read_profile_preview: {
+        Args: { p_user_id: string }
+        Returns: { auth_user_id: string; avatar_url: string; branch: string; college: string; degree: string; first_name: string; last_name: string; middle_name: string; profile_visibility: string }[]
+      }
+      list_my_follow_requests: {
+        Args: Record<PropertyKey, never>
+        Returns: { avatar_url: string; branch: string; college: string; created_at: string; degree: string; first_name: string; last_name: string; middle_name: string; requester_id: string }[]
+      }
+      respond_to_follow_request: { Args: { p_accept: boolean; p_requester_id: string }; Returns: boolean }
       get_poll_results: {
         Args: { p_poll_id: string }
         Returns: {
@@ -3052,11 +4521,35 @@ export type Database = {
           status: string
         }[]
       }
+      list_my_blocked_accounts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          avatar_url: string
+          blocked_at: string
+          blocked_id: string
+          display_name: string
+        }[]
+      }
+      list_my_recoverable_content: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          action: string
+          changed_at: string
+          content_id: string
+          content_type: string
+          previous_status: string
+          title: string
+        }[]
+      }
       list_open_to_teams_discovery: {
         Args: { p_limit?: number; p_offset?: number }
         Returns: {
           user_id: string
         }[]
+      }
+      mark_conversation_read: {
+        Args: { p_conversation_id: string; p_message_id?: string }
+        Returns: boolean
       }
       open_accepted_service_conversation: {
         Args: { p_request_id: string }
@@ -3093,6 +4586,9 @@ export type Database = {
         }
         Returns: string
       }
+      read_public_portfolio: { Args: { p_user_id: string }; Returns: Json }
+      record_content_view: { Args: { p_content_id: string }; Returns: boolean }
+      record_profile_search: { Args: { p_query: string }; Returns: boolean }
       remove_comment: { Args: { p_id: string }; Returns: string }
       remove_content: { Args: { p_id: string }; Returns: string }
       remove_profile_link: { Args: { p_link_id: string }; Returns: boolean }
@@ -3106,6 +4602,14 @@ export type Database = {
         Args: { p_accept: boolean; p_id: string }
         Returns: string
       }
+      review_message_request: {
+        Args: { p_accept: boolean; p_request_id: string }
+        Returns: string
+      }
+      save_own_profile: {
+        Args: { p_private: Json; p_profile: Json }
+        Returns: boolean
+      }
       send_connect_invitation: {
         Args: { p_recipient_id: string }
         Returns: string
@@ -3118,40 +4622,12 @@ export type Database = {
         }
         Returns: Json
       }
-      save_own_profile: {
-        Args: { p_private: Json; p_profile: Json }
-        Returns: boolean
-      }
-      get_chat_request_preference: {
-        Args: Record<PropertyKey, never>
+      set_bookmark: {
+        Args: { p_content_id: string; p_enabled: boolean }
         Returns: boolean
       }
       set_chat_request_preference: {
         Args: { p_enabled: boolean }
-        Returns: boolean
-      }
-      create_message_request: {
-        Args: { p_introductory_message?: string; p_recipient_id: string }
-        Returns: string
-      }
-      review_message_request: {
-        Args: { p_accept: boolean; p_request_id: string }
-        Returns: string
-      }
-      cancel_message_request: {
-        Args: { p_request_id: string }
-        Returns: boolean
-      }
-      block_user: {
-        Args: { p_blocked_id: string }
-        Returns: boolean
-      }
-      mark_conversation_read: {
-        Args: { p_conversation_id: string; p_message_id?: string }
-        Returns: boolean
-      }
-      set_bookmark: {
-        Args: { p_content_id: string; p_enabled: boolean }
         Returns: boolean
       }
       set_comment_reaction: {
@@ -3168,6 +4644,10 @@ export type Database = {
           p_visibility: Database["studos_v2"]["Enums"]["visibility_kind"]
         }
         Returns: string
+      }
+      set_content_hidden: {
+        Args: { p_content_id: string; p_enabled: boolean }
+        Returns: boolean
       }
       set_content_metadata: {
         Args: {
@@ -3190,6 +4670,16 @@ export type Database = {
         Args: { p_link_id?: string; p_link_type: string; p_url: string }
         Returns: string
       }
+      set_profile_preferences: { Args: { p_preferences: Json }; Returns: Json }
+      set_profile_privacy: {
+        Args: {
+          p_allow_comments?: boolean
+          p_allow_team_invitations?: boolean
+          p_portfolio_public?: boolean
+          p_visibility?: string
+        }
+        Returns: undefined
+      }
       set_profile_skills: { Args: { p_skills: Json }; Returns: undefined }
       set_reaction: {
         Args: { p_content_id: string; p_enabled: boolean }
@@ -3202,6 +4692,26 @@ export type Database = {
       set_tool_bookmark: {
         Args: { p_enabled: boolean; p_tool_id: string }
         Returns: boolean
+      }
+      set_tool_helpful: {
+        Args: { p_enabled: boolean; p_tool_id: string }
+        Returns: boolean
+      }
+      set_user_mute: {
+        Args: { p_enabled: boolean; p_user_id: string }
+        Returns: boolean
+      }
+      submit_ai_tool: {
+        Args: {
+          p_description: string
+          p_logo_url?: string
+          p_name: string
+          p_pricing?: string
+          p_pricing_details?: string
+          p_url: string
+          p_use_cases?: string
+        }
+        Returns: string
       }
       submit_collaboration_request: {
         Args: {
@@ -3269,6 +4779,26 @@ export type Database = {
         }
         Returns: string
       }
+      toggle_message_pin: { Args: { p_message_id: string }; Returns: boolean }
+      toggle_message_reaction: {
+        Args: { p_message_id: string; p_reaction: string }
+        Returns: boolean
+      }
+      toggle_message_star: { Args: { p_message_id: string }; Returns: boolean }
+      unblock_user: { Args: { p_user_id: string }; Returns: boolean }
+      update_ai_tool: {
+        Args: {
+          p_description: string
+          p_logo_url?: string
+          p_name: string
+          p_pricing?: string
+          p_pricing_details?: string
+          p_tool_id: string
+          p_url: string
+          p_use_cases?: string
+        }
+        Returns: string
+      }
       update_service_details: {
         Args: { p_content_id: string; p_details: Json }
         Returns: string
@@ -3319,6 +4849,7 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: undefined
       }
+      withdraw_tool_review: { Args: { p_tool_id: string }; Returns: boolean }
     }
     Enums: {
       content_kind:
@@ -3480,4 +5011,3 @@ export const Constants = {
     },
   },
 } as const
-

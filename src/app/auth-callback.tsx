@@ -79,7 +79,7 @@ export default function AuthCallbackRoute() {
   return <View style={styles.container}>
     {!succeeded && !failed ? <ActivityIndicator color="#FF3B30" /> : null}
     <Text accessibilityRole={failed ? 'alert' : undefined} style={[styles.text, failed && styles.error]}>{statusMessage}</Text>
-    {succeeded ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace(session ? '/onboarding' : '/login')} style={styles.button}><Text style={styles.buttonText}>{session ? 'Continue to STUDOS' : 'Log in to STUDOS'}</Text></TouchableOpacity> : null}
+    {succeeded ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace(session ? '/(tabs)' : '/login')} style={styles.button}><Text style={styles.buttonText}>{session ? 'Continue to STUDOS' : 'Log in to STUDOS'}</Text></TouchableOpacity> : null}
     {failed ? <>
       <TextInput accessibilityLabel="Email address for a new confirmation link" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#7A8291" style={styles.input} />
       <TouchableOpacity accessibilityRole="button" disabled={resending} onPress={() => void resend()} style={styles.button}><Text style={styles.buttonText}>{resending ? 'Requesting email…' : 'Resend verification email'}</Text></TouchableOpacity>

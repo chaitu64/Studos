@@ -98,6 +98,11 @@ class ExperienceRepository:
         return next((row for row in await self.list_owner(gateway, user) if row.id == experience_id), None)
 
     async def list_public(self, gateway: SupabaseGateway, viewer: AuthenticatedUser, owner_id: str) -> list[ExperienceItem]:
+        # A profile can be opened through the public-profile route even when it
+        # belongs to the signed-in user. Keep the owner on the RLS-scoped read
+        # path instead of requiring the privileged cross-profile block check.
+        if viewer.user_id == owner_id:
+            return await self.list_owner(gateway, viewer)
         if await gateway.profile_blocked(viewer_id=viewer.user_id, viewer_token=viewer.access_token, target_id=owner_id):
             raise BackendError("PROFILE_NOT_AVAILABLE", "This profile is unavailable.", 404)
         response = await gateway.public_experience_request(
@@ -178,6 +183,8 @@ class ExperienceRepository:
 
     async def update(self, gateway: SupabaseGateway, user: AuthenticatedUser, experience_id: str, payload: ExperienceUpdate) -> ExperienceItem:
         current = await self.owns(gateway, user, experience_id)
+        if current.get("verification_status") == "verified":
+            raise BackendError("VERIFIED_EXPERIENCE_READ_ONLY", "Verified experience records cannot be changed by students.", 403)
         body = payload.model_dump(mode="json", exclude_unset=True)
         if not body:
             raise BackendError("EXPERIENCE_EMPTY_UPDATE", "Change at least one experience field before saving.", 422)
@@ -199,7 +206,9 @@ class ExperienceRepository:
         return self._new_item(rows[0], attachments.get(experience_id, []))
 
     async def soft_delete(self, gateway: SupabaseGateway, user: AuthenticatedUser, experience_id: str) -> None:
-        await self.owns(gateway, user, experience_id)
+        current = await self.owns(gateway, user, experience_id)
+        if current.get("verification_status") == "verified":
+            raise BackendError("VERIFIED_EXPERIENCE_READ_ONLY", "Verified experience records cannot be changed by students.", 403)
         attachments = await self._owner_attachments(gateway, user, {experience_id})
         for attachment in attachments.get(experience_id, []):
             path_response = await gateway.user_request(access_token=user.access_token, method="GET", schema="studos_v2", table="profile_experience_attachments",

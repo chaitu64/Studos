@@ -206,5 +206,8 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   if (persistedMismatches.length) {
     throw new Error(`Profile changes were not persisted for: ${persistedMismatches.map(([field]) => field).join(', ')}.`);
   }
+  if (!refreshed.onboardingCompleted) {
+    throw new Error('Your profile was saved, but Supabase did not confirm onboarding completion. Please retry; you have not been redirected.');
+  }
   return { ...refreshed, profileLinksAvailable: true };
 }

@@ -1,7 +1,7 @@
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 
-export type FollowState = { followerCount: number; followingCount: number; isFollowing: boolean };
+export type FollowState = { followerCount: number; followingCount: number; isFollowing: boolean; followStatus: 'not_following' | 'following' | 'requested' };
 
 async function requireUser() {
   const { data, error } = await requireSupabase().auth.getUser();
@@ -13,11 +13,17 @@ async function requireUser() {
 export const v2FollowService = {
   async state(targetUserId: string): Promise<FollowState> {
     await requireUser();
-    if (!targetUserId) return { followerCount: 0, followingCount: 0, isFollowing: false };
-    const { data, error } = await v2ReadRepository.schema().rpc('get_follow_counts', { p_user_id: targetUserId });
-    if (error) throw error;
-    const row = data?.[0];
-    return { followerCount: Number(row?.follower_count || 0), followingCount: Number(row?.following_count || 0), isFollowing: row?.is_following === true };
+    if (!targetUserId) return { followerCount: 0, followingCount: 0, isFollowing: false, followStatus: 'not_following' };
+    const v2 = v2ReadRepository.schema();
+    const [counts, status] = await Promise.all([
+      v2.rpc('get_follow_counts', { p_user_id: targetUserId }),
+      v2.rpc('get_follow_status', { p_user_id: targetUserId }),
+    ]);
+    if (counts.error) throw counts.error;
+    if (status.error) throw status.error;
+    const row = counts.data?.[0];
+    const followStatus = status.data === 'following' || status.data === 'requested' ? status.data : 'not_following';
+    return { followerCount: Number(row?.follower_count || 0), followingCount: Number(row?.following_count || 0), isFollowing: followStatus === 'following' || row?.is_following === true, followStatus };
   },
 
   async setFollowing(targetUserId: string, enabled: boolean): Promise<FollowState> {

@@ -1,5 +1,5 @@
 import { requireSupabase } from '@/services/shared/supabase';
-import { backendBaseUrl } from '@/services/shared/backendConfig';
+import { backendApiUrl } from '@/services/shared/backendApi';
 import type { CachedGitHubAnalytics, PublicGitHubAnalytics } from '../types/githubAnalytics';
 
 type Envelope<T> = { data: T; meta: { request_id: string } };
@@ -14,7 +14,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   externalSignal?.addEventListener('abort', abort, { once: true });
   if (externalSignal?.aborted) controller.abort();
   try {
-    const response = await fetch(`${backendBaseUrl()}/api/v1${path}`, {
+    const response = await fetch(backendApiUrl(`/api/v1${path}`), {
       ...init,
       signal: controller.signal,
       headers: {

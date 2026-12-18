@@ -62,6 +62,9 @@ export default function RootLayout() {
           <Stack.Screen name="messages" options={{ headerShown: false }} />
           <Stack.Screen name="search/index" options={{ headerShown: false }} />
           <Stack.Screen name="settings/index" options={{ title: 'Settings & Privacy' }} />
+          <Stack.Screen name="settings/records" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/connections" options={{ headerShown: false }} />
+          <Stack.Screen name="profile/follow-requests" options={{ headerShown: false }} />
           <Stack.Screen name="profile/add-work" options={{ headerShown: false, presentation: 'modal' }} />
           <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="student/[type]/[id]" options={{ headerShown: false }} />
