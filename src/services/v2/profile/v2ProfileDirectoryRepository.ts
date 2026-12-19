@@ -23,6 +23,7 @@ export type V2RecommendedDirectoryProfile = V2RecentDirectoryProfile & {
 const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
 const recommendationColumns = `${safeColumns},skills,interests,created_at` as const;
 const contentStopWords = new Set(['about', 'after', 'also', 'because', 'from', 'have', 'into', 'more', 'over', 'that', 'their', 'this', 'with', 'your']);
+const recommendationPageSize = 500;
 
 function contentTopics(contents: { title: string; description: string }[]) {
   const topics = new Set<string>();
@@ -102,31 +103,22 @@ export const v2ProfileDirectoryRepository = {
 
     const topics = contentTopics(ownContents);
     const topicLabels = [...(skills.data || []).map((row) => row.name), ...(tags.data || []).map((row) => row.name)];
-    const signals = [...new Set([...ownSkills, ...ownInterests, ...topicLabels, ...topics].map((value) => value.trim()).filter(Boolean))].slice(0, 120);
-    if (!signals.length) {
-      const recent = await this.recent(safeLimit, excludeAuthId);
-      return recent.map((profile) => ({ ...profile, skills: null, interests: null }));
-    }
-
-    const loadCandidates = async (field: 'skills' | 'interests') => {
+    const candidates: V2RecommendedDirectoryProfile[] = [];
+    for (let offset = 0; ; offset += recommendationPageSize) {
       const { data, error } = await v2.from('profiles').select(recommendationColumns)
         .eq('onboarding_completed', true).neq('auth_user_id', excludeAuthId)
-        .overlaps(field, signals)
-        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(200);
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
+        .range(offset, offset + recommendationPageSize - 1);
       if (error) throw error;
-      return data || [];
-    };
-    const [skillCandidates, interestCandidates] = await Promise.all([
-      loadCandidates('skills'),
-      loadCandidates('interests'),
-    ]);
-    const candidates = new Map<string, V2RecommendedDirectoryProfile>();
-    for (const profile of [...skillCandidates, ...interestCandidates]) candidates.set(profile.auth_user_id, profile);
+      const page = data || [];
+      candidates.push(...page);
+      if (page.length < recommendationPageSize) break;
+    }
 
     const skillSet = normalizedSet(ownSkills);
     const interestSet = normalizedSet(ownInterests);
     const topicSet = normalizedSet([...topicLabels, ...topics]);
-    return [...candidates.values()].map((profile) => {
+    return candidates.map((profile) => {
       const profileSkills = normalizedSet(profile.skills);
       const profileInterests = normalizedSet(profile.interests);
       const score =
