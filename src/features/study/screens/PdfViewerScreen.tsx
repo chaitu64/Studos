@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
@@ -8,6 +8,7 @@ import { AcademicPdf } from '@/types/index';
 import { getAcademicPdf, createAcademicPdfViewerUrl } from '@/services/shared/academic/academicPdfService';
 import PdfViewer from '@/components/academic/PdfViewer';
 import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { Skeleton, SkeletonGroup } from '@/components/ui/Skeleton';
 
 export default function AcademicPdfViewerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -41,9 +42,9 @@ export default function AcademicPdfViewerScreen() {
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to document details" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color={Colors.textPrimary} /></TouchableOpacity>
       <Text numberOfLines={1} style={styles.title}>{title}</Text>
     </View>
-    {loading ? <View style={styles.center}><ActivityIndicator size="large" color={Colors.primary} /><Text style={styles.message}>Preparing secure PDF…</Text></View>
+    {loading ? <View style={{ flex: 1, padding: 16 }}><SkeletonGroup style={{ width: '100%', maxWidth: 680, alignSelf: 'center', gap: 14 }} accessibilityLabel="Preparing secure PDF"><Skeleton width="55%" height={18} borderRadius={8} /><Skeleton width="100%" height={420} borderRadius={16} /><Skeleton width="75%" height={14} borderRadius={7} /></SkeletonGroup></View>
       : error ? <View style={styles.center}><Ionicons name="alert-circle-outline" size={34} color={Colors.error} /><Text style={styles.message}>{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setRetryToken((n) => n + 1)} style={styles.retry}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View>
-      : <View style={styles.viewer}><PdfViewer pdfUrl={url} onLoad={() => setViewerLoaded(true)} onError={() => setError('The PDF viewer could not load this document. Check your connection and retry.')} />{!viewerLoaded ? <View pointerEvents="none" style={styles.loadingOverlay}><ActivityIndicator size="large" color={Colors.primary} /><Text style={styles.message}>Loading PDF pages…</Text></View> : null}</View>}
+      : <View style={styles.viewer}><PdfViewer pdfUrl={url} onLoad={() => setViewerLoaded(true)} onError={() => setError('The PDF viewer could not load this document. Check your connection and retry.')} />{!viewerLoaded ? <View pointerEvents="none" style={styles.loadingOverlay}><SkeletonGroup style={{ width: '90%', maxWidth: 680, gap: 14 }} accessibilityLabel="Loading PDF pages"><Skeleton width="100%" height={420} borderRadius={16} /><Skeleton width="62%" height={14} borderRadius={7} /></SkeletonGroup></View> : null}</View>}
   </SafeAreaView>;
 }
 

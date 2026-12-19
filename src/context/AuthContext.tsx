@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/shared/supabase';
 import { processAuthCallbackUrl } from '../services/shared/auth/authService';
 import type { AuthCallbackOutcome } from '../services/shared/auth/authService';
 import { authIdentityProfile, getStudentProfile } from '../services/shared/profiles/profileService';
 import { Colors } from '../constants/theme';
+import { FeedCardSkeleton, Skeleton, SkeletonGroup } from '../components/ui/Skeleton';
 import type { UserProfile } from '../types/index';
 import { getAuthSessionTransition, isCurrentProfileRequest, shouldBlockAuthenticatedTree } from './authLifecycle';
 
@@ -251,7 +252,15 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     authCallback,
     processAuthCallback,
   }), [session, profile, profileError, loading, profileRouteState, refreshProfileRouteState, authError, authCallback, processAuthCallback]);
-  if (shouldBlockAuthenticatedTree(loading, session?.user.id ?? null, profileResolvedUserId)) return <View style={styles.loading}><ActivityIndicator color={Colors.primary} /><Text style={styles.text}>Restoring your STUDOS profile…</Text></View>;
+  if (shouldBlockAuthenticatedTree(loading, session?.user.id ?? null, profileResolvedUserId)) return <View style={styles.bootShell}>
+    <View style={styles.bootInner}>
+      <SkeletonGroup style={styles.bootHeader} accessibilityLabel="Restoring your STUDOS profile">
+        <Skeleton width={118} height={24} borderRadius={8} />
+        <Skeleton width={150} height={36} borderRadius={12} />
+      </SkeletonGroup>
+      <FeedCardSkeleton count={3} />
+    </View>
+  </View>;
   if (session && profileRouteState === 'unavailable') return <View style={styles.loading}>
     <Text style={styles.title}>We couldn’t load your profile</Text>
     <Text accessibilityRole="alert" style={styles.text}>{profileError || 'Check your connection and retry. Your profile was not marked incomplete.'}</Text>
@@ -263,4 +272,4 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
 }
 
 export const useAuth = () => useContext(AuthContext);
-const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: Colors.background, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }, title: { color: Colors.textPrimary, fontSize: 20, fontWeight: '700', textAlign: 'center' }, text: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center', maxWidth: 440 }, retry: { minHeight: 44, minWidth: 120, backgroundColor: Colors.primary, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }, retryText: { color: Colors.textOnPrimary, fontWeight: '700' } });
+const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: Colors.background, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }, bootShell: { flex: 1, backgroundColor: Colors.background, paddingTop: 48, paddingHorizontal: 16 }, bootInner: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: 14 }, bootHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 8 }, title: { color: Colors.textPrimary, fontSize: 20, fontWeight: '700', textAlign: 'center' }, text: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center', maxWidth: 440 }, retry: { minHeight: 44, minWidth: 120, backgroundColor: Colors.primary, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }, retryText: { color: Colors.textOnPrimary, fontWeight: '700' } });

@@ -15,6 +15,7 @@ import { getStudentProfile } from '@/services/shared/profiles/profileService';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 import { STUDY_RESOURCE_CATEGORIES } from '@/utils/studyResourceCategories';
 import { VisibilitySelector, type ContentVisibility } from '@/components/ui/VisibilitySelector';
+import { FormSkeleton } from '@/components/ui/Skeleton';
 import { v2AcademicResourceRepository } from '@/services/v2/academic/v2AcademicResourceRepository';
 import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceAdapter';
 import { v2AcademicResourceWriteRepository } from '@/services/v2/academic/v2AcademicResourceWriteRepository';
@@ -207,7 +208,7 @@ export default function ShareResourceScreen() {
   };
   const submit = () => runSingleFlight(resourceSubmitPromise, submitOnce);
 
-  if (profileLoading || loadingResource) return <SafeAreaView style={styles.safe}><ActivityIndicator color={COLORS.accent} style={{ flex: 1 }}/></SafeAreaView>;
+  if (profileLoading || loadingResource) return <SafeAreaView style={styles.safe}><FormSkeleton rows={5} /></SafeAreaView>;
 
   const academicSummary = [academic.college, academic.degree, academic.study_year ? `Year ${academic.study_year}` : ''].filter(Boolean).join(' · ');
   const semesterOptions = semester && !semesters.includes(semester) ? [semester, ...semesters] : semesters;

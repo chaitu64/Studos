@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform,
+  FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform,
   Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../../constants/theme';
+import { ListRowSkeleton } from '../ui/Skeleton';
 import { searchAcademicOptions, type AcademicOption } from '../../data/academicCatalog';
 
 type SearchProvider = (query: string, offset?: number) => Promise<AcademicOption[]>;
@@ -180,7 +181,7 @@ export default function SearchableSelect({
               returnKeyType="search"
               style={styles.searchInput}
             />
-            {loading ? <ActivityIndicator accessibilityLabel="Loading results" color={Colors.primary} style={styles.loading}/> : null}
+            {loading ? <ListRowSkeleton count={4} avatarSize={18} avatarRadius={9} lines={1} showTrailing={false} padded /> : null}
             {remoteError ? <Text accessibilityRole="alert" style={styles.error}>{remoteError}</Text> : null}
             <View style={styles.resultRow}><Text accessibilityLiveRegion="polite" style={styles.resultCount}>{visibleOptions.length ? searchProvider ? `${visibleOptions.length}${remoteHasMore ? '+' : ''} matching institutions` : !query.trim() && options.length > visibleOptions.length ? `Showing ${visibleOptions.length} of ${options.length} options` : `${visibleOptions.length} results` : searchProvider && query.trim().length < 2 ? 'Type at least 2 characters to search the institution directory.' : query ? emptyMessage : searchProvider ? 'Type at least 2 characters to search the institution directory.' : options.length ? 'Choose an option or search.' : 'Search or enter your own value.'}</Text>{query ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.clearSearch}><Text style={styles.clearSearchText}>Clear</Text></TouchableOpacity> : null}</View>
             {visibleOptions.length ? <FlatList

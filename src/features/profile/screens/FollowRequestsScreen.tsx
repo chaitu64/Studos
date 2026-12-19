@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui/Avatar';
+import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Typography } from '@/constants/theme';
 import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
@@ -46,7 +47,7 @@ export default function FollowRequestsScreen() {
   };
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.title}>Follow Requests</Text><View style={{ width: 22 }}/></View>
-    {error ? <View style={styles.empty}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }}><Text style={styles.action}>Retry</Text></Pressable></View> : loading ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 36 }}/> : <FlatList data={rows} keyExtractor={item => item.requester_id} renderItem={render} contentContainerStyle={rows.length ? styles.list : styles.empty} ItemSeparatorComponent={() => <View style={styles.separator}/>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={Colors.primary}/>} ListEmptyComponent={<View style={styles.empty}><Ionicons name="people-outline" size={24} color={Colors.textMuted}/><Text style={styles.emptyTitle}>No follow requests</Text><Text style={styles.detail}>New requests from private accounts will appear here.</Text></View>}/>}
+    {error ? <View style={styles.empty}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }}><Text style={styles.action}>Retry</Text></Pressable></View> : loading ? <ListRowSkeleton count={4} avatarSize={46} lines={2} showTrailing trailingWidth={80} trailingHeight={36} trailingRadius={9} maxWidth={760} padded /> : <FlatList data={rows} keyExtractor={item => item.requester_id} renderItem={render} contentContainerStyle={rows.length ? styles.list : styles.empty} ItemSeparatorComponent={() => <View style={styles.separator}/>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={Colors.primary}/>} ListEmptyComponent={<View style={styles.empty}><Ionicons name="people-outline" size={24} color={Colors.textMuted}/><Text style={styles.emptyTitle}>No follow requests</Text><Text style={styles.detail}>New requests from private accounts will appear here.</Text></View>}/>}
   </SafeAreaView>;
 }
 

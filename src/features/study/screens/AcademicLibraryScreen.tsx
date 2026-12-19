@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pre
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, usePathname, useScrollToTop } from 'expo-router';
 import { FadeInSlide, ScalePressable } from '@/components/motion/MotionPrimitives';
-import { CardSkeleton } from '@/components/ui/Skeleton';
+import { StudyResourceSkeleton } from '@/components/ui/Skeleton';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
 import { StudyResource, StudyResourceType } from '@/types/index';
@@ -282,7 +282,7 @@ export default function AcademicLibraryScreen() {
         </View> : null}
         {error && items.length ? <View style={styles.inlineError}><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><ScalePressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></ScalePressable></View> : null}
       </View>}
-      ListEmptyComponent={loading ? <View accessibilityLabel="Loading study resources"><CardSkeleton /></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><ScalePressable accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></ScalePressable></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <ScalePressable accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></ScalePressable> : <ScalePressable accessibilityRole="button" style={styles.retryButton} onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)}><Text style={styles.retryText}>Add study resource</Text></ScalePressable>}</View>}
+      ListEmptyComponent={loading ? <StudyResourceSkeleton count={6} /> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><ScalePressable accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></ScalePressable></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <ScalePressable accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></ScalePressable> : <ScalePressable accessibilityRole="button" style={styles.retryButton} onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)}><Text style={styles.retryText}>Add study resource</Text></ScalePressable>}</View>}
       ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 20 }} /> : hasMore ? <ScalePressable accessibilityRole="button" onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.retryText}>Load more resources</Text></ScalePressable> : undefined}
       onEndReached={() => void loadMore()}
       onEndReachedThreshold={0.45}

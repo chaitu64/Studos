@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Colors } from '../../constants/theme';
+import { Skeleton, SkeletonGroup } from '../ui/Skeleton';
 import { useV2Collaboration } from '../../hooks/v2/useV2Collaboration';
 import { useAuth } from '../../context/AuthContext';
 import { V2_COLLABORATION } from '../../services/v2/collaboration/v2CollaborationFlags';
@@ -61,7 +62,16 @@ export function V2CollaborationPanel({ route }: { route: CollaborationTarget }) 
 
   if (!V2_COLLABORATION) return null;
   const box = { marginTop: 16, padding: 18, borderRadius: 18, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, gap: 12 } as const;
-  if (loading) return <View style={box}><ActivityIndicator color={Colors.primary} /><Text style={{ color: Colors.textSecondary }}>Loading collaboration…</Text></View>;
+  if (loading) return (
+    <View style={box} accessibilityLabel="Loading collaboration details">
+      <SkeletonGroup style={{ gap: 10 }}>
+        <Skeleton width="42%" height={15} phase={0} />
+        <Skeleton width="76%" height={11} phase={0.08} />
+        <Skeleton width="54%" height={11} phase={0.16} />
+        <Skeleton width="100%" height={42} borderRadius={10} phase={0.24} style={{ marginTop: 4 }} />
+      </SkeletonGroup>
+    </View>
+  );
   if (error) return <View style={box}><Text accessibilityRole="alert" style={{ color: Colors.textPrimary }}>Collaboration information unavailable.</Text><Text style={{ color: Colors.textSecondary }}>{error}</Text></View>;
   if (!availability) return <View style={box}><Text style={{ color: Colors.textSecondary }}>This collaboration record is unavailable to your account.</Text></View>;
 

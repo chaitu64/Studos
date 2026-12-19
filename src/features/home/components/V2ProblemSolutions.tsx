@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Colors, Typography } from '@/constants/theme';
+import { CommentThreadSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2InteractionRepository, type V2ProblemSolution } from '@/services/v2/interactions/v2InteractionRepository';
@@ -44,7 +45,7 @@ export function V2ProblemSolutions({ problemId, ownerId, acceptedSolutionId, res
 
   return <View style={styles.container}>
     <Text accessibilityRole="header" style={styles.heading}>Solutions</Text>
-    {loading ? <ActivityIndicator color={Colors.primary}/> : rows.length ? rows.map((row) => <View key={row.id} style={styles.solution}>
+    {loading ? <CommentThreadSkeleton count={2} /> : rows.length ? rows.map((row) => <View key={row.id} style={styles.solution}>
       {row.title ? <Text style={styles.title}>{row.title}</Text> : null}
       <Text selectable style={styles.body}>{row.body}</Text>
       {accepted === row.id ? <Text style={styles.accepted}>Accepted solution</Text> : isOwner && resolutionStatus === 'open' ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !canWrite }} disabled={busy || !canWrite} onPress={() => appAlert('Accept this solution?', 'This marks the problem as solved.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Accept', onPress: () => void accept(row) }])}><Text style={styles.action}>Accept solution</Text></Pressable> : null}

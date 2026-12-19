@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,6 +11,7 @@ import { Colors, Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { FeedCardSkeleton } from '@/components/ui/Skeleton';
 import { sharedContentService } from '@/services/sharedContentService';
 import { supabaseConfigured } from '@/services/shared/supabase';
 import { ChatRoom } from '@/types/index';
@@ -30,7 +30,7 @@ export default function ChatRoomsScreen() {
           </Text>
         </View>
 
-        {loading ? <ActivityIndicator color={Colors.primary} style={{ margin: 30 }} /> : null}
+        {loading ? <FeedCardSkeleton count={3} /> : null}
         {error ? <View style={styles.errorBox}><Text style={styles.subtitle}>{error}</Text><Button title="Try again" variant="outline" size="sm" onPress={() => { setLoading(true); setReload((value) => value + 1); }} /></View> : null}
         <View style={styles.unavailableNotice}><Ionicons name="information-circle-outline" size={17} color={Colors.warning}/><Text style={styles.subtitle}>Joining and sending in public rooms are unavailable until the secure room-membership and messaging contracts are deployed.</Text></View>
         <View style={styles.roomsList}>

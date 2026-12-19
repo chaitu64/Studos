@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Colors, Typography } from '../../constants/theme';
+import { Skeleton } from './Skeleton';
 import { v2StudentServicesRepository, type V2ServiceCategory } from '../../services/v2/services/v2StudentServicesRepository';
 
 export function ServiceCategoryPicker({ value, onChange, preserveExistingId }: {
@@ -36,7 +37,7 @@ export function ServiceCategoryPicker({ value, onChange, preserveExistingId }: {
     return () => { clearTimeout(timer); requestId.current += 1; };
   }, [loadCategories]);
 
-  if (loading) return <View style={styles.status}><ActivityIndicator color={Colors.accentCyan}/><Text style={styles.statusText}>Loading service categories…</Text></View>;
+  if (loading) return <Skeleton height={44} borderRadius={10} />;
   const selected = categories.find((category) => category.id === value);
   return <View>
     {categories.length ? <Pressable

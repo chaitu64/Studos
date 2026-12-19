@@ -9,6 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
+import { CommentThreadSkeleton, DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Spacing, Typography, BorderRadius } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { sharedContentService } from '@/services/sharedContentService';
@@ -368,7 +369,7 @@ export default function IdeaDetailScreen() {
   if (!idea) return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.topBar}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.iconButton}><Ionicons name="arrow-back" size={22} color={Colors.textPrimary} /></TouchableOpacity><Text style={styles.topBarTitle} numberOfLines={1}>Idea Details</Text><View style={styles.topBarSpacer} /></View>
-      <View style={styles.centerState}>{isLoading || (remote?.id !== id && supabaseConfigured) ? <ActivityIndicator color={Colors.primary} /> : <><Ionicons name={ideaLoadError ? 'cloud-offline-outline' : 'bulb-outline'} size={34} color={Colors.textMuted} /><Text style={styles.emptyTitle}>{ideaLoadError ? 'Unable to load idea' : 'Idea not found'}</Text><Text style={styles.muted}>{ideaLoadError || 'It may have been removed or is no longer available.'}</Text>{ideaLoadError ? <Button title="Try again" onPress={() => { setRemote(null); setIdeaReload((value) => value + 1); }} /> : null}<Button title="Back to ideas" variant={ideaLoadError ? 'outline' : 'primary'} onPress={() => safeBack()} /></>}</View>
+      {isLoading || (remote?.id !== id && supabaseConfigured) ? <DetailPageSkeleton showHeader={false} /> : <View style={styles.centerState}><Ionicons name={ideaLoadError ? 'cloud-offline-outline' : 'bulb-outline'} size={34} color={Colors.textMuted} /><Text style={styles.emptyTitle}>{ideaLoadError ? 'Unable to load idea' : 'Idea not found'}</Text><Text style={styles.muted}>{ideaLoadError || 'It may have been removed or is no longer available.'}</Text>{ideaLoadError ? <Button title="Try again" onPress={() => { setRemote(null); setIdeaReload((value) => value + 1); }} /> : null}<Button title="Back to ideas" variant={ideaLoadError ? 'outline' : 'primary'} onPress={() => safeBack()} /></View>}
     </SafeAreaView>
   );
 
@@ -378,7 +379,7 @@ export default function IdeaDetailScreen() {
   const saved = engagement?.isSavedByViewer ?? Boolean(idea.isBookmarked);
   const resources = (idea.resources || []).map((resource) => ({ ...resource, url: safeUrl(resource.url) })).filter((resource): resource is { label: string; url: string } => Boolean(resource.url));
 
-  if (source === 'v2') return <SafeAreaView style={styles.safeArea} edges={['top']}><ActivityIndicator color={Colors.primary}/></SafeAreaView>;
+  if (source === 'v2') return <SafeAreaView style={styles.safeArea} edges={['top']}><DetailPageSkeleton /></SafeAreaView>;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -518,7 +519,7 @@ export default function IdeaDetailScreen() {
 
           <View style={styles.discussion}>
             <View style={styles.discussionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>DISCUSSION</Text><Text style={styles.discussionCount}>{engagement ? commentCount : '—'}</Text></View>
-            {commentsLoading ? <ActivityIndicator color={Colors.primary} style={styles.commentLoading} /> : commentError ? <View style={styles.errorState}><Text accessibilityRole="alert" style={styles.errorText}>{commentError}</Text><TouchableOpacity onPress={() => { void loadComments(); }}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View> : comments.length ? comments.map((comment) => {
+            {commentsLoading ? <CommentThreadSkeleton count={3} /> : commentError ? <View style={styles.errorState}><Text accessibilityRole="alert" style={styles.errorText}>{commentError}</Text><TouchableOpacity onPress={() => { void loadComments(); }}><Text style={styles.retryText}>Try again</Text></TouchableOpacity></View> : comments.length ? comments.map((comment) => {
               const openAuthor = () => router.push(`/student/real/${comment.userId}` as never);
               return <View key={comment.id} style={styles.commentRow}>
                 <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}>

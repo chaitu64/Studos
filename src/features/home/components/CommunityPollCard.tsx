@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, GestureResponderEvent, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { GestureResponderEvent, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Colors, BorderRadius, Typography } from '@/constants/theme';
+import { PollOptionsSkeleton } from '@/components/ui/Skeleton';
 import { DetailColors } from '@/constants/detailTheme';
 import { pollService, type CommunityPoll } from '@/services/pollService';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -74,7 +75,7 @@ export function CommunityPollCard({ pollId, duplicateDescription, onInteraction,
       const closed = Boolean(v2PollClosesAt && Date.parse(v2PollClosesAt) <= currentTime);
       const canVote = v2PollMode === 'native' && !v2Vote && !closed && isV2Enabled('V2_INTERACTIONS');
       return <View style={[styles.card, isDetail && styles.detailCard]}>
-        {v2Loading ? <ActivityIndicator size="small" color={isDetail ? DetailColors.accent : Colors.primary}/> : v2Options.map((option) => {
+        {v2Loading ? <PollOptionsSkeleton count={Math.min(4, Math.max(2, v2Options.length))} /> : v2Options.map((option) => {
           const count = resultMap.get(option.id);
           const percent = total && count != null ? Math.round(count / total * 100) : 0;
           const isHighlight = Boolean(hasResults && (v2Vote === option.id || (topCount > 0 && count === topCount)));
@@ -97,7 +98,7 @@ export function CommunityPollCard({ pollId, duplicateDescription, onInteraction,
       return <View key={option.id} style={[styles.option, isDetail && styles.detailOption, isHighlight && styles.optionHighlight]}>{hasResults ? <PollResultBar percent={percent} highlight={isHighlight} isDetail={isDetail} /> : null}<Text style={[styles.optionText, isDetail && styles.detailOptionText, isHighlight && styles.optionTextHighlight]}>{option.text}</Text>{hasResults ? <Text style={[styles.percent, isDetail && styles.detailPercent, isHighlight && styles.percentHighlight]}>{percent}% · {option.votes}</Text> : null}</View>;
     })}{hasResults ? <Text style={[styles.meta, isDetail && styles.detailMeta]}>{total} {total === 1 ? 'vote' : 'votes'}</Text> : null}{v2ResultError ? <Text accessibilityRole="alert" style={[styles.error, isDetail && styles.detailError]}>{v2ResultError}</Text> : null}</View>;
   }
-  if (loading) return <View style={[styles.state, isDetail && styles.detailState]}><ActivityIndicator size="small" color={isDetail ? DetailColors.accent : Colors.primary}/></View>;
+  if (loading) return <View style={[styles.card, isDetail && styles.detailCard]}><PollOptionsSkeleton /></View>;
   if (error && !poll) return <View style={[styles.state, isDetail && styles.detailState]}><Text accessibilityRole="alert" style={[styles.error, isDetail && styles.detailError]}>Poll could not be loaded.</Text><Pressable accessibilityRole="button" onPress={(event) => { onInteraction?.(event); setError(''); setLoading(true); setRetryKey((value) => value + 1); }}><Text style={[styles.retry, isDetail && styles.detailRetry]}>Retry</Text></Pressable></View>;
   if (!poll) return null;
   const totalVotes = poll.options.reduce((sum, option) => sum + option.votes, 0);

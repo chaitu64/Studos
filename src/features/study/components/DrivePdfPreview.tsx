@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import WebView from 'react-native-webview';
 import { normalizeDriveUrl } from '@/services/shared/storage/driveUrl';
 import { Colors } from '@/constants/theme';
+import { Skeleton, SkeletonGroup } from '@/components/ui/Skeleton';
 
 type Props = { url: string; height?: number; readerMode?: boolean; onOpenExternal?: () => void };
 
@@ -50,7 +51,7 @@ export function DrivePdfPreview({ url, height = 460, readerMode = false, onOpenE
     />;
   const frame = (frameHeight: number | string) => <View key={attempt} style={[styles.frame, readerMode && styles.readerFrame, !readerMode && { height: frameHeight as number }]}>
     {renderFrame(frameHeight)}
-    {status === 'loading' ? <View pointerEvents="none" style={styles.overlay}><ActivityIndicator color={Colors.primary} /><Text style={styles.message}>Loading Google Drive preview…</Text></View> : null}
+    {status === 'loading' ? <View pointerEvents="none" style={styles.overlay}><SkeletonGroup style={{ width: '88%', maxWidth: 520, gap: 12 }} accessibilityLabel="Loading Google Drive preview"><Skeleton width="55%" height={14} borderRadius={7} /><Skeleton width="100%" height={260} borderRadius={14} /><Skeleton width="70%" height={12} borderRadius={6} /></SkeletonGroup></View> : null}
     {status === 'error' ? <View style={styles.overlay}><Text style={styles.message}>Unable to display this PDF. Check the file’s Drive sharing permissions, retry the preview, or open it in Drive.</Text><View style={styles.errorActions}><TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={() => { setStatus('loading'); setAttempt((value) => value + 1); }}><Text style={styles.actionText}>Retry preview</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.retryAction} onPress={openExternal}><Text style={styles.actionText}>Open in Drive</Text></TouchableOpacity></View></View> : null}
   </View>;
 
