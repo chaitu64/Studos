@@ -170,7 +170,7 @@ export default function ResourceDetailScreen() {
         <View style={styles.sheet}>
           <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>PDF information</Text><Pressable accessibilityRole="button" accessibilityLabel="Close information" onPress={() => setInfoOpen(false)} style={styles.closeButton}><Ionicons name="close" size={19} color={Colors.textMuted}/></Pressable></View>
           {resource ? <View style={styles.infoList}>
-            <InfoRow label="Title" value={resource.title}/><InfoRow label="Category" value={studyResourceCategoryLabel(resource.type)}/><InfoRow label="Subject" value={resource.subject}/>
+            <InfoRow label="Title" value={resource.title}/>{resource.fileName && resource.fileName !== resource.title ? <InfoRow label="Original filename" value={resource.fileName}/> : null}<InfoRow label="Category" value={studyResourceCategoryLabel(resource.type)}/><InfoRow label="Subject" value={resource.subject}/>
             {resource.college ? <InfoRow label="College" value={resource.college}/> : null}{resource.degree ? <InfoRow label="Degree" value={resource.degree}/> : null}
             {resource.studyYear ? <InfoRow label="Study year" value={`Year ${resource.studyYear}`}/> : null}{resource.semester ? <InfoRow label="Semester" value={resource.semester}/> : null}
             {resource.uploader.name && resource.uploader.name !== 'Student' ? <InfoRow label="Contributor" value={resource.uploader.name}/> : null}{resource.createdAt ? <InfoRow label="Date shared" value={new Date(resource.createdAt).toLocaleDateString()}/> : null}
