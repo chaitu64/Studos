@@ -16,6 +16,7 @@ import { findAcademicProgram } from '@/data/academicCatalog';
 import { Avatar } from '@/components/ui/Avatar';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { AnimatedProgressBar, FadeInSlide, ScalePressable } from '@/components/motion/MotionPrimitives';
+import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate, limitProfileBioInput, profileBioLength } from '@/utils/profileBio';
 
 type Fields = { first: string; middle: string; last: string; college: string; degree: string; branch: string; year: string; gradYear: string; duration: string; phone: string; avatar: string; bio: string; skills: string; interests: string; github: string; linkedin: string; portfolio: string; openToTeams: boolean };
 const normalizeList = (value: string) => normalizeSelections(value.split(','));
@@ -81,6 +82,8 @@ export default function OnboardingRoute() {
   const draftDisabled = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [bioLimitNotice, setBioLimitNotice] = useState('');
+  const bioInvalid = !isProfileBioValidForUpdate(fields.bio, user.shortBio);
   const [branchNeedsReview, setBranchNeedsReview] = useState(false);
   const [studyYearNeedsReview, setStudyYearNeedsReview] = useState(false);
 
@@ -153,6 +156,7 @@ export default function OnboardingRoute() {
     } else if (step === 2) {
       if (!fields.first.trim()) return 'Add your first name.';
       if (fields.phone.trim() && !/^[+\d().\-\s]{7,20}$/.test(fields.phone.trim())) return 'Enter a valid phone number.';
+      if (bioInvalid) return `Shorten your bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving.`;
     } else if (!validProfileUrl('github', fields.github)) return 'Enter a valid GitHub profile URL using https://github.com/username.';
     else if (!validProfileUrl('linkedin', fields.linkedin)) return 'Enter a valid LinkedIn profile URL.';
     else if (!validProfileUrl('portfolio', fields.portfolio)) return 'Enter a valid HTTPS portfolio URL.';
@@ -175,7 +179,7 @@ export default function OnboardingRoute() {
         name: [fields.first.trim(), fields.middle.trim(), fields.last.trim()].filter(Boolean).join(' '),
         givenName: fields.first.trim(), middleName: fields.middle.trim(), familyName: fields.last.trim(),
         college: fields.college.trim(), degree: fields.degree.trim(), branch: fields.branch.trim(), studyYear: fields.year, gradYear: fields.gradYear,
-        phoneNumber: fields.phone.trim(), avatar: avatarAsset ? '' : fields.avatar.trim(), avatarStoragePath: uploadedAvatarPath, shortBio: fields.bio.trim(), skills: normalizeList(fields.skills), interests: normalizeList(fields.interests),
+        phoneNumber: fields.phone.trim(), avatar: avatarAsset ? '' : fields.avatar.trim(), avatarStoragePath: uploadedAvatarPath, shortBio: fields.bio.trim() === user.shortBio.trim() ? user.shortBio : fields.bio.trim(), skills: normalizeList(fields.skills), interests: normalizeList(fields.interests),
         githubUrl: fields.github.trim(), linkedinUrl: fields.linkedin.trim(), portfolioUrl: fields.portfolio.trim(),
         openToTeams: fields.openToTeams,
       });
@@ -201,7 +205,12 @@ export default function OnboardingRoute() {
     setFields((current) => ({ ...current, avatar: '' }));
   };
 
-  const input = (key: Exclude<keyof Fields, 'openToTeams'>, label: string, numeric = false, multiline = false, placeholder = label.replace(' *', '')) => <View style={styles.field} key={key}><Text style={styles.label}>{label}</Text><TextInput nativeID={`studos-onboarding-${key}`} accessibilityLabel={label} value={fields[key]} onChangeText={(value) => set(key, value)} placeholder={placeholder} placeholderTextColor={Colors.textSubtle} keyboardType={numeric ? 'phone-pad' : 'default'} autoCapitalize={numeric ? 'none' : 'sentences'} multiline={multiline} style={[styles.input, multiline && styles.multiline]} /></View>;
+  const input = (key: Exclude<keyof Fields, 'openToTeams'>, label: string, numeric = false, multiline = false, placeholder = label.replace(' *', '')) => <View style={styles.field} key={key}><Text style={styles.label}>{label}</Text><TextInput nativeID={`studos-onboarding-${key}`} accessibilityLabel={label} value={fields[key]} onChangeText={(value) => {
+    if (key !== 'bio') { set(key, value); return; }
+    const inputLimit = Math.max(PROFILE_BIO_MAX_LENGTH, profileBioLength(user.shortBio));
+    if (profileBioLength(value) > inputLimit) { set('bio', limitProfileBioInput(value, inputLimit)); setBioLimitNotice(`Bio length is limited to ${PROFILE_BIO_MAX_LENGTH} characters. Extra pasted text was removed.`); }
+    else { set('bio', value); setBioLimitNotice(''); }
+  }} placeholder={placeholder} placeholderTextColor={Colors.textSubtle} keyboardType={numeric ? 'phone-pad' : 'default'} autoCapitalize={numeric ? 'none' : 'sentences'} multiline={multiline} style={[styles.input, multiline && styles.multiline]} />{key === 'bio' ? <Text accessibilityLiveRegion="polite" style={{ color: bioInvalid ? Colors.error : Colors.textMuted, fontSize: 11, marginTop: 4 }}>{profileBioLength(fields.bio)} / {PROFILE_BIO_MAX_LENGTH}{profileBioLength(fields.bio) > PROFILE_BIO_MAX_LENGTH ? bioInvalid ? ` · Shorten before saving (${bioLimitNotice || 'existing bio exceeds the limit'}).` : ' · Existing bio is over the limit. Shorten it to change it; unrelated profile updates can still be saved.' : bioLimitNotice ? ` · ${bioLimitNotice}` : ''}</Text> : null}</View>;
   const stepLabels = ['Academic identity', 'About you', 'Skills & links'];
   const recommendedSkills = academicRecommendations('skills', fields.degree, fields.branch, skillSuggestions);
   const recommendedInterests = academicRecommendations('interests', fields.degree, fields.branch, interestSuggestions);
@@ -247,7 +256,7 @@ export default function OnboardingRoute() {
     </FadeInSlide>
     {step === 3 && !editing ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void save()} style={styles.skipOptional}><Text style={styles.skipOptionalText}>Skip optional fields</Text></Pressable> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    <View style={styles.actions}>{step > 1 ? <ScalePressable accessibilityRole="button" disabled={busy} onPress={() => { setError(''); setStep((current) => current - 1); }} style={styles.back}><Text style={styles.backText}>Back</Text></ScalePressable> : null}<ScalePressable accessibilityRole="button" disabled={busy} onPress={() => void save()} style={[styles.primaryWrap, busy && { opacity: 0.6 }]}><View style={styles.primary}>{busy ? <View style={styles.saving}><ActivityIndicator color="#FFFFFF"/><Text style={styles.primaryText}>Saving your profile…</Text></View> : <Text style={styles.primaryText}>{step === 3 ? editing ? 'Save changes' : 'Complete Profile' : 'Continue'}</Text>}</View></ScalePressable></View>
+    <View style={styles.actions}>{step > 1 ? <ScalePressable accessibilityRole="button" disabled={busy} onPress={() => { setError(''); setStep((current) => current - 1); }} style={styles.back}><Text style={styles.backText}>Back</Text></ScalePressable> : null}<ScalePressable accessibilityRole="button" disabled={busy || (step === 2 && bioInvalid)} onPress={() => void save()} style={[styles.primaryWrap, (busy || (step === 2 && bioInvalid)) && { opacity: 0.6 }]}><View style={styles.primary}>{busy ? <View style={styles.saving}><ActivityIndicator color="#FFFFFF"/><Text style={styles.primaryText}>Saving your profile…</Text></View> : <Text style={styles.primaryText}>{step === 3 ? editing ? 'Save changes' : 'Complete Profile' : 'Continue'}</Text>}</View></ScalePressable></View>
   </ScrollView></KeyboardAvoidingView>;
 }
 
