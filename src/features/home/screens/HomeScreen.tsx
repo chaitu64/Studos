@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Modal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import * as ExpoLinking from 'expo-linking';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '@/components/navigation/Header';
@@ -33,6 +33,7 @@ import { V2ContentDraft, type V2CreateInput } from '@/services/v2/content/v2Cont
 import { v2ProfileDirectoryRepository, type V2RecentDirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
+import { appAlert } from '@/utils/appAlert';
 
 type FeedFilter = 'All' | 'Posts' | 'Ideas' | 'Problems' | 'Builds' | 'Help Needed' | 'Services' | 'Polls';
 type FeedSource = 'ideas' | 'problems' | 'help' | 'posts' | 'services';
@@ -63,6 +64,7 @@ export default function HomeScreen() {
   const v2Home = isV2Enabled('V2_HOME_FEED');
   const v2Ideas = isV2Enabled('V2_IDEA_HUB');
   const { session } = useAuth();
+  const insets = useSafeAreaInsets();
   const accountId = session?.user.id || null;
   const { width } = useWindowDimensions();
   const { addCommunityPost, deleteCommunityPost, toggleLikePost, toggleSavePost, applyToCollaborate } = useApp();
@@ -146,11 +148,11 @@ export default function HomeScreen() {
       const refreshed = await loadPage(true);
       const published = await v2FeedRepository.detail(id);
       if (published) setV2Items((items) => [published, ...items.filter((item) => item.content.id !== id)]);
-      else Alert.alert('Published', 'The content was published, but it is not visible in the current feed. Refresh or check its visibility.');
-      if (refreshed === false) Alert.alert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
+      else appAlert('Published', 'The content was published, but it is not visible in the current feed. Refresh or check its visibility.');
+      if (refreshed === false) appAlert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
       if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: refreshed === false ? 'failed' : published ? 'loaded' : 'not-visible', legacyWriteAttempts: 0 });
     } catch {
-      Alert.alert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
+      appAlert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
       if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: 'failed', legacyWriteAttempts: 0 });
     }
     return id;
@@ -335,7 +337,7 @@ export default function HomeScreen() {
   const loadMore = () => { if (anyMore && !loadingMoreRef.current) void loadPage(false); };
   const requireAuth = (message: string) => {
     if (session?.user.id) return true;
-    Alert.alert('Sign in required', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
+    appAlert('Sign in required', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
     return false;
   };
   const addFeedComment = async (entry: HomeFeedEntry, text: string) => {
@@ -389,7 +391,7 @@ export default function HomeScreen() {
         router.push({ pathname: '/chat/[id]', params: { id: result.conversationId } } as never);
       } else if (result.kind === 'request') {
         setSharingEntry(null);
-        Alert.alert('Post shared', 'The post was sent as your message request. They need to accept the request before you can chat.');
+        appAlert('Post shared', 'The post was sent as your message request. They need to accept the request before you can chat.');
       } else {
         setShareError('A message request is already pending. You can share the post once the request is accepted.');
       }
@@ -401,7 +403,7 @@ export default function HomeScreen() {
   };
 
   const onIdeaAction = async (idea: StudentIdea, action: 'spark' | 'save') => {
-    if (v2Ideas) { Alert.alert('Read-only preview', 'Idea reactions and bookmarks are not enabled during Phase 5D.'); return; }
+    if (v2Ideas) { appAlert('Read-only preview', 'Idea reactions and bookmarks are not enabled during Phase 5D.'); return; }
     if (!requireAuth(action === 'spark' ? 'Sign in to Spark ideas.' : 'Sign in to save ideas.')) return;
     const busy = `${action}:${idea.id}`;
     if (busyAction) return;
@@ -418,7 +420,7 @@ export default function HomeScreen() {
         const active = await trace.request(() => toggleIdeaSave(idea.id, session?.user.id));
         setIdeas((rows) => rows.map((row) => row.id === idea.id ? { ...row, isSavedByViewer: active } : row));
       }
-    } catch (cause) { setIdeas((rows) => rows.map((row) => row.id === idea.id ? idea : row)); Alert.alert('Could not update idea', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setIdeas((rows) => rows.map((row) => row.id === idea.id ? idea : row)); appAlert('Could not update idea', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); trace.finish(); }
   };
 
@@ -435,14 +437,14 @@ export default function HomeScreen() {
     try { if (action === 'like') await toggleLikePost(post.id); else await toggleSavePost(post.id); }
     catch (cause) {
       setPosts((rows) => rows.map((row) => row.id === post.id ? { ...row, isLiked: oldLiked, isSaved: oldSaved, likesCount: post.likesCount } : row));
-      Alert.alert('Could not update post', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not update post', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setBusyAction(null); }
   };
 
   const deleteFeedPost = (post: CommunityPost) => {
     if (!requireAuth('Sign in to delete your post.')) return;
     if (post.author.id !== accountId) {
-      Alert.alert('Cannot delete post', 'You can only delete your own posts.');
+      appAlert('Cannot delete post', 'You can only delete your own posts.');
       return;
     }
     if (busyAction) return;
@@ -452,7 +454,7 @@ export default function HomeScreen() {
       setPosts((rows) => rows.filter((row) => row.id !== post.id && row.id !== contentId));
       setV2Items((rows) => rows.filter((row) => row.content.id !== contentId));
     }).catch((cause) => {
-      Alert.alert('Could not delete post', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not delete post', cause instanceof Error ? cause.message : 'Please try again.');
     }).finally(() => setBusyAction(null));
   };
 
@@ -462,7 +464,7 @@ export default function HomeScreen() {
     setBusyAction(`save:${service.id}`);
     setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: !previous } : row));
     try { const saved = await studentServicesService.toggleSaved(service.id, service.source || 'legacy'); setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: saved } : row)); }
-    catch (cause) { setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: previous } : row)); Alert.alert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: previous } : row)); appAlert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -475,7 +477,7 @@ export default function HomeScreen() {
     try {
       const active = await trace.request(() => problemInteractionService.toggleVote(problem.id));
       if (active !== !wasUpvoted) setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row));
-    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); Alert.alert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); appAlert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); trace.finish(); }
   };
 
@@ -486,7 +488,7 @@ export default function HomeScreen() {
     try {
       const active = await problemInteractionService.toggleSaved(problem.id);
       setProblems((rows) => rows.map((row) => row.id === problem.id ? { ...row, engagement: { voteCount: row.engagement?.voteCount || 0, hasUpvoted: Boolean(row.engagement?.hasUpvoted), suggestionCount: row.engagement?.suggestionCount || 0, isSaved: active } } : row));
-    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); Alert.alert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); appAlert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -497,21 +499,21 @@ export default function HomeScreen() {
     try {
       const active = await studentCommunityService.toggleHelpSaved(help.id);
       setHelpRequests((rows) => rows.map((row) => row.id === help.id ? { ...row, isSavedByViewer: active } : row));
-    } catch (cause) { setHelpRequests((rows) => rows.map((row) => row.id === help.id ? help : row)); Alert.alert('Could not save help request', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setHelpRequests((rows) => rows.map((row) => row.id === help.id ? help : row)); appAlert('Could not save help request', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
   const offerHelp = async (help: StudentHelpRequest) => {
     if (!requireAuth('Sign in to offer help.') || busyAction) return;
-    if (help.authorId === session?.user.id) { Alert.alert('Your help request', 'You cannot offer help to yourself.'); return; }
+    if (help.authorId === session?.user.id) { appAlert('Your help request', 'You cannot offer help to yourself.'); return; }
     setBusyAction(`offer:${help.id}`);
     try {
       const result = await chatService.startOrRequest(help.authorId, `Hi, I can help with your request: ${help.title}.`);
       if (result.kind === 'conversation') router.push({ pathname: '/chat/[id]', params: { id: result.conversationId } } as never);
-      else if (result.kind === 'pending') Alert.alert('Request pending', 'A message request is already pending for this student.');
-      else Alert.alert('Offer sent', 'Your message request is pending.');
+      else if (result.kind === 'pending') appAlert('Request pending', 'A message request is already pending for this student.');
+      else appAlert('Offer sent', 'Your message request is pending.');
     }
-    catch (cause) { Alert.alert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -520,16 +522,16 @@ export default function HomeScreen() {
     if (service.provider.id === session?.user.id) return;
     setBusyAction(`contact:${service.id}`);
     try { router.push({ pathname: '/messages', params: { recipient: service.provider.id, intro: `Hi, I’m interested in your service: ${service.title}.` } }); }
-    catch (cause) { Alert.alert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
   const manageService = (service: StudentService) => {
-    if (service.source !== 'v2') { Alert.alert('Management unavailable', 'Historical V1 services remain readable. Their records are not changed from this app.'); return; }
-    Alert.alert('Manage service', service.title, [
+    if (service.source !== 'v2') { appAlert('Management unavailable', 'Historical V1 services remain readable. Their records are not changed from this app.'); return; }
+    appAlert('Manage service', service.title, [
     { text: 'Edit', onPress: () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: service.id } } as never) },
-    { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete service?', 'This removes your service from Connect.', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(service.id, service.source || 'legacy'); setServices((rows) => rows.filter((row) => row.id !== service.id)); } catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
+    { text: 'Delete', style: 'destructive', onPress: () => appAlert('Delete service?', 'This removes your service from Connect.', [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(service.id, service.source || 'legacy'); setServices((rows) => rows.filter((row) => row.id !== service.id)); } catch (cause) { appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
     ]) },
     { text: 'Cancel', style: 'cancel' },
     ]);
@@ -541,9 +543,9 @@ export default function HomeScreen() {
     setCollaborationBusy(true);
     try {
       const result = await applyToCollaborate(collaborationPost.id, collaborationNote.trim());
-      Alert.alert(result.success ? 'Request sent' : 'Request not sent', result.message);
+      appAlert(result.success ? 'Request sent' : 'Request not sent', result.message);
       if (result.success) { setCollaborationPost(null); setCollaborationNote(''); }
-    } catch (cause) { Alert.alert('Could not send request', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Could not send request', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setCollaborationBusy(false); }
   };
 
@@ -752,37 +754,72 @@ export default function HomeScreen() {
       accessibilityRole="button"
       accessibilityLabel="Create content"
       onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)}
-      style={styles.createFab}
+      style={[styles.createFab, { bottom: Math.max(insets.bottom, 12) + 76 }]}
     >
       <Ionicons name="add" size={25} color={Colors.primary}/>
     </TouchableOpacity>
 
     <Modal visible={composerChoiceOpen} transparent animationType="slide" onRequestClose={() => setComposerChoiceOpen(false)}>
-      <Pressable style={styles.modalScrim} onPress={() => setComposerChoiceOpen(false)}><Pressable style={styles.choiceSheet} onPress={(event) => event.stopPropagation()}>
-        <ScrollView keyboardShouldPersistTaps="handled">
-        <Text style={styles.sheetTitle}>Create</Text>
-        <CreateOption label="Story" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
-        <CreateOption label="Achievement" icon="ribbon-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('achievement'); }}/>
-        <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); if (v2Home) setComposerChoice('idea'); else router.push('/ideahub/submit' as never); }}/>
-        <CreateOption label="Problem" icon="help-circle-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('problem'); }}/>
-        <CreateOption label="Build" icon="construct-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('project'); }}/>
-        <CreateOption label="Help Needed" icon="hand-right-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('help'); }}/>
-        <CreateOption label="Service" icon="briefcase-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('service'); }}/>
-        <CreateOption label="Poll" icon="stats-chart-outline" onPress={() => { setComposerChoiceOpen(false); router.push('/poll/create' as never); }}/>
-        <TouchableOpacity accessibilityRole="button" style={styles.cancel} onPress={() => setComposerChoiceOpen(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
-        </ScrollView>
-      </Pressable></Pressable>
+      <View style={styles.modalScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss create menu" style={StyleSheet.absoluteFill} onPress={() => setComposerChoiceOpen(false)} />
+        <View style={styles.choiceSheet}>
+          <ScrollView keyboardShouldPersistTaps="handled">
+          <Text style={styles.sheetTitle}>Create</Text>
+          <CreateOption label="Story" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
+          <CreateOption label="Achievement" icon="ribbon-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('achievement'); }}/>
+          <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); if (v2Home) setComposerChoice('idea'); else router.push('/ideahub/submit' as never); }}/>
+          <CreateOption label="Problem" icon="help-circle-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('problem'); }}/>
+          <CreateOption label="Build" icon="construct-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('project'); }}/>
+          <CreateOption label="Help Needed" icon="hand-right-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('help'); }}/>
+          <CreateOption label="Service" icon="briefcase-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('service'); }}/>
+          <CreateOption label="Poll" icon="stats-chart-outline" onPress={() => { setComposerChoiceOpen(false); router.push('/poll/create' as never); }}/>
+          <TouchableOpacity accessibilityRole="button" style={styles.cancel} onPress={() => setComposerChoiceOpen(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+          </ScrollView>
+        </View>
+      </View>
     </Modal>
     {composerChoice ? <PostComposerModal key={composerChoice} visible initialType={composerChoice} allowedTypes={[composerChoice]} v2RolesUnavailable={v2Home} onClose={() => setComposerChoice(null)} onSubmit={submitPost} /> : null}
     {communityForm ? <CommunityRecordComposer key={communityForm} visible kind={communityForm} onClose={() => setCommunityForm(null)} onSubmit={submitCommunityRecord} /> : null}
     <Modal visible={Boolean(collaborationPost)} transparent animationType="fade" onRequestClose={() => setCollaborationPost(null)}>
-      <Pressable style={styles.modalScrim} onPress={() => setCollaborationPost(null)}><Pressable style={styles.collaborationSheet} onPress={(event) => event.stopPropagation()}>
-        <Text style={styles.sheetTitle}>Request to collaborate</Text>
-        <Text style={styles.emptyText}>{collaborationPost?.title}</Text>
-        <TextInput accessibilityLabel="Collaboration request message" value={collaborationNote} onChangeText={setCollaborationNote} placeholder="Introduce yourself and what you can contribute" placeholderTextColor={Colors.textMuted} multiline maxLength={600} style={styles.collaborationInput}/>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: collaborationBusy || !collaborationNote.trim() }} disabled={collaborationBusy || !collaborationNote.trim()} onPress={() => void submitCollaborationRequest()} style={styles.sendRequest}><Text style={styles.sendRequestText}>{collaborationBusy ? 'Sending…' : 'Send request'}</Text></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setCollaborationPost(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
-      </Pressable></Pressable>
+      <View style={styles.modalScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss collaboration request dialog" style={StyleSheet.absoluteFill} onPress={() => setCollaborationPost(null)} />
+        <View style={styles.collaborationSheet}>
+          <Text style={styles.sheetTitle}>Request to collaborate</Text>
+          <Text style={styles.emptyText}>{collaborationPost?.title}</Text>
+          <TextInput accessibilityLabel="Collaboration request message" value={collaborationNote} onChangeText={setCollaborationNote} placeholder="Introduce yourself and what you can contribute" placeholderTextColor={Colors.textMuted} multiline maxLength={600} style={styles.collaborationInput}/>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: collaborationBusy || !collaborationNote.trim() }} disabled={collaborationBusy || !collaborationNote.trim()} onPress={() => void submitCollaborationRequest()} style={styles.sendRequest}><Text style={styles.sendRequestText}>{collaborationBusy ? 'Sending…' : 'Send request'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setCollaborationPost(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+    <Modal visible={Boolean(sharingEntry)} transparent animationType="slide" onRequestClose={() => setSharingEntry(null)}>
+      <View style={styles.modalScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss share sheet" style={StyleSheet.absoluteFill} onPress={() => setSharingEntry(null)} />
+        <View style={styles.shareSheet}>
+          <Text style={styles.sheetTitle}>Share post</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithEveryone()} style={styles.shareEveryone}>
+            <View style={styles.shareEveryoneIcon}><Ionicons name="share-social-outline" size={18} color={Colors.primary}/></View>
+            <View style={styles.shareRecipientCopy}><Text style={styles.shareRecipientName}>Share with everyone</Text><Text style={styles.shareRecipientMeta}>Open your device’s share options</Text></View>
+            <Ionicons name="chevron-forward" size={18} color={Colors.textMuted}/>
+          </TouchableOpacity>
+          <Text style={styles.shareSectionTitle}>People you follow</Text>
+          {!session ? <Text style={styles.shareStatus}>Sign in to share directly with students you follow.</Text>
+            : shareLoading ? <Text style={styles.shareStatus}>Loading people you follow…</Text>
+              : shareError ? <Text accessibilityRole="alert" style={styles.shareError}>{shareError}</Text>
+                : shareRecipients.length ? <ScrollView style={styles.shareRecipientList} keyboardShouldPersistTaps="handled">
+                  {shareRecipients.map((recipient) => <TouchableOpacity key={recipient.id} accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithFollowing(recipient)} style={styles.shareRecipient}>
+                    <Avatar uri={recipient.avatar} name={recipient.name} size={38}/>
+                    <View style={styles.shareRecipientCopy}>
+                      <Text numberOfLines={1} style={styles.shareRecipientName}>{recipient.name}</Text>
+                      <Text numberOfLines={1} style={styles.shareRecipientMeta}>{[recipient.college, recipient.branch].filter(Boolean).join(' · ') || 'STUDOS student'}</Text>
+                    </View>
+                    <Ionicons name="paper-plane-outline" size={17} color={Colors.textMuted}/>
+                  </TouchableOpacity>)}
+                </ScrollView>
+                : <Text style={styles.shareStatus}>You’re not following any students yet.</Text>}
+          <TouchableOpacity accessibilityRole="button" onPress={() => setSharingEntry(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+        </View>
+      </View>
     </Modal>
     <Modal visible={Boolean(sharingEntry)} transparent animationType="slide" onRequestClose={() => setSharingEntry(null)}>
       <Pressable style={styles.modalScrim} onPress={() => setSharingEntry(null)}><Pressable style={styles.shareSheet} onPress={(event) => event.stopPropagation()}>
@@ -823,7 +860,7 @@ function CreateOption({ label, icon, onPress }: { label: string; icon: React.Com
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  feedContent: { paddingBottom: 76, flexGrow: 1 },
+  feedContent: { paddingBottom: 112, flexGrow: 1 },
   discoveryHeader: { width: '100%', alignSelf: 'center', backgroundColor: Colors.background, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   seeAllButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },

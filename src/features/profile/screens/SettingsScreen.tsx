@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileMa
 import type { Json } from '@/types/v2Database.generated';
 import { submitIssueReport } from '@/services/issueReportService';
 import type { IssueReportCategory } from '@/types/issueReport';
+import { appAlert } from '@/utils/appAlert';
 
 const recordPath = (kind: string) => router.push({ pathname: '/settings/records', params: { kind } } as never);
 const preferenceRows: { key: string; label: string; description: string }[] = [
@@ -67,7 +68,7 @@ export default function SettingsScreen() {
     const previous = preferences;
     setPreferences(current => ({ ...current, [key]: value })); setBusy(key);
     try { await v2ProfileManagementRepository.updatePreferences({ [key]: value }); }
-    catch (cause) { setPreferences(previous); if (__DEV__) console.warn('[Settings] Preference update failed.', cause); Alert.alert('Preference not saved', 'Could not save this setting. Please try again.'); }
+    catch (cause) { setPreferences(previous); appAlert('Preference not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(null); }
   };
   const updatePrivacy = async (key: keyof NonNullable<typeof privacy>, value: boolean | string) => {
@@ -82,40 +83,31 @@ export default function SettingsScreen() {
         allow_comments: key === 'allow_comments' ? value as boolean : undefined,
         allow_team_invitations: key === 'allow_team_invitations' ? value as boolean : undefined,
       });
-    } catch (cause) { setPrivacy(previous); Alert.alert('Privacy setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setPrivacy(previous); appAlert('Privacy setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(null); }
   };
   const changeEmail = async () => {
     const email = newEmail.trim();
-    if (!email || !email.includes('@')) { Alert.alert('Check email address', 'Enter a valid email address.'); return; }
+    if (!email || !email.includes('@')) { appAlert('Check email address', 'Enter a valid email address.'); return; }
     setEmailSaving(true);
     try {
       const { error } = await requireSupabase().auth.updateUser({ email });
       if (error) throw error;
       setEmailOpen(false); setNewEmail('');
-      Alert.alert('Check your inbox', 'Supabase sent a verification link to your new email address.');
-    } catch (cause) { Alert.alert('Email not changed', cause instanceof Error ? cause.message : 'Please try again.'); }
+      appAlert('Check your inbox', 'Supabase sent a verification link to your new email address.');
+    } catch (cause) { appAlert('Email not changed', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setEmailSaving(false); }
   };
   const signOut = async () => {
-    if (signOutBusy) return;
-    setSignOutBusy(true);
-    setSignOutError('');
-    try {
-      const { error } = await authService.signOut();
-      if (error) throw error;
-      setSignOutOpen(false);
-      router.replace('/login');
-    } catch (cause) {
-      setSignOutError(cause instanceof Error ? cause.message : 'Please try again.');
-    } finally {
-      setSignOutBusy(false);
-    }
+    appAlert('Log out?', 'You will need to sign in again to use StudOS.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log Out', style: 'destructive', onPress: () => { void authService.signOut().then(({ error }) => { if (error) throw error; router.replace('/login'); }).catch(cause => appAlert('Log out failed', cause instanceof Error ? cause.message : 'Please try again.')); } },
+    ]);
   };
   const signOutOthers = async () => {
     setBusy('sessions');
-    try { const { error } = await requireSupabase().auth.signOut({ scope: 'others' }); if (error) throw error; Alert.alert('Sessions cleared', 'Other active sessions have been signed out.'); }
-    catch (cause) { Alert.alert('Could not sign out other sessions', cause instanceof Error ? cause.message : 'This session action is unavailable.'); }
+    try { const { error } = await requireSupabase().auth.signOut({ scope: 'others' }); if (error) throw error; appAlert('Sessions cleared', 'Other active sessions have been signed out.'); }
+    catch (cause) { appAlert('Could not sign out other sessions', cause instanceof Error ? cause.message : 'This session action is unavailable.'); }
     finally { setBusy(null); }
   };
   const submitProfileReport = async () => {
@@ -123,14 +115,14 @@ export default function SettingsScreen() {
     try {
       await submitIssueReport({ category: reportCategory, title: reportTitle, description: reportDescription, screen: 'Profile' });
       setReportOpen(false); setReportTitle(''); setReportDescription('');
-      Alert.alert('Submitted', 'Your report was sent to StudOS support.');
-    } catch (cause) { Alert.alert('Report not submitted', cause instanceof Error ? cause.message : 'Please try again.'); }
+      appAlert('Submitted', 'Your report was sent to StudOS support.');
+    } catch (cause) { appAlert('Report not submitted', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setReportSaving(false); }
   };
   const toggleChat = async (value: boolean) => {
     const previous = allowChatRequests; setAllowChatRequests(value); setBusy('chat');
     try { await chatService.setRequestPreference(value); }
-    catch (cause) { setAllowChatRequests(previous); Alert.alert('Message setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { setAllowChatRequests(previous); appAlert('Message setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(null); }
   };
 
@@ -259,5 +251,5 @@ function IconBox({ icon }: { icon: React.ComponentProps<typeof Ionicons>['name']
 function SettingsRow({ icon, label, detail, onPress, destructive = false }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; detail: string; onPress: () => void; destructive?: boolean }) { return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]}><IconBox icon={icon}/><View style={styles.copy}><Text style={[styles.rowLabel, destructive && { color: Colors.error }]}>{label}</Text><Text style={styles.detail}>{detail}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textSubtle}/></Pressable>; }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 10, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 10 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, destructiveConfirm: { backgroundColor: Colors.error, minWidth: 88 }, disabled: { opacity: 0.55 }, error: { color: Colors.error, fontSize: 12, lineHeight: 18 }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
+  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 11 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
 });

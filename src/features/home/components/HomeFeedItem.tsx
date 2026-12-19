@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, GestureResponderEvent, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { GestureResponderEvent, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '@/components/ui/Avatar';
 import { Colors, Typography } from '@/constants/theme';
@@ -12,6 +12,7 @@ import { formatInstitutionName } from '@/utils/institutionDisplay';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
+import { appAlert } from '@/utils/appAlert';
 
 export type HomeFeedEntry =
   | { kind: 'idea'; id: string; createdAt: string; data: StudentIdea }
@@ -81,11 +82,11 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
   }, [v2Record, seedInteractions, post?.isLiked, post?.likesCount, post?.commentsCount, post?.isSaved, idea?.isSparkedByViewer, idea?.sparkCount, idea?.isSavedByViewer]);
   const toggleV2Reaction = async () => {
     try { await interactions.setReaction(!interactions.reaction); }
-    catch (cause) { Alert.alert('Interaction unavailable', cause instanceof Error ? cause.message : 'Please try again later.'); }
+    catch (cause) { appAlert('Interaction unavailable', cause instanceof Error ? cause.message : 'Please try again later.'); }
   };
   const toggleV2Bookmark = async () => {
     try { await interactions.setBookmarked(!interactions.bookmarked); }
-    catch (cause) { Alert.alert('Bookmark unavailable', cause instanceof Error ? cause.message : 'Please try again later.'); }
+    catch (cause) { appAlert('Bookmark unavailable', cause instanceof Error ? cause.message : 'Please try again later.'); }
   };
   useEffect(() => () => { if (tapTimer.current) clearTimeout(tapTimer.current); }, []);
   useEffect(() => subscribeSavedContentChanges((change) => {
@@ -385,8 +386,87 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
       </KeyboardAvoidingView>
     </Modal> : null}
   </>;
-  if (onCardPress) return <Pressable accessible={false} tabIndex={-1} onPress={handleCardTap} onLongPress={handleCardLongPress} delayLongPress={450} style={styles.row}>{cardContent}</Pressable>;
-  return <View style={styles.row}>{cardContent}</View>;
+  const cardModals = <>
+    <Modal visible={postMenuMode !== null} transparent animationType="fade" onRequestClose={() => setPostMenuMode(null)}>
+      <View style={styles.postMenuBackdrop}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss post options" style={StyleSheet.absoluteFill} onPress={() => setPostMenuMode(null)} />
+        <View style={styles.postMenuSheet}>
+          {postMenuMode === 'options' ? <>
+            <Text style={styles.postMenuTitle}>Post options</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={saveFromMenu} style={styles.postMenuOption}>
+              <Ionicons name={isSaved ? 'bookmark' : 'bookmark-outline'} size={19} color={Colors.textSecondary}/>
+              <Text style={styles.postMenuOptionText}>{isSaved ? 'Remove saved post' : 'Save post'}</Text>
+            </TouchableOpacity>
+            {canDeletePost ? <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode('delete')} style={styles.postMenuOption}>
+              <Ionicons name="trash-outline" size={19} color={Colors.error}/>
+              <Text style={[styles.postMenuOptionText, styles.postMenuDeleteText]}>Delete post</Text>
+            </TouchableOpacity> : null}
+            <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode(null)} style={styles.postMenuCancel}><Text style={styles.postMenuCancelText}>Cancel</Text></TouchableOpacity>
+          </> : postMenuMode === 'delete' ? <>
+            <Text style={styles.postMenuTitle}>Delete post?</Text>
+            <Text style={styles.postMenuMessage}>This removes your post and cannot be undone.</Text>
+            <View style={styles.postMenuButtons}>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode('options')} style={styles.postMenuSecondaryButton}><Text style={styles.postMenuCancelText}>Cancel</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" disabled={busyAction === `delete:${entry.id}`} onPress={() => { setPostMenuMode(null); onDeletePost?.(); }} style={[styles.postMenuDeleteButton, busyAction === `delete:${entry.id}` && styles.postMenuDisabled]}>
+                <Text style={styles.postMenuDeleteButtonText}>{busyAction === `delete:${entry.id}` ? 'Deleting…' : 'Delete post'}</Text>
+              </TouchableOpacity>
+            </View>
+          </> : postMenuMode === 'save-unavailable' ? <>
+            <Text style={styles.postMenuTitle}>Save unavailable</Text>
+            <Text style={styles.postMenuMessage}>Saving is not available for this post right now.</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode('options')} style={styles.postMenuCancel}><Text style={styles.postMenuCancelText}>Back</Text></TouchableOpacity>
+          </> : null}
+        </View>
+      </View>
+    </Modal>
+    {commentOpen ? <Modal visible transparent animationType="slide" onRequestClose={() => setCommentOpen(false)}>
+      <KeyboardAvoidingView style={styles.commentAvoiding} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.commentScrim}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss comments" style={StyleSheet.absoluteFill} onPress={() => setCommentOpen(false)} />
+          <ScrollView
+            style={styles.commentPostPreviewScroll}
+            contentContainerStyle={styles.commentPostPreviewContent}
+            showsVerticalScrollIndicator
+          >
+            <View style={styles.commentPostPreviewCard}>
+              <View style={styles.commentPostAuthor}>
+                <Avatar uri={author.avatar} name={author.name} size={34}/>
+                <View style={styles.commentPostAuthorCopy}>
+                  <Text numberOfLines={1} style={styles.commentPostAuthorName}>{author.name}</Text>
+                  <Text style={styles.commentPostAuthorLabel}>Post you’re commenting on</Text>
+                </View>
+              </View>
+              {title ? <Text style={styles.commentPostTitle}>{title}</Text> : null}
+              {description ? <Text style={styles.commentPostDescription} numberOfLines={5}>{description}</Text> : null}
+              {post?.images?.[0] ? <Image source={{ uri: post.images[0] }} accessibilityLabel="Image from the post" style={styles.commentPostImage} resizeMode="cover"/> : null}
+            </View>
+          </ScrollView>
+          <View style={[styles.commentComposer, { maxHeight: Math.min(height * 0.48, 400) }]}>
+            <Text style={styles.commentHeading} numberOfLines={1}>Comment on {title || 'this post'}</Text>
+            <TextInput
+              accessibilityLabel="Write a comment"
+              autoFocus
+              value={commentText}
+              onChangeText={setCommentText}
+              placeholder="Write a comment…"
+              placeholderTextColor={Colors.textMuted}
+              maxLength={2000}
+              multiline
+              scrollEnabled
+              style={[styles.commentInput, { maxHeight: Math.min(height * 0.24, 180) }]}
+            />
+            {commentError ? <Text accessibilityRole="alert" style={styles.commentError}>{commentError}</Text> : null}
+            <View style={styles.commentActions}>
+              <TouchableOpacity accessibilityRole="button" onPress={(event) => { stop(event); setCommentOpen(false); setCommentText(''); setCommentError(''); }} style={styles.commentCancel}><Text style={styles.commentCancelText}>Cancel</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: commentBusy || !commentText.trim() }} disabled={commentBusy || !commentText.trim()} onPress={(event) => { stop(event); void submitComment(); }} style={[styles.commentSend, (!commentText.trim() || commentBusy) && styles.commentSendDisabled]}><Ionicons name="send" size={14} color={Colors.textOnPrimary}/><Text style={styles.commentSendText}>{commentBusy ? 'Sending' : 'Comment'}</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal> : null}
+  </>;
+  if (onCardPress) return <><Pressable accessible={false} tabIndex={-1} onPress={handleCardTap} onLongPress={handleCardLongPress} delayLongPress={450} style={styles.row}>{cardContent}</Pressable>{cardModals}</>;
+  return <><View style={styles.row}>{cardContent}</View>{cardModals}</>;
 });
 
 function FeedActionRow({ children, layout = 'distributed', left, right }: { children?: React.ReactNode; layout?: 'distributed' | 'split'; left?: React.ReactNode; right?: React.ReactNode }) {

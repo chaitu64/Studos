@@ -4,7 +4,7 @@ import { Colors, BorderRadius, Typography } from '../../constants/theme';
 
 interface BadgeProps {
   label: string;
-  variant?: 'primary' | 'cyan' | 'purple' | 'green' | 'amber' | 'neutral' | 'outline';
+  variant?: 'primary' | 'solid' | 'white' | 'cyan' | 'purple' | 'green' | 'amber' | 'neutral' | 'outline';
   size?: 'sm' | 'md';
   style?: ViewStyle;
   textStyle?: TextStyle;
@@ -23,18 +23,22 @@ export const Badge: React.FC<BadgeProps> = ({
     switch (variant) {
       case 'primary':
         return { backgroundColor: Colors.primarySubtle, borderColor: Colors.primaryBorder, borderWidth: 1 };
+      case 'solid':
+        return { backgroundColor: Colors.primary, borderColor: Colors.primary, borderWidth: 1 };
+      case 'white':
+        return { backgroundColor: Colors.white, borderColor: Colors.white, borderWidth: 1 };
       case 'cyan':
-        return { backgroundColor: Colors.accentCyanSubtle, borderColor: 'rgba(6, 182, 212, 0.3)', borderWidth: 1 };
+        return { backgroundColor: Colors.accentCyanSubtle, borderColor: 'rgba(169, 186, 192, 0.3)', borderWidth: 1 };
       case 'purple':
-        return { backgroundColor: Colors.accentPurpleSubtle, borderColor: 'rgba(139, 92, 246, 0.3)', borderWidth: 1 };
+        return { backgroundColor: Colors.accentPurpleSubtle, borderColor: 'rgba(181, 166, 194, 0.3)', borderWidth: 1 };
       case 'green':
-        return { backgroundColor: Colors.accentGreenSubtle, borderColor: 'rgba(16, 185, 129, 0.3)', borderWidth: 1 };
+        return { backgroundColor: Colors.accentGreenSubtle, borderColor: 'rgba(143, 181, 154, 0.3)', borderWidth: 1 };
       case 'amber':
-        return { backgroundColor: Colors.accentAmberSubtle, borderColor: 'rgba(245, 158, 11, 0.3)', borderWidth: 1 };
+        return { backgroundColor: Colors.accentAmberSubtle, borderColor: 'rgba(201, 169, 120, 0.3)', borderWidth: 1 };
       case 'outline':
         return { backgroundColor: 'transparent', borderColor: Colors.borderLight, borderWidth: 1 };
       default:
-        return { backgroundColor: Colors.surfaceHighlight, borderColor: Colors.border, borderWidth: 1 };
+        return { backgroundColor: Colors.surfaceElevated, borderColor: Colors.border, borderWidth: 1 };
     }
   };
 
@@ -42,6 +46,10 @@ export const Badge: React.FC<BadgeProps> = ({
     switch (variant) {
       case 'primary':
         return Colors.primary;
+      case 'solid':
+        return Colors.textOnPrimary;
+      case 'white':
+        return Colors.textOnWhite;
       case 'cyan':
         return Colors.accentCyan;
       case 'purple':

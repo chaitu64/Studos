@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Platform, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
+import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { ReportIssueModal } from '../feedback/ReportIssueModal';
 
 const HEADER_HORIZONTAL_PADDING = Math.max(10, Spacing.screenPadding - 4);
@@ -41,7 +42,7 @@ export const Header: React.FC<HeaderProps> = ({
   const unread = conversations.reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
   const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1 + (brandAlignment === 'left' ? 1 : 0);
   const actionGap = 4;
-  const contentWidth = windowWidth - HEADER_HORIZONTAL_PADDING * 2;
+  const contentWidth = Math.min(windowWidth, 680) - HEADER_HORIZONTAL_PADDING * 2;
   const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
   const actionButtonWidth = searchPosition === 'right'
     ? Math.min(44, Math.max(36, Math.floor((availableActionWidth - actionGap * (actionCount - 1)) / actionCount)))
@@ -50,33 +51,38 @@ export const Header: React.FC<HeaderProps> = ({
   const actionHitSlop = actionButtonWidth < 44
     ? { top: 0, right: Math.ceil((44 - actionButtonWidth) / 2), bottom: 0, left: Math.ceil((44 - actionButtonWidth) / 2) }
     : undefined;
+  const iconButtonStateStyle = (state: { pressed: boolean }) => {
+    const hovered = 'hovered' in state ? Boolean((state as { hovered?: boolean }).hovered) : false;
+    return [styles.iconBtn, Platform.OS === 'web' && styles.iconBtnWeb, hovered && styles.iconBtnHover, state.pressed && styles.iconBtnPressed];
+  };
   const searchAction = showSearch ? (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel="Search"
-      style={[styles.iconBtn, searchPosition === 'right' && actionButtonStyle]}
+      style={(state) => [...iconButtonStateStyle(state), searchPosition === 'right' && actionButtonStyle]}
       hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
       onPress={onSearchPress || (() => router.push('/search' as any))}
     >
       <Ionicons name="search-outline" size={22} color={Colors.textSecondary} />
-    </TouchableOpacity>
+    </Pressable>
   ) : null;
   const reportIssueAction = (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel="Report an issue"
       accessibilityHint="Opens the issue report form"
-      style={[styles.iconBtn, brandAlignment === 'left' && styles.reportIssueRight, brandAlignment === 'left' && actionButtonStyle]}
+      style={(state) => [...iconButtonStateStyle(state), brandAlignment === 'left' && styles.reportIssueRight, brandAlignment === 'left' && actionButtonStyle]}
       hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
       onPress={() => setReportIssueOpen(true)}
     >
       <Ionicons name="flag-outline" size={22} color={Colors.textSecondary} />
-    </TouchableOpacity>
+    </Pressable>
   );
 
   return (
     <>
     <View style={[styles.container, hideGreeting && styles.containerCompact]}>
+      <View style={styles.headerInner}>
       <View style={[styles.topBar, hideGreeting && styles.topBarCompact]}>
         <View style={styles.actionsLeft}>
           {brandAlignment === 'center' ? reportIssueAction : null}
@@ -84,35 +90,34 @@ export const Header: React.FC<HeaderProps> = ({
         </View>
 
         <View pointerEvents="box-none" style={[styles.brandOverlay, brandAlignment === 'left' && styles.brandOverlayLeft]}>
-          <TouchableOpacity
-            style={styles.brandContainer}
-            activeOpacity={0.8}
+          <Pressable
+            style={({ pressed }) => [styles.brandContainer, pressed && { opacity: 0.8 }]}
             onPress={() => router.push('/(tabs)')}
             onLayout={(event) => setBrandWidth(event.nativeEvent.layout.width)}
           >
-            <Text style={styles.wordmark}>STU<Text style={styles.wordmarkHighlight}>DOS</Text></Text>
-          </TouchableOpacity>
+            <BrandWordmark size="md" />
+          </Pressable>
         </View>
 
         <View style={[styles.actionsRight, searchPosition === 'right' && styles.actionsRightSpaced]}>
           {searchPosition === 'right' ? searchAction : null}
-          {onTeammatesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Teammates" style={[styles.iconBtn, actionButtonStyle]} hitSlop={searchPosition === 'right' ? actionHitSlop : undefined} onPress={onTeammatesPress}><Ionicons name="people-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
-          {onServicesPress ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open student services" style={[styles.iconBtn, actionButtonStyle]} hitSlop={searchPosition === 'right' ? actionHitSlop : undefined} onPress={onServicesPress}><Ionicons name="briefcase-outline" size={21} color={Colors.textSecondary}/></TouchableOpacity> : null}
-          {showChats ? <TouchableOpacity
+          {onTeammatesPress ? <Pressable accessibilityRole="button" accessibilityLabel="Open Teammates" style={(state) => [...iconButtonStateStyle(state), actionButtonStyle]} hitSlop={searchPosition === 'right' ? actionHitSlop : undefined} onPress={onTeammatesPress}><Ionicons name="people-outline" size={21} color={Colors.textSecondary}/></Pressable> : null}
+          {onServicesPress ? <Pressable accessibilityRole="button" accessibilityLabel="Open student services" style={(state) => [...iconButtonStateStyle(state), actionButtonStyle]} hitSlop={searchPosition === 'right' ? actionHitSlop : undefined} onPress={onServicesPress}><Ionicons name="briefcase-outline" size={21} color={Colors.textSecondary}/></Pressable> : null}
+          {showChats ? <Pressable
             accessibilityRole="button"
             accessibilityLabel={unread ? `Chats, ${unread} unread messages` : 'Chats'}
-            style={[styles.iconBtn, actionButtonStyle]}
+            style={(state) => [...iconButtonStateStyle(state), actionButtonStyle]}
             hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
             onPress={() => router.push('/messages' as never)}
           >
             <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.textSecondary} />
             {unread > 0 ? <View style={styles.notifBadge}><Text style={styles.notifBadgeText}>{unread}</Text></View> : null}
-          </TouchableOpacity> : null}
+          </Pressable> : null}
 
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Notifications"
-            style={[styles.iconBtn, actionButtonStyle]}
+            style={(state) => [...iconButtonStateStyle(state), actionButtonStyle]}
             hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
             onPress={() => router.push('/notifications' as any)}
           >
@@ -122,7 +127,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <Text style={styles.notifBadgeText}>{unreadNotifsCount}</Text>
               </View>
             ) : null}
-          </TouchableOpacity>
+          </Pressable>
           {brandAlignment === 'left' ? reportIssueAction : null}
 
         </View>
@@ -140,6 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
           <Text style={styles.greetingMission}>Build something that matters today.</Text>
         </View>
       )}
+      </View>
     </View>
     <ReportIssueModal visible={reportIssueOpen} onClose={() => setReportIssueOpen(false)} />
     </>
@@ -157,6 +163,7 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   containerCompact: { paddingTop: 3, paddingBottom: 4 },
+  headerInner: { width: '100%', maxWidth: 680, alignSelf: 'center' },
   topBar: {
     minHeight: 44,
     position: 'relative',
@@ -171,20 +178,12 @@ const styles = StyleSheet.create({
   actionsLeft: { flexDirection: 'row', alignItems: 'center', gap: 4, zIndex: 1 },
   reportIssueRight: { marginTop: 8 },
   brandContainer: {
-    minHeight: 44,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-  },
-  wordmark: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-    letterSpacing: 0,
-  },
-  wordmarkHighlight: {
-    color: Colors.primary,
+    gap: 7,
+    paddingHorizontal: 4,
   },
   actionsRight: {
     flexDirection: 'row',
@@ -200,9 +199,13 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 0,
+    borderWidth: 1,
+    borderColor: 'transparent',
     position: 'relative',
   },
+  iconBtnWeb: { transitionProperty: 'background-color, border-color, transform', transitionDuration: '120ms', cursor: 'pointer' } as any,
+  iconBtnHover: { backgroundColor: Colors.surfaceElevated, borderColor: Colors.border },
+  iconBtnPressed: { transform: [{ scale: 0.94 }] },
   notifBadge: {
     position: 'absolute',
     top: -2,
@@ -215,9 +218,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   notifBadgeText: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: 'bold',
-    color: '#FFF',
+    color: '#FFFFFF',
   },
   titleSection: {
     marginTop: 4,

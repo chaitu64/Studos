@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Colors, Typography } from '@/constants/theme';
 import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
+import { appAlert } from '@/utils/appAlert';
 
 type RequestRow = { requester_id: string; first_name: string; middle_name: string | null; last_name: string; college: string | null; branch: string | null; degree: string | null; avatar_url: string | null; created_at: string };
 
@@ -29,7 +30,7 @@ export default function FollowRequestsScreen() {
       const { error: responseError } = await v2ReadRepository.schema().rpc('respond_to_follow_request', { p_requester_id: row.requester_id, p_accept: accept });
       if (responseError) throw responseError;
       setRows(current => current.filter(item => item.requester_id !== row.requester_id));
-    } catch (cause) { Alert.alert('Request not updated', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Request not updated', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(null); }
   };
   const render = ({ item }: { item: RequestRow }) => {
@@ -50,5 +51,5 @@ export default function FollowRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.semiBold }, list: { paddingHorizontal: 16, paddingBottom: 24 }, row: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 10 }, person: { flex: 1, minWidth: 0, gap: 3 }, name: { color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11 }, separator: { height: 1, marginLeft: 56, backgroundColor: Colors.divider }, accept: { width: 38, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: Colors.primary }, decline: { width: 38, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: 9, backgroundColor: Colors.surface }, empty: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 9, padding: 24 }, emptyTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.semiBold }, error: { color: Colors.warning, fontSize: 12, textAlign: 'center' }, action: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
+  safe: { flex: 1, backgroundColor: Colors.background }, header: { width: '100%', maxWidth: 760, alignSelf: 'center', minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.semiBold }, list: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 24 }, row: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 10 }, person: { flex: 1, minWidth: 0, gap: 3 }, name: { color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11 }, separator: { height: 1, marginLeft: 56, backgroundColor: Colors.divider }, accept: { width: 38, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: Colors.primary }, decline: { width: 38, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: 9, backgroundColor: Colors.surface }, empty: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', justifyContent: 'center', alignItems: 'center', gap: 9, padding: 24 }, emptyTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.semiBold }, error: { color: Colors.warning, fontSize: 12, textAlign: 'center' }, action: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
 });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2AcademicResourceRepository } from '@/services/v2/academic/v2AcademicResourceRepository';
 import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceAdapter';
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
+import { appAlert } from '@/utils/appAlert';
 
 type LinkDraft = { youtube: string; chatgpt: string };
 const emptyLinks: LinkDraft = { youtube: '', chatgpt: '' };
@@ -76,29 +77,29 @@ export default function ResourceDetailScreen() {
   const toggleSave = async () => {
     if (!resource || busy) return;
     if (resource.source === 'v2') {
-      if (!isV2Enabled('V2_INTERACTIONS')) { Alert.alert('Bookmarks are read-only in V2 preview', 'Enable the development-only interaction preview after manual database approval.'); return; }
+      if (!isV2Enabled('V2_INTERACTIONS')) { appAlert('Bookmarks are read-only in V2 preview', 'Enable the development-only interaction preview after manual database approval.'); return; }
       setBusy(true);
       try { await setBookmarked(!bookmarked); }
-      catch (cause) { Alert.alert('Could not update bookmark', cause instanceof Error ? cause.message : 'Please try again.'); }
+      catch (cause) { appAlert('Could not update bookmark', cause instanceof Error ? cause.message : 'Please try again.'); }
       finally { setBusy(false); }
       return;
     }
     const previous = saved; setBusy(true); setSaved(!previous);
     try { await saveResource(resource.id, !previous); }
-    catch (cause) { setSaved(previous); Alert.alert('Could not update bookmark', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { setSaved(previous); appAlert('Could not update bookmark', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(false); }
   };
 
   const openDrive = () => {
     const url = resource?.pdfUrl || routePdfUrl;
     if (!url) return;
-    void (v2StudyHub ? openExternalResource(url) : openDriveResource(url)).catch((cause) => Alert.alert('Could not open PDF', cause instanceof Error ? cause.message : 'Check document sharing permissions.'));
+    void (v2StudyHub ? openExternalResource(url) : openDriveResource(url)).catch((cause) => appAlert('Could not open PDF', cause instanceof Error ? cause.message : 'Check document sharing permissions.'));
   };
   const shareResource = async () => {
     if (!resource) return;
     setMenuOpen(false);
     try { await Share.share({ title: resource.title, message: `${resource.title}\n${resource.pdfUrl || ''}` }); }
-    catch (cause) { Alert.alert('Could not share resource', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not share resource', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
   const remove = () => confirmDestructiveAction({
     title: 'Delete PDF?',
@@ -109,9 +110,9 @@ export default function ResourceDetailScreen() {
       });
     },
   });
-  const report = () => Alert.alert('Report broken link?', 'This reports that the Google Drive link may no longer work.', [
+  const report = () => appAlert('Report broken link?', 'This reports that the Google Drive link may no longer work.', [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Report', onPress: () => void reportBrokenResource(resourceId, resource?.source === 'v2' ? 'v2' : 'legacy').then(() => Alert.alert('Report sent', 'Thanks for helping keep Study Hub useful.')).catch((cause) => Alert.alert('Could not send report', cause instanceof Error ? cause.message : 'Please sign in and try again.')) },
+    { text: 'Report', onPress: () => void reportBrokenResource(resourceId, resource?.source === 'v2' ? 'v2' : 'legacy').then(() => appAlert('Report sent', 'Thanks for helping keep Study Hub useful.')).catch((cause) => appAlert('Could not send report', cause instanceof Error ? cause.message : 'Please sign in and try again.')) },
   ]);
   const saveRelatedLinks = async () => {
     if (!resource || !owner || savingLinks) return;
@@ -145,7 +146,7 @@ export default function ResourceDetailScreen() {
         <DrivePdfPreview url={resource.pdfUrl || ''} readerMode height={0} onOpenExternal={openDrive}/>
       </View>
       <View style={styles.relatedBar}>
-        {relatedLinks.map((link) => <Pressable key={link.type} accessibilityRole="link" accessibilityLabel={`Open ${link.label} link`} onPress={() => void openSupplementaryResource(link.type, link.url).catch((cause) => Alert.alert(`Could not open ${link.label}`, cause instanceof Error ? cause.message : 'Please try again.'))} style={styles.relatedAction}><Ionicons name={link.icon} size={16} color={link.type === 'youtube' ? '#E88982' : '#61B9C1'}/><Text style={styles.relatedText}>{link.label}</Text></Pressable>)}
+        {relatedLinks.map((link) => <Pressable key={link.type} accessibilityRole="link" accessibilityLabel={`Open ${link.label} link`} onPress={() => void openSupplementaryResource(link.type, link.url).catch((cause) => appAlert(`Could not open ${link.label}`, cause instanceof Error ? cause.message : 'Please try again.'))} style={styles.relatedAction}><Ionicons name={link.icon} size={16} color={link.type === 'youtube' ? '#E07A7A' : '#A9BAC0'}/><Text style={styles.relatedText}>{link.label}</Text></Pressable>)}
         <Pressable accessibilityRole="link" accessibilityLabel="Open PDF in Google Drive" onPress={openDrive} style={[styles.relatedAction, styles.driveAction]}><Ionicons name="open-outline" size={15} color={Colors.primary}/><Text style={styles.driveActionText}>Open in Drive</Text></Pressable>
       </View>
     </>}
@@ -206,13 +207,13 @@ const styles = StyleSheet.create({
   toolbar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 5, borderBottomWidth: 1, borderBottomColor: Colors.border, backgroundColor: Colors.background },
   iconButton: { width: 40, height: 42, alignItems: 'center', justifyContent: 'center' },
   toolbarTitle: { flex: 1, minWidth: 0, color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.semiBold, marginHorizontal: 4 },
-  reader: { flex: 1, minHeight: 0, width: '100%', backgroundColor: '#10131A' },
+  reader: { flex: 1, minHeight: 0, width: '100%', backgroundColor: Colors.background },
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 22 }, stateText: { color: Colors.textMuted, textAlign: 'center', lineHeight: 20, fontSize: 13 },
   retry: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 10, backgroundColor: Colors.primarySubtle }, retryText: { color: Colors.primary, fontWeight: Typography.semiBold },
   relatedBar: { minHeight: 46, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 7, paddingHorizontal: 8, paddingVertical: 5, borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.background },
   relatedAction: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 11, borderRadius: 10, backgroundColor: Colors.surface }, relatedText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold },
   driveAction: { borderWidth: 1, borderColor: Colors.primaryBorder }, driveActionText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.68)' }, scrimDismiss: { ...StyleSheet.absoluteFill },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0,0.68)' }, scrimDismiss: { ...StyleSheet.absoluteFill },
   menu: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, borderTopLeftRadius: 18, borderTopRightRadius: 18, backgroundColor: Colors.surfaceElevated },
   menuAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border }, menuText: { color: Colors.textPrimary, fontSize: 13, fontWeight: Typography.medium }, destructiveText: { color: Colors.error },
   sheet: { width: '100%', maxWidth: 560, alignSelf: 'center', maxHeight: '82%', paddingHorizontal: 17, paddingTop: 10, paddingBottom: Platform.OS === 'web' ? 20 : 28, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surfaceElevated },

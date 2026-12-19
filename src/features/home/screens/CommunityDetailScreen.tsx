@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,16 +11,17 @@ import { useAuth } from '@/context/AuthContext';
 import { studentCommunityService, StudentHelpRequest, StudentHelpRequestComment, StudentProblem } from '@/services/studentCommunityService';
 import { problemInteractionService, type ProblemSuggestion } from '@/services/problemInteractionService';
 import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
+import { appAlert } from '@/utils/appAlert';
 
 type Kind = 'problem' | 'help';
 const HelpColors = {
-  background: '#0D1016',
-  primary: '#F1F3F5',
-  secondary: '#929BAA',
-  muted: '#697386',
-  divider: '#292F39',
-  accent: '#D87870',
-  success: '#43B581',
+  background: DetailColors.background,
+  primary: DetailColors.textPrimary,
+  secondary: DetailColors.textSecondary,
+  muted: DetailColors.textMuted,
+  divider: DetailColors.border,
+  accent: DetailColors.accent,
+  success: DetailColors.success,
 } as const;
 
 function formatCommentTimestamp(value: string) {
@@ -186,7 +187,7 @@ export default function StudentCommunityDetailsScreen() {
       const isSavedByViewer = await studentCommunityService.toggleHelpSaved(helpRequest.id);
       setRecord((current) => current && 'isSavedByViewer' in current ? { ...current, isSavedByViewer } : current);
     } catch (cause) {
-      Alert.alert('Request not saved', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Request not saved', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       setSaveBusy(false);
     }
@@ -195,21 +196,21 @@ export default function StudentCommunityDetailsScreen() {
   const offerHelp = async () => {
     if (!chatRequestsEnabled || !helpRequest || offerBusy) return;
     if (!session?.user.id) {
-      Alert.alert('Sign in required', 'Sign in to offer help.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
+      appAlert('Sign in required', 'Sign in to offer help.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
       return;
     }
     if (helpRequest.authorId === session.user.id) {
-      Alert.alert('Your help request', 'You cannot offer help to yourself.');
+      appAlert('Your help request', 'You cannot offer help to yourself.');
       return;
     }
     setOfferBusy(true);
     try {
       const result = await chatService.startOrRequest(helpRequest.authorId, `Hi, I can help with your request: ${helpRequest.title}.`);
       if (result.kind === 'conversation') router.push({ pathname: '/chat/[id]', params: { id: result.conversationId } } as never);
-      else if (result.kind === 'pending') Alert.alert('Request pending', 'A message request is already pending for this student.');
-      else Alert.alert('Offer sent', 'Your message request is pending.');
+      else if (result.kind === 'pending') appAlert('Request pending', 'A message request is already pending for this student.');
+      else appAlert('Offer sent', 'Your message request is pending.');
     } catch (cause) {
-      Alert.alert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setOfferBusy(false); }
   };
 
@@ -225,13 +226,13 @@ export default function StudentCommunityDetailsScreen() {
         await navigator.share({ title: helpRequest.title, text: helpRequest.description, url: shareUrl });
       } else if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        Alert.alert('Link copied', 'The Help Request link is ready to share.');
+        appAlert('Link copied', 'The Help Request link is ready to share.');
       } else {
         await Share.share({ title: helpRequest.title, message });
       }
     } catch (cause) {
       if (cause instanceof Error && cause.name === 'AbortError') return;
-      Alert.alert('Could not share request', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not share request', cause instanceof Error ? cause.message : 'Please try again.');
     }
   };
 
@@ -239,15 +240,15 @@ export default function StudentCommunityDetailsScreen() {
     if (!helpRequest || reportBusy) return;
     setReportBusy(true);
     void studentCommunityService.reportHelpRequest(helpRequest.id, reason)
-      .then(() => Alert.alert('Report sent', 'Thank you for helping keep STUDOS useful.'))
-      .catch((cause) => Alert.alert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.'))
+      .then(() => appAlert('Report sent', 'Thank you for helping keep STUDOS useful.'))
+      .catch((cause) => appAlert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.'))
       .finally(() => setReportBusy(false));
   };
 
   const chooseHelpRequestReportReason = () => {
     if (!helpRequest || reportBusy) return;
     setMoreActionsVisible(false);
-    Alert.alert('Report this Help Request', 'Choose the closest reason. Your report is sent privately to the STUDOS moderation team.', [
+    appAlert('Report this Help Request', 'Choose the closest reason. Your report is sent privately to the STUDOS moderation team.', [
       { text: 'Cancel', style: 'cancel' },
       ...([
         ['Spam', 'spam'],
@@ -301,7 +302,7 @@ export default function StudentCommunityDetailsScreen() {
 
   const deleteHelpComment = (commentId: string) => {
     if (helpCommentActionId) return;
-    Alert.alert('Delete this comment?', 'This action cannot be undone.', [
+    appAlert('Delete this comment?', 'This action cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -327,14 +328,14 @@ export default function StudentCommunityDetailsScreen() {
     if (!record || kind !== 'problem' || busy) return;
     setBusy(true);
     try { await problemInteractionService.toggleVote(record.id); setRecord(await studentCommunityService.problem(record.id)); }
-    catch (cause) { Alert.alert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(false); }
   };
   const toggleProblemSave = async () => {
     if (!record || kind !== 'problem' || busy) return;
     setBusy(true);
     try { const isSaved = await problemInteractionService.toggleSaved(record.id); setRecord((current) => current && 'engagement' in current ? { ...current, engagement: { voteCount: current.engagement?.voteCount || 0, hasUpvoted: Boolean(current.engagement?.hasUpvoted), suggestionCount: current.engagement?.suggestionCount || 0, isSaved } } : current); }
-    catch (cause) { Alert.alert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusy(false); }
   };
   const submitSuggestion = async () => {
@@ -554,7 +555,7 @@ export default function StudentCommunityDetailsScreen() {
           <View onLayout={(event) => setDiscussionY(event.nativeEvent.layout.y)} style={styles.discussion}>
             <Text style={styles.sectionTitle}>Solutions <Text style={styles.mutedInline}>{(record as StudentProblem).engagement?.suggestionCount ?? suggestions.length}</Text></Text>
             {discussionError ? <View style={styles.discussionError}><Text style={styles.error}>{discussionError}</Text><Pressable accessibilityRole="button" onPress={() => void problemInteractionService.suggestions(record.id).then(setSuggestions).then(() => setDiscussionError('')).catch((cause) => setDiscussionError(cause instanceof Error ? cause.message : 'Retry failed.'))}><Text style={styles.link}>Retry</Text></Pressable></View> : null}
-            {suggestions.map((suggestion) => <View key={suggestion.id} style={styles.suggestion}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Avatar uri={suggestion.avatarUrl} name={suggestion.authorName} size={30}/></Pressable><View style={styles.suggestionBody}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Text style={styles.suggestionAuthor}>{suggestion.authorName}</Text></Pressable><Text style={styles.secondary}>{suggestion.body}</Text>{suggestion.canRemove ? <Pressable accessibilityRole="button" onPress={() => Alert.alert('Remove solution?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => { try { await problemInteractionService.deleteSuggestion(suggestion.id); setSuggestions((items) => items.filter((item) => item.id !== suggestion.id)); } catch (cause) { Alert.alert('Could not remove suggestion', cause instanceof Error ? cause.message : 'Please try again.'); } } }])}><Text style={styles.link}>Remove</Text></Pressable> : null}</View></View>)}
+            {suggestions.map((suggestion) => <View key={suggestion.id} style={styles.suggestion}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Avatar uri={suggestion.avatarUrl} name={suggestion.authorName} size={30}/></Pressable><View style={styles.suggestionBody}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Text style={styles.suggestionAuthor}>{suggestion.authorName}</Text></Pressable><Text style={styles.secondary}>{suggestion.body}</Text>{suggestion.canRemove ? <Pressable accessibilityRole="button" onPress={() => appAlert('Remove solution?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => { try { await problemInteractionService.deleteSuggestion(suggestion.id); setSuggestions((items) => items.filter((item) => item.id !== suggestion.id)); } catch (cause) { appAlert('Could not remove suggestion', cause instanceof Error ? cause.message : 'Please try again.'); } } }])}><Text style={styles.link}>Remove</Text></Pressable> : null}</View></View>)}
             {suggestionOpen ? <><TextInput accessibilityLabel="Suggest a solution" value={suggestionText} onChangeText={setSuggestionText} placeholder="Share a constructive suggestion or solution…" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline maxLength={4000} style={styles.suggestionInput}/><View style={styles.suggestionActions}><Pressable accessibilityRole="button" onPress={() => setSuggestionOpen(false)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={busy || suggestionText.trim().length < 2} onPress={() => void submitSuggestion()} style={[styles.primaryButton, busy && styles.disabled]}><Text style={styles.primaryText}>{busy ? 'Sending…' : 'Submit solution'}</Text></Pressable></View></> : <Pressable accessibilityRole="button" onPress={() => setSuggestionOpen(true)} style={styles.addSuggestion}><Ionicons name="add" size={16} color={DetailColors.accent}/><Text style={styles.link}>Submit a solution</Text></Pressable>}
           </View>
           {isOwner ? <View style={styles.ownerActions}><Pressable accessibilityRole="button" onPress={() => setEditing(true)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Edit problem</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setConfirmDelete(true)} style={styles.deleteButton}><Text style={styles.deleteText}>Delete</Text></Pressable></View> : null}
@@ -624,7 +625,7 @@ const styles = StyleSheet.create({
   header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border, backgroundColor: DetailColors.background },
   helpHeader: { width: '100%', maxWidth: 900, minHeight: 64, alignSelf: 'center', justifyContent: 'flex-start', gap: 12, paddingHorizontal: 20, borderBottomColor: HelpColors.divider, backgroundColor: HelpColors.background },
   helpHeaderWide: { paddingHorizontal: 36 },
-  helpHeaderTitle: { textAlign: 'left', color: HelpColors.primary, fontSize: 21, fontWeight: '500' },
+  helpHeaderTitle: { textAlign: 'left', color: HelpColors.primary, fontSize: 20, fontWeight: '500' },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
   headerTitle: { flex: 1, textAlign: 'center', color: DetailColors.textPrimary, fontSize: 16, fontWeight: '600' },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 22, paddingBottom: 48, gap: 14 },
@@ -660,7 +661,7 @@ const styles = StyleSheet.create({
   helpAttachment: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HelpColors.divider },
   helpAttachmentText: { flex: 1, minWidth: 0, color: HelpColors.secondary, fontSize: 14, lineHeight: 20 },
   helpComments: { maxWidth: 760, paddingTop: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HelpColors.divider },
-  helpCommentsTitle: { marginBottom: 4, color: HelpColors.primary, fontSize: 18, lineHeight: 26, fontWeight: '600' },
+  helpCommentsTitle: { marginBottom: 4, color: HelpColors.primary, fontSize: 17, lineHeight: 26, fontWeight: '600' },
   helpCommentsState: { minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 16 },
   helpCommentsEmpty: { alignItems: 'center', gap: 7, paddingVertical: 28 },
   helpCommentEmptyTitle: { color: HelpColors.primary, fontSize: 14, fontWeight: '500' },
@@ -677,12 +678,12 @@ const styles = StyleSheet.create({
   helpCommentEdit: { gap: 8 },
   helpCommentEditActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 },
   helpCommentSaveTextButton: { minWidth: 48, justifyContent: 'center' },
-  helpCommentsError: { flex: 1, color: '#E8A09A', fontSize: 13, lineHeight: 20, textAlign: 'center' },
+  helpCommentsError: { flex: 1, color: DetailColors.danger, fontSize: 13, lineHeight: 20, textAlign: 'center' },
   helpRetryButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12 },
   helpRetryText: { color: HelpColors.accent, fontSize: 13, fontWeight: '600' },
   helpCommentSuccess: { marginTop: 12, color: HelpColors.success, fontSize: 13, lineHeight: 20 },
   helpComposer: { gap: 10, marginTop: 18, paddingTop: 18, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: HelpColors.divider },
-  helpCommentInput: { minHeight: 92, maxHeight: 180, width: '100%', color: HelpColors.primary, fontSize: 15, lineHeight: 22, backgroundColor: '#111720', borderWidth: 1, borderColor: HelpColors.divider, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, textAlignVertical: 'top' },
+  helpCommentInput: { minHeight: 92, maxHeight: 180, width: '100%', color: HelpColors.primary, fontSize: 15, lineHeight: 22, backgroundColor: DetailColors.surface, borderWidth: 1, borderColor: HelpColors.divider, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, textAlignVertical: 'top' },
   helpComposerFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   helpSendButton: { minWidth: 94, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 8, backgroundColor: HelpColors.accent },
   helpSendText: { color: HelpColors.primary, fontSize: 13, fontWeight: '600' },
@@ -691,19 +692,19 @@ const styles = StyleSheet.create({
   helpActionInnerWide: { paddingHorizontal: 36, justifyContent: 'flex-end' },
   helpSaveButton: { flex: 1, minWidth: 82, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: HelpColors.divider, borderRadius: 9, backgroundColor: HelpColors.background },
   helpSaveButtonWide: { flex: 0, width: 120 },
-  helpSaveButtonActive: { borderColor: HelpColors.accent, backgroundColor: '#21191A' },
+  helpSaveButtonActive: { borderColor: HelpColors.accent, backgroundColor: DetailColors.accentSubtle },
   helpSaveButtonText: { color: HelpColors.primary, fontSize: 14, fontWeight: '600' },
   helpOfferButton: { flex: 2.1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 12, borderRadius: 9, backgroundColor: HelpColors.accent },
   helpOfferButtonWide: { flex: 0, width: 260 },
   helpOfferDisabled: { opacity: 0.55 },
   helpOfferButtonText: { color: HelpColors.primary, fontSize: 14, fontWeight: '600' },
-  helpMenu: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 12, backgroundColor: '#111720', borderWidth: 1, borderColor: HelpColors.divider, borderRadius: 14 },
+  helpMenu: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 12, backgroundColor: DetailColors.surface, borderWidth: 1, borderColor: HelpColors.divider, borderRadius: 14 },
   helpMenuHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HelpColors.divider },
   helpMenuTitle: { color: HelpColors.primary, fontSize: 16, fontWeight: '600' },
   helpMenuClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   helpMenuItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: HelpColors.divider },
   helpMenuText: { color: HelpColors.primary, fontSize: 14, fontWeight: '500' },
-  helpMenuDeleteText: { color: '#E8A09A', fontSize: 14, fontWeight: '500' },
+  helpMenuDeleteText: { color: DetailColors.danger, fontSize: 14, fontWeight: '500' },
   state: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 24 },
   muted: { color: DetailColors.textSecondary, fontSize: 13, lineHeight: 20, textAlign: 'center' },
   error: { color: DetailColors.danger, fontSize: 13, lineHeight: 20 },
@@ -711,20 +712,20 @@ const styles = StyleSheet.create({
   heroCard: { gap: 18, padding: 18, backgroundColor: DetailColors.surface, borderRadius: 20, borderWidth: 1, borderColor: DetailColors.border },
   badges: { gap: 12 },
   kindBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 28, paddingHorizontal: 10, borderRadius: 999, backgroundColor: DetailColors.accentSubtle },
-  kindText: { color: DetailColors.accent, fontSize: 10, fontWeight: '600', letterSpacing: 0.6 },
+  kindText: { color: DetailColors.accent, fontSize: 11, fontWeight: '600', letterSpacing: 0.6 },
   metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   categoryBadge: { color: DetailColors.textSecondary, fontSize: 12, fontWeight: '500', backgroundColor: DetailColors.surfaceSecondary, borderWidth: 1, borderColor: DetailColors.border, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, overflow: 'hidden' },
   statusBadge: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderWidth: 1, borderRadius: 999 },
-  statusBadgeOpen: { backgroundColor: DetailColors.successSubtle, borderColor: '#28533F' },
-  statusBadgeProgress: { backgroundColor: DetailColors.warningSubtle, borderColor: '#58452A' },
-  statusBadgeResolved: { backgroundColor: DetailColors.successSubtle, borderColor: '#28533F' },
+  statusBadgeOpen: { backgroundColor: DetailColors.successSubtle, borderColor: 'rgba(143, 181, 154, 0.35)' },
+  statusBadgeProgress: { backgroundColor: DetailColors.warningSubtle, borderColor: 'rgba(201, 169, 120, 0.35)' },
+  statusBadgeResolved: { backgroundColor: DetailColors.successSubtle, borderColor: 'rgba(143, 181, 154, 0.35)' },
   statusBadgeNeutral: { backgroundColor: DetailColors.surfaceSecondary, borderColor: DetailColors.border },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   statusDotOpen: { backgroundColor: DetailColors.success },
   statusDotProgress: { backgroundColor: DetailColors.warning },
   statusDotResolved: { backgroundColor: DetailColors.success },
   statusDotNeutral: { backgroundColor: DetailColors.textMuted },
-  statusText: { fontSize: 10, fontWeight: '600', letterSpacing: 0.4 },
+  statusText: { fontSize: 11, fontWeight: '600', letterSpacing: 0.4 },
   statusTextOpen: { color: DetailColors.success },
   statusTextProgress: { color: DetailColors.warning },
   statusTextResolved: { color: DetailColors.success },
@@ -739,14 +740,14 @@ const styles = StyleSheet.create({
   factLabel: { color: DetailColors.textMuted, fontSize: 11, lineHeight: 15, fontWeight: '500' },
   factValue: { color: DetailColors.textSecondary, fontSize: 12, lineHeight: 17 },
   sectionCard: { gap: 12, padding: 18, backgroundColor: DetailColors.surface, borderRadius: 18, borderWidth: 1, borderColor: DetailColors.border },
-  sectionTitle: { color: DetailColors.textPrimary, fontSize: 18, lineHeight: 25, fontWeight: '600' },
+  sectionTitle: { color: DetailColors.textPrimary, fontSize: 17, lineHeight: 25, fontWeight: '600' },
   paragraph: { color: DetailColors.textSecondary, fontSize: 15, lineHeight: 25, marginBottom: 4 },
   interactionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderBottomWidth: 1, borderColor: DetailColors.border },
   interaction: { minHeight: 42, flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 10, borderRadius: 11, backgroundColor: DetailColors.surface },
   interactionText: { color: DetailColors.textSecondary, fontSize: 12, fontWeight: '600' },
   secondary: { color: DetailColors.textSecondary, fontSize: 15, lineHeight: 24 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tag: { color: DetailColors.information, fontSize: 12, lineHeight: 17, backgroundColor: DetailColors.informationSubtle, borderWidth: 1, borderColor: '#29404A', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, overflow: 'hidden' },
+  tag: { color: DetailColors.textSecondary, fontSize: 12, lineHeight: 17, backgroundColor: DetailColors.surfaceSecondary, borderWidth: 1, borderColor: DetailColors.border, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, overflow: 'hidden' },
   attachment: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 11, backgroundColor: DetailColors.surfaceSecondary, borderRadius: 11 },
   attachmentText: { flex: 1, minWidth: 0, color: DetailColors.information, fontSize: 13, lineHeight: 18 },
   primaryPressed: { opacity: 0.84 },
@@ -760,7 +761,7 @@ const styles = StyleSheet.create({
   deleteText: { color: DetailColors.danger, fontSize: 13, fontWeight: '600' },
   scrim: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0, 0, 0, 0.72)' },
   confirm: { gap: 12, padding: 20, backgroundColor: DetailColors.surface, borderRadius: 18, borderWidth: 1, borderColor: DetailColors.border },
-  confirmTitle: { color: DetailColors.textPrimary, fontSize: 19, lineHeight: 26, fontWeight: '600' },
+  confirmTitle: { color: DetailColors.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: '600' },
   discussion: { gap: 12, marginTop: 2, padding: 18, borderWidth: 1, borderColor: DetailColors.border, borderRadius: 18, backgroundColor: DetailColors.surface },
   mutedInline: { color: DetailColors.textMuted, fontWeight: '400' },
   discussionError: { padding: 10, borderRadius: 10, backgroundColor: DetailColors.surfaceSecondary, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },

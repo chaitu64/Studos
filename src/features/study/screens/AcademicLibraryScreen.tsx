@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, usePathname, useScrollToTop } from 'expo-router';
+import { FadeInSlide, ScalePressable } from '@/components/motion/MotionPrimitives';
+import { CardSkeleton } from '@/components/ui/Skeleton';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
 import { StudyResource, StudyResourceType } from '@/types/index';
 import { listStudyHubPdfPage, removeStudyResource, saveResource } from '@/services/resourceApi';
 import { ResourceCard } from '@/features/study/components/ResourceCard';
-import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Typography } from '@/constants/theme';
 import { Header } from '@/components/navigation/Header';
 import { useAuth } from '@/context/AuthContext';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
@@ -18,6 +20,9 @@ import { confirmDestructiveAction, showActionError } from '@/utils/confirmDestru
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2AcademicResourceRepository } from '@/services/v2/academic/v2AcademicResourceRepository';
 import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceAdapter';
+import { appAlert } from '@/utils/appAlert';
+
+const studyVaultArt = require('../../../../assets/visuals/study-vault.jpg');
 
 const PAGE_SIZE = 24;
 type Filters = { subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
@@ -26,6 +31,8 @@ const EMPTY_DRAFT: FilterDraft = { studyYear: '', semester: '', subject: '', col
 
 export default function AcademicLibraryScreen() {
   const v2StudyHub = isV2Enabled('V2_ACADEMIC_RESOURCES');
+  const listRef = useRef<FlatList<StudyResource>>(null);
+  useScrollToTop(listRef); // tapping the Study tab while on Study scrolls back to the top
   const { session } = useAuth();
   const { user } = useApp();
   const pathname = usePathname();
@@ -74,7 +81,16 @@ export default function AcademicLibraryScreen() {
     return undefined;
   }, []));
 
-  const toggleBookmark = async (resource: StudyResource) => {
+  const requireAuth = useCallback(() => {
+    if (session?.user.id) return true;
+    appAlert('Sign in to save PDFs', 'Your saved resources stay with your account.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign in', onPress: () => router.push('/login' as never) },
+    ]);
+    return false;
+  }, [session?.user.id]);
+
+  const toggleBookmark = useCallback(async (resource: StudyResource) => {
     if (savingIds.has(resource.id)) return;
     if (!resource.isBookmarked && !requireAuth()) return;
     const wasSaved = Boolean(resource.isBookmarked);
@@ -84,22 +100,13 @@ export default function AcademicLibraryScreen() {
       await saveResource(resource.id, !wasSaved, resource.source === 'v2' ? 'v2' : 'legacy');
     } catch (cause) {
       setItems((rows) => rows.map((row) => row.id === resource.id ? { ...row, isBookmarked: wasSaved } : row));
-      Alert.alert('Could not update saved resources', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not update saved resources', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       setSavingIds((ids) => { const next = new Set(ids); next.delete(resource.id); return next; });
     }
-  };
+  }, [requireAuth, savingIds]);
 
-  const requireAuth = () => {
-    if (session?.user.id) return true;
-    Alert.alert('Sign in to save PDFs', 'Your saved resources stay with your account.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign in', onPress: () => router.push('/login' as never) },
-    ]);
-    return false;
-  };
-
-  const confirmDelete = (resource: StudyResource) => confirmDestructiveAction({
+  const confirmDelete = useCallback((resource: StudyResource) => confirmDestructiveAction({
     title: 'Delete this PDF?',
     message: 'This removes the resource from Study Hub.',
     onConfirm: () => {
@@ -109,7 +116,7 @@ export default function AcademicLibraryScreen() {
         showActionError('Could not delete PDF', cause instanceof Error ? cause.message : 'Please try again.');
       });
     },
-  });
+  }), []);
 
   const filters: Filters = useMemo(() => ({
     subject: subject.trim() || undefined,
@@ -217,43 +224,75 @@ export default function AcademicLibraryScreen() {
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.fieldInputRow}>
         <TextInput accessibilityLabel={label} value={value} onChangeText={(text) => setDraft((current) => ({ ...current, [key]: text }))} placeholder={`Any ${label.toLowerCase()}`} placeholderTextColor={Colors.textSubtle} keyboardType={keyboardType} style={styles.fieldInput} />
-        {value ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Clear ${label}`} onPress={() => setDraft((current) => ({ ...current, [key]: '' }))} style={styles.clearField}><Ionicons name="close-circle" size={18} color={Colors.textMuted} /></TouchableOpacity> : null}
+        {value ? <ScalePressable accessibilityRole="button" accessibilityLabel={`Clear ${label}`} onPress={() => setDraft((current) => ({ ...current, [key]: '' }))} style={styles.clearField}><Ionicons name="close-circle" size={18} color={Colors.textMuted} /></ScalePressable> : null}
       </View>
     </View>
+  );
+
+  const keyExtractor = useCallback((item: StudyResource) => item.id, []);
+  const renderResourceItem = useCallback(
+    ({ item, index }: { item: StudyResource; index: number }) => {
+      const card = <ResourceCard
+        compact
+        feedRow
+        resource={item}
+        onOpen={() => router.push(resourceReaderRoute(item))}
+        onBookmark={() => { void toggleBookmark(item); }}
+        onEdit={!v2StudyHub && item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined}
+        onDelete={!v2StudyHub && item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined}
+      />;
+      // Only the first screenful animates in, so long lists stay cheap.
+      return index < 6 ? <FadeInSlide delay={index * 45} distance={10}>{card}</FadeInSlide> : card;
+    },
+    [confirmDelete, session?.user.id, toggleBookmark, v2StudyHub],
   );
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <Header hideGreeting searchPosition="right" />
     <FlatList
+      ref={listRef}
       data={items}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <ResourceCard compact feedRow resource={item} onOpen={() => router.push(resourceReaderRoute(item))} onBookmark={() => { void toggleBookmark(item); }} onEdit={!v2StudyHub && item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined} onDelete={!v2StudyHub && item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined} />}
+      keyExtractor={keyExtractor}
+      renderItem={renderResourceItem}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      updateCellsBatchingPeriod={40}
+      windowSize={5}
+      removeClippedSubviews={Platform.OS !== 'web'}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<View style={styles.listHeader}>
         {successNotice ? <View accessibilityRole="status" style={styles.successNotice}><Ionicons name="checkmark-circle" size={16} color={Colors.primary}/><Text style={styles.successNoticeText}>{successNotice}</Text></View> : null}
+        <View style={styles.vaultBanner}>
+          <Image source={studyVaultArt} resizeMode="cover" style={styles.vaultImage} accessible={false} pointerEvents="none"/>
+          <View style={[styles.vaultScrim, Platform.OS === 'web' && styles.vaultScrimWeb]} pointerEvents="none"/>
+          <View style={styles.vaultCopy}>
+            <Text style={styles.vaultEyebrow}>ACADEMIC VAULT</Text>
+            <Text style={styles.vaultTitle}>Curated Notes & Exam Archives</Text>
+          </View>
+        </View>
         <View style={styles.toolbar}>
-          {pathname.includes('academic-library') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color="#FFF" /></TouchableOpacity> : null}
+          {pathname.includes('academic-library') ? <ScalePressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color="#FFFFFF" /></ScalePressable> : null}
           <ScrollView horizontal style={styles.categoryScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryGroup} accessibilityLabel="Resource categories">
-            {STUDY_RESOURCE_CATEGORIES.map((entry) => <TouchableOpacity key={entry.value} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{entry.label}</Text></TouchableOpacity>)}
+            {STUDY_RESOURCE_CATEGORIES.map((entry) => <ScalePressable key={entry.value} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{entry.label}</Text></ScalePressable>)}
           </ScrollView>
           <View style={styles.actionGroup}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add study resource" accessibilityHint="Opens the V2 study resource submission form" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'} accessibilityHint="Opens resource filters" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
-              <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.primary : Colors.textSecondary} />
-            </TouchableOpacity>
+            <ScalePressable accessibilityRole="button" accessibilityLabel="Add study resource" accessibilityHint="Opens the V2 study resource submission form" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></ScalePressable>
+            <ScalePressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'} accessibilityHint="Opens resource filters" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
+              <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.textPrimary : Colors.textSecondary} />
+            </ScalePressable>
           </View>
         </View>
         {!loading && countAccurate ? <Text accessibilityRole="text" style={styles.countText}>{serverTotal} {serverTotal === 1 ? 'resource' : activeFilterCount ? 'results' : 'resources'}</Text> : null}
         {activeFilterCount > 0 ? <View style={styles.activeFilters}>
           {category !== 'all' ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} category filter`} onPress={() => setCategory('all')} style={styles.appliedChip}><Text style={styles.appliedChipText}>{STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} ×</Text></Pressable> : null}
           {([['studyYear', studyYear && `Year ${studyYear}`], ['semester', semester && `Semester ${semester}`], ['subject', subject && `Subject: ${subject}`], ['college', college && `College: ${college}`], ['degree', degree && `Degree: ${degree}`]] as const).filter((entry) => Boolean(entry[1])).map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityLabel={`Remove ${label} filter`} onPress={() => removeAppliedFilter(key)} style={styles.appliedChip}><Text numberOfLines={1} style={styles.appliedChipText}>{label} ×</Text></Pressable>)}
-          <TouchableOpacity accessibilityRole="button" onPress={clearAll} style={styles.clearAllButton}><Text style={styles.clearAllText}>Clear all</Text></TouchableOpacity>
+          <ScalePressable accessibilityRole="button" onPress={clearAll} style={styles.clearAllButton}><Text style={styles.clearAllText}>Clear all</Text></ScalePressable>
         </View> : null}
-        {error && items.length ? <View style={styles.inlineError}><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : null}
+        {error && items.length ? <View style={styles.inlineError}><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><ScalePressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></ScalePressable></View> : null}
       </View>}
-      ListEmptyComponent={loading ? <View style={styles.state}><ActivityIndicator color={Colors.primary} /><Text style={styles.stateText}>Loading study resources…</Text></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <TouchableOpacity accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></TouchableOpacity> : <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)}><Text style={styles.retryText}>Add study resource</Text></TouchableOpacity>}</View>}
-      ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 20 }} /> : hasMore ? <TouchableOpacity accessibilityRole="button" onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.retryText}>Load more resources</Text></TouchableOpacity> : undefined}
+      ListEmptyComponent={loading ? <View accessibilityLabel="Loading study resources"><CardSkeleton /></View> : error ? <View style={styles.state}><Ionicons name="cloud-offline-outline" size={30} color={Colors.textMuted} /><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><ScalePressable accessibilityRole="button" style={styles.retryButton} onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></ScalePressable></View> : <View style={styles.state}><Text style={styles.stateText}>{activeFilterCount > 0 || category !== 'all' ? 'No matching resources' : 'No study resources yet'}</Text>{activeFilterCount > 0 || category !== 'all' ? <ScalePressable accessibilityRole="button" onPress={clearAll}><Text style={styles.retryText}>Clear all</Text></ScalePressable> : <ScalePressable accessibilityRole="button" style={styles.retryButton} onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)}><Text style={styles.retryText}>Add study resource</Text></ScalePressable>}</View>}
+      ListFooterComponent={loadingMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 20 }} /> : hasMore ? <ScalePressable accessibilityRole="button" onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.retryText}>Load more resources</Text></ScalePressable> : undefined}
       onEndReached={() => void loadMore()}
       onEndReachedThreshold={0.45}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} colors={[Colors.primary]} />}
@@ -264,8 +303,8 @@ export default function AcademicLibraryScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Close filters" style={StyleSheet.absoluteFill} onPress={() => setFiltersOpen(false)} />
         <View style={styles.sheet}>
           <View style={styles.sheetHandle} />
-          <View style={styles.panelHeader}><Text style={styles.panelTitle}>Filters</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)} style={styles.closeButton}><Ionicons name="close" size={21} color={Colors.textSecondary} /></TouchableOpacity></View>
-          {user.college || user.degree || user.studyYear ? <TouchableOpacity accessibilityRole="button" onPress={useMyAcademicDetails} style={styles.useProfile}><Ionicons name="person-outline" size={15} color={Colors.primary}/><Text style={styles.useProfileText}>Use my academic details</Text></TouchableOpacity> : null}
+          <View style={styles.panelHeader}><Text style={styles.panelTitle}>Filters</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)} style={styles.closeButton}><Ionicons name="close" size={21} color={Colors.textSecondary} /></ScalePressable></View>
+          {user.college || user.degree || user.studyYear ? <ScalePressable accessibilityRole="button" onPress={useMyAcademicDetails} style={styles.useProfile}><Ionicons name="person-outline" size={15} color={Colors.primary}/><Text style={styles.useProfileText}>Use my academic details</Text></ScalePressable> : null}
           <ScrollView style={styles.filterFields} keyboardShouldPersistTaps="handled">
             {renderFilterField('Study Year', draft.studyYear, 'studyYear', 'number-pad')}
             {renderFilterField('Semester', draft.semester, 'semester')}
@@ -274,8 +313,8 @@ export default function AcademicLibraryScreen() {
             {renderFilterField('Degree', draft.degree, 'degree')}
           </ScrollView>
           <View style={styles.sheetActions}>
-            <TouchableOpacity accessibilityRole="button" onPress={resetAcademicDraft} style={styles.resetButton}><Text style={styles.resetText}>Reset academic filters</Text></TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={applyFilterDraft} style={styles.applyButton}><Text style={styles.applyText}>Apply Filters</Text></TouchableOpacity>
+            <ScalePressable accessibilityRole="button" onPress={resetAcademicDraft} style={styles.resetButton}><Text style={styles.resetText}>Reset academic filters</Text></ScalePressable>
+            <ScalePressable accessibilityRole="button" onPress={applyFilterDraft} style={styles.applyButton}><Text style={styles.applyText}>Apply Filters</Text></ScalePressable>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -285,9 +324,16 @@ export default function AcademicLibraryScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  content: { paddingBottom: 24 },
-  listHeader: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding },
-  toolbar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2, marginBottom: 4 },
+  content: { paddingHorizontal: 12, paddingBottom: 112 },
+  listHeader: { width: '100%', maxWidth: 816, alignSelf: 'center', paddingHorizontal: 4 },
+  vaultBanner: { position: 'relative', overflow: 'hidden', borderRadius: BorderRadius.lg, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.card, paddingHorizontal: 15, paddingVertical: 14, minHeight: 72, justifyContent: 'center', marginTop: 8, marginBottom: 6 },
+  vaultImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.92 },
+  vaultScrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.56)' },
+  vaultScrimWeb: { backgroundImage: 'linear-gradient(90deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.72) 55%, rgba(0, 0, 0, 0.24) 100%)' } as any,
+  vaultCopy: { gap: 2 },
+  vaultEyebrow: { color: Colors.primary, fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
+  vaultTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold },
+  toolbar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 4 },
   categoryScroll: { flex: 1, minWidth: 0 },
   actionGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   successNotice: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 8, paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle },
@@ -295,18 +341,18 @@ const styles = StyleSheet.create({
   pageTitle: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold },
   addButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
   back: { width: 44, height: 44, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
-  categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: 12, paddingVertical: 8 },
-  category: { flexShrink: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8 },
-  categorySelected: { backgroundColor: Colors.primarySubtle, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.primaryBorder },
-  categoryText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.medium },
-  categoryTextSelected: { color: Colors.primary },
+  categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 12, paddingVertical: 8 },
+  category: { flexShrink: 0, minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  categorySelected: { backgroundColor: Colors.white, borderColor: Colors.white },
+  categoryText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
+  categoryTextSelected: { color: Colors.textOnWhite, fontWeight: '700' },
   filterButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surface },
-  filterButtonActive: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
+  filterButtonActive: { borderColor: Colors.white, backgroundColor: Colors.surfaceElevated },
   activeFilters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 5, paddingBottom: 3 },
   appliedChip: { maxWidth: '100%', minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, borderRadius: BorderRadius.full, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
   appliedChipText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
   clearAllButton: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 5 },
-  clearAllText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold },
+  clearAllText: { color: Colors.textPrimary, fontSize: 11, fontWeight: Typography.semiBold },
   countText: { color: Colors.textMuted, fontSize: 11, marginTop: 1, marginBottom: 5 },
   inlineError: { borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.error, backgroundColor: Colors.errorSubtle, padding: 12, marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   state: { alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 36, paddingHorizontal: 24, backgroundColor: Colors.surface, borderRadius: 18, borderWidth: 1, borderColor: Colors.border },
@@ -319,7 +365,7 @@ const styles = StyleSheet.create({
   closeButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceElevated },
   useProfile: { minHeight: 38, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, borderRadius: BorderRadius.full, backgroundColor: Colors.primarySubtle },
   useProfileText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold },
-  sheetScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4,6,10,0.72)' },
+  sheetScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay },
   sheet: { maxHeight: '88%', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   sheetHandle: { width: 38, height: 4, alignSelf: 'center', borderRadius: 2, marginBottom: 8, backgroundColor: Colors.borderLight },
   filterFields: { gap: 10, paddingTop: 10 },

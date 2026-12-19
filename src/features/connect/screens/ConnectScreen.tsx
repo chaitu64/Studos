@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,6 +18,7 @@ import { DiscoveryItem } from '@/components/discovery/DiscoverySwipeCard';
 import { runSingleFlight } from '@/services/v2/services/submissionGuard.mjs';
 import { ConnectDiscoveryContent } from '@/features/connect/components/ConnectDiscoveryContent';
 import { servicePublishingDiagnostic, servicePublishingErrorMessage } from '@/services/v2/services/v2ServicePublishingErrors.mjs';
+import { appAlert } from '@/utils/appAlert';
 
 type Section = 'services' | 'teammates';
 
@@ -126,7 +127,7 @@ export default function ConnectExperience() {
       return;
     }
     if (!chatRequestsEnabled && !(section === 'teammates' && item.kind === 'post')) {
-      Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
+      appAlert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
       return;
     }
     if (section === 'teammates' && item.kind === 'post') {
@@ -138,11 +139,11 @@ export default function ConnectExperience() {
     setRequestUnavailable('');
     const target = contactTarget(item);
     if (!target.id) {
-      Alert.alert('Messaging unavailable', target.demo ? 'This demonstration profile is viewable, but it is not linked to a contactable STUDOS account.' : 'The provider does not resolve to a contactable student account.');
+      appAlert('Messaging unavailable', target.demo ? 'This demonstration profile is viewable, but it is not linked to a contactable STUDOS account.' : 'The provider does not resolve to a contactable student account.');
       return;
     }
     if (target.id === user.id) return;
-    router.push({ pathname: '/messages', params: { recipient: target.id, intro: section === 'services' ? 'Hi, Iâ€™m interested in this service. Iâ€™d like to discuss my requirements, timeline, and budget.' : 'Hi, Iâ€™d like to connect and learn more about your skills and interests.' } });
+    router.push({ pathname: '/messages', params: { recipient: target.id, intro: section === 'services' ? 'Hi, I’m interested in this service. I’d like to discuss my requirements, timeline, and budget.' : 'Hi, I’d like to connect and learn more about your skills and interests.' } });
   };
   const submitRequest = async () => {
     if (!requestItem || busy) return;
@@ -163,9 +164,9 @@ export default function ConnectExperience() {
       }
       setRequested((ids) => ids.includes(requestItem.id) ? ids : [...ids, requestItem.id]);
       setRequestItem(null); setMessage('');
-      Alert.alert('Request sent', section === 'services' ? 'Your interest request is pending. The provider must accept it before any conversation can begin.' : 'Your request is pending. This does not confirm acceptance, membership, purchase, or payment.');
+      appAlert('Request sent', section === 'services' ? 'Your interest request is pending. The provider must accept it before any conversation can begin.' : 'Your request is pending. This does not confirm acceptance, membership, purchase, or payment.');
     } catch (cause) {
-      Alert.alert('Request not sent', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Request not sent', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setBusy(false); }
   };
   const toggleServiceSave = async (item: DiscoveryItem) => {
@@ -173,7 +174,7 @@ export default function ConnectExperience() {
     const id = item.post.id.replace(/^service:/, ''); const wasSaved = savedServiceIds.has(id);
     setSavedServiceIds((currentIds) => { const next = new Set(currentIds); if (wasSaved) next.delete(id); else next.add(id); return next; });
     try { const next = await studentServicesService.toggleSaved(id, item.post.metadata?.v2Service === true ? 'v2' : 'legacy'); setSavedServiceIds((currentIds) => { const updated = new Set(currentIds); if (next) updated.add(id); else updated.delete(id); return updated; }); }
-    catch (cause) { setSavedServiceIds((currentIds) => { const updated = new Set(currentIds); if (wasSaved) updated.add(id); else updated.delete(id); return updated; }); Alert.alert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { setSavedServiceIds((currentIds) => { const updated = new Set(currentIds); if (wasSaved) updated.add(id); else updated.delete(id); return updated; }); appAlert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
   const retryCurrent = () => { void loadDiscoveryRecords(); };
   const onRefresh = async () => {
@@ -222,7 +223,7 @@ export default function ConnectExperience() {
       setServiceRows((current) => [saved, ...current.filter((row) => row.id !== saved.id)]);
       setServiceState('ready');
       setServiceError('');
-      Alert.alert(wasEditing ? 'Service updated' : 'Service published',
+      appAlert(wasEditing ? 'Service updated' : 'Service published',
         formVisibility === 'private' ? 'Your service is private.' : 'Your service is visible in Connect.');
     } catch (cause) {
       if (__DEV__) console.error('[Service publishing] Supabase operation failed', servicePublishingDiagnostic(cause));
@@ -233,7 +234,7 @@ export default function ConnectExperience() {
   };
   const submitContribution = async () => runSingleFlight(serviceSubmitPromise, submitServiceContribution);
   const editService = (service: StudentService) => {
-    if (service.source !== 'v2') { Alert.alert('Editing unavailable', 'Historical services remain readable, but editing them in V2 is not supported.'); return; }
+    if (service.source !== 'v2') { appAlert('Editing unavailable', 'Historical services remain readable, but editing them in V2 is not supported.'); return; }
     setEditingServiceId(service.id.replace(/^service:/, ''));
     setFormTitle(service.title); setFormCategory(service.categoryId); setFormDescription(service.description); setFormPrice(service.startingPrice == null ? '' : String(service.startingPrice));
     setFormPricingType((service.pricingType as 'free' | 'fixed' | 'hourly' | 'negotiable') || 'negotiable'); setFormCurrency(service.currency || 'INR'); setFormDeliveryMode((service.deliveryMode as 'online' | 'offline' | 'hybrid') || 'online'); setFormAvailable(service.isActive !== false);
@@ -249,12 +250,12 @@ export default function ConnectExperience() {
     const timer = setTimeout(() => { editService(service); router.setParams({ editServiceId: undefined }); }, 0);
     return () => clearTimeout(timer);
   }, [routeParams.editServiceId, serviceRows]);
-  const deleteService = (service: StudentService) => Alert.alert('Delete service?', 'This removes your service from Connect.', [
+  const deleteService = (service: StudentService) => appAlert('Delete service?', 'This removes your service from Connect.', [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => { if (service.source !== 'v2') { Alert.alert('Removal unavailable', 'Historical services remain readable, but V2 removal is only available for V2 service IDs.'); return; } void studentServicesService.remove(service.id.replace(/^service:/, ''), 'v2').then(async () => { await refreshAll(); await loadDiscoveryRecords(); }).catch((cause) => Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.')); } },
+    { text: 'Delete', style: 'destructive', onPress: () => { if (service.source !== 'v2') { appAlert('Removal unavailable', 'Historical services remain readable, but V2 removal is only available for V2 service IDs.'); return; } void studentServicesService.remove(service.id.replace(/^service:/, ''), 'v2').then(async () => { await refreshAll(); await loadDiscoveryRecords(); }).catch((cause) => appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.')); } },
   ]);
   const toggleServiceAvailability = async (service: StudentService) => {
-    if (service.source !== 'v2' || !service.categoryId) { Alert.alert('Availability unavailable', 'This listing has no editable V2 service identity.'); return; }
+    if (service.source !== 'v2' || !service.categoryId) { appAlert('Availability unavailable', 'This listing has no editable V2 service identity.'); return; }
     try {
       const available = service.isActive === false;
       const updated = await studentServicesService.update(service.id, {
@@ -268,8 +269,8 @@ export default function ConnectExperience() {
         skills: service.skills, evidenceIds: (service.portfolioEvidence || []).map((work) => work.id), isActive: available,
       }, 'v2');
       setServiceRows((current) => current.map((row) => row.id === updated.id ? updated : row));
-      Alert.alert('Availability updated', updated.isActive ? 'Your service is available.' : 'Your service is paused.');
-    } catch (cause) { Alert.alert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.'); }
+      appAlert('Availability updated', updated.isActive ? 'Your service is available.' : 'Your service is paused.');
+    } catch (cause) { appAlert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.'); }
   };
   const displayName = (item: DiscoveryItem) => item.kind === 'person' ? item.person.author.name : item.post.type === 'service' ? item.post.title : item.post.eventName || item.post.title;
   const discoveryScreen = <SafeAreaView style={styles.safe} edges={['top']}>
@@ -295,7 +296,7 @@ export default function ConnectExperience() {
     />
 
     </View>
-    <Modal visible={Boolean(requestItem)} transparent animationType="slide" onRequestClose={() => { setRequestItem(null); setRequestUnavailable(''); }}><View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Interested in this service?' : section === 'teammates' && requestItem?.kind === 'post' ? 'Request to join' : 'Send a connect request'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setRequestItem(null); setRequestUnavailable(''); }}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>{requestItem ? <><Text style={styles.sheetSub}>{displayName(requestItem)}</Text>{requestItem.kind === 'post' && requestItem.post.servicePricing ? <Text style={styles.sheetMuted}>{requestItem.post.servicePricing} Â· No purchase or payment is created by this request.</Text> : null}{requestItem.kind === 'person' && requestItem.person.identity?.type === 'demo' ? <Text style={styles.sheetMuted}>This demo profile cannot receive a request through STUDOS.</Text> : null}{requestUnavailable ? <Text style={styles.unavailableNotice}>{requestUnavailable}</Text> : null}<Text style={styles.inputLabel}>{section === 'teammates' && requestItem.kind === 'post' ? 'Introduce your relevant skills' : 'Message'}</Text><TextInput value={message} onChangeText={setMessage} placeholder={section === 'services' ? 'Describe what you need, timeline, and detailsâ€¦' : 'Share a short introductionâ€¦'} placeholderTextColor={Colors.textMuted} multiline maxLength={2000} style={styles.messageInput}/><Text style={styles.sheetMuted}>A request stays pending until the recipient responds. It does not create membership or a purchase.</Text><Pressable accessibilityRole="button" onPress={() => void submitRequest()} disabled={(section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')} style={[styles.submit, ((section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')) && styles.disabled]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Send Request</Text>}</Pressable></> : null}</View></View></Modal>
+    <Modal visible={Boolean(requestItem)} transparent animationType="slide" onRequestClose={() => { setRequestItem(null); setRequestUnavailable(''); }}><View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{section === 'services' ? 'Interested in this service?' : section === 'teammates' && requestItem?.kind === 'post' ? 'Request to join' : 'Send a connect request'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setRequestItem(null); setRequestUnavailable(''); }}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View>{requestItem ? <><Text style={styles.sheetSub}>{displayName(requestItem)}</Text>{requestItem.kind === 'post' && requestItem.post.servicePricing ? <Text style={styles.sheetMuted}>{requestItem.post.servicePricing} · No purchase or payment is created by this request.</Text> : null}{requestItem.kind === 'person' && requestItem.person.identity?.type === 'demo' ? <Text style={styles.sheetMuted}>This demo profile cannot receive a request through STUDOS.</Text> : null}{requestUnavailable ? <Text style={styles.unavailableNotice}>{requestUnavailable}</Text> : null}<Text style={styles.inputLabel}>{section === 'teammates' && requestItem.kind === 'post' ? 'Introduce your relevant skills' : 'Message'}</Text><TextInput value={message} onChangeText={setMessage} placeholder={section === 'services' ? 'Describe what you need, timeline, and details…' : 'Share a short introduction…'} placeholderTextColor={Colors.textMuted} multiline maxLength={2000} style={styles.messageInput}/><Text style={styles.sheetMuted}>A request stays pending until the recipient responds. It does not create membership or a purchase.</Text><Pressable accessibilityRole="button" onPress={() => void submitRequest()} disabled={(section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')} style={[styles.submit, ((section === 'teammates' && requestItem.kind === 'post') || busy || !message.trim() || (requestItem.kind === 'person' && requestItem.person.identity?.type !== 'real')) && styles.disabled]}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.submitText}>Send Request</Text>}</Pressable></> : null}</View></View></Modal>
     <Modal visible={Boolean(createKind)} transparent animationType="slide" onRequestClose={() => { if (!createBusy) setCreateKind(''); }}><View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheet}><View style={styles.sheetHandle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>{createKind === 'opening' ? 'Add teammate role' : editingServiceId ? 'Edit service' : 'Add service'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close form" disabled={createBusy} onPress={() => setCreateKind('')}><Ionicons name="close" size={22} color={Colors.textMuted}/></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" style={styles.createFields}>
       {createKind === 'opening' ? <><Text style={styles.inputLabel}>Your team</Text><Text style={styles.sheetMuted}>Create a V2 open role directly from Teammates → Open Roles.</Text><Pressable accessibilityRole="button" onPress={() => { setCreateKind(''); setSection('teammates'); }} style={styles.teamChoice}><Text style={styles.teamChoiceText}>Open V2 Teammates</Text></Pressable></> : null}
       <Text style={styles.inputLabel}>{createKind === 'opening' ? 'Project or team name' : 'Service title'}</Text><TextInput value={formTitle} onChangeText={setFormTitle} maxLength={120} placeholder={createKind === 'opening' ? 'e.g. Campus navigation app' : 'e.g. Web development'} placeholderTextColor={Colors.textMuted} style={styles.formInput}/>
@@ -341,7 +342,7 @@ const styles = StyleSheet.create({
   filterButton: { width: 44, height: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, position: 'relative' },
   filterButtonActive: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
   filterBadge: { position: 'absolute', top: 3, right: 3, minWidth: 16, height: 16, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: Colors.primary },
-  filterBadgeText: { color: Colors.textOnPrimary, fontSize: 9, fontWeight: Typography.bold },
+  filterBadgeText: { color: Colors.textOnPrimary, fontSize: 11, fontWeight: Typography.bold },
   categoryScroll: { flexGrow: 0, flexShrink: 0, width: '100%', marginTop: 1, marginBottom: 3 },
   categoryRow: { gap: 6, alignItems: 'center' },
   categoryPill: { minHeight: 34, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 17, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
@@ -368,7 +369,7 @@ const styles = StyleSheet.create({
   cardTitleCopy: { flex: 1, minWidth: 0, gap: 2 },
   cardTitle: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
   categoryLabel: { color: Colors.primary, fontSize: 11, lineHeight: 15, fontWeight: Typography.medium },
-  serviceTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold },
+  serviceTitle: { color: Colors.textPrimary, fontSize: 17, lineHeight: 24, fontWeight: Typography.semiBold },
   iconAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: Colors.surfaceElevated },
   cardDescription: { color: Colors.textSecondary, fontSize: 12, lineHeight: 17 },
   serviceDescriptionBlock: { width: '100%', marginTop: 12 },
@@ -417,7 +418,7 @@ const styles = StyleSheet.create({
   teamOpeningHeader: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 10 },
   teamOpeningEyebrow: { color: Colors.primary, fontSize: 12, lineHeight: 17, fontWeight: Typography.semiBold },
   teamOpeningAuthor: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold },
-  teamOpeningTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold, marginTop: 14 },
+  teamOpeningTitle: { color: Colors.textPrimary, fontSize: 17, lineHeight: 24, fontWeight: Typography.semiBold, marginTop: 14 },
   teamCardActions: { width: '100%', alignSelf: 'stretch', flexDirection: 'row', alignItems: 'stretch', gap: 6, marginTop: 10, minHeight: 48 },
   teamCardAction: { flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 2, flexDirection: 'column', gap: 2, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
   teamCardActionText: { color: Colors.textSecondary, fontSize: 11, lineHeight: 14, fontWeight: Typography.medium, textAlign: 'center', flexShrink: 1 },

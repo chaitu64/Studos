@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Colors, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2InteractionRepository, type V2ProblemSolution } from '@/services/v2/interactions/v2InteractionRepository';
+import { appAlert } from '@/utils/appAlert';
 
 export function V2ProblemSolutions({ problemId, ownerId, acceptedSolutionId, resolutionStatus }: { problemId: string; ownerId: string; acceptedSolutionId?: string | null; resolutionStatus: string }) {
   const { session } = useAuth();
@@ -46,7 +47,7 @@ export function V2ProblemSolutions({ problemId, ownerId, acceptedSolutionId, res
     {loading ? <ActivityIndicator color={Colors.primary}/> : rows.length ? rows.map((row) => <View key={row.id} style={styles.solution}>
       {row.title ? <Text style={styles.title}>{row.title}</Text> : null}
       <Text selectable style={styles.body}>{row.body}</Text>
-      {accepted === row.id ? <Text style={styles.accepted}>Accepted solution</Text> : isOwner && resolutionStatus === 'open' ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !canWrite }} disabled={busy || !canWrite} onPress={() => Alert.alert('Accept this solution?', 'This marks the problem as solved.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Accept', onPress: () => void accept(row) }])}><Text style={styles.action}>Accept solution</Text></Pressable> : null}
+      {accepted === row.id ? <Text style={styles.accepted}>Accepted solution</Text> : isOwner && resolutionStatus === 'open' ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !canWrite }} disabled={busy || !canWrite} onPress={() => appAlert('Accept this solution?', 'This marks the problem as solved.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Accept', onPress: () => void accept(row) }])}><Text style={styles.action}>Accept solution</Text></Pressable> : null}
     </View>) : <Text style={styles.empty}>No solutions yet.</Text>}
     {canWrite ? <View style={styles.form}>{isOwner ? <Text style={styles.note}>Problem owners can accept a solution. Solution acceptance remains separately permission guarded.</Text> : null}<TextInput accessibilityLabel="Solution title" value={title} onChangeText={setTitle} maxLength={200} placeholder="Title (optional)" placeholderTextColor={Colors.textMuted} style={styles.input}/><TextInput accessibilityLabel="Write a solution" value={body} onChangeText={setBody} multiline maxLength={10000} placeholder="Share a possible solution…" placeholderTextColor={Colors.textMuted} style={[styles.input, styles.bodyInput]}/><Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || !body.trim() }} disabled={busy || !body.trim()} onPress={() => void submit()} style={styles.submit}><Text style={styles.submitText}>{busy ? 'Submitting…' : 'Submit solution'}</Text></Pressable></View> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -28,6 +27,7 @@ import { SuggestedChips, SUGGESTED_SKILLS } from '@/components/ui/SuggestedChips
 import { PhotoAttachments, type PhotoAsset } from '@/components/ui/PhotoAttachments';
 import { ProjectStage, StudentRole } from '@/types/index';
 import { addUniqueStrings, adjustTeamSize, parseIdeaLinks, splitCommittedValues } from '@/utils/ideaSubmission';
+import { appAlert } from '@/utils/appAlert';
 
 const CATEGORIES = [
   'AI / GenAI',
@@ -167,7 +167,7 @@ export default function SubmitIdeaScreen() {
     const parsedSkills = addUniqueStrings(skills, [skillDraft]);
     const parsed = parseIdeaLinks([...links, linkDraft].filter(Boolean).join('\n'));
     if (!validate(parsedSkills, parsed.invalidLinks) || !category || !stage) {
-      Alert.alert('Required fields', 'Complete the highlighted fields before submitting.');
+      appAlert('Required fields', 'Complete the highlighted fields before submitting.');
       return;
     }
 

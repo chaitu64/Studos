@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography } from '@/constants/theme';
@@ -10,6 +10,7 @@ import { v2InteractionRepository, type V2Comment } from '@/services/v2/interacti
 import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import { formatStudentName } from '@/utils/studentName';
 import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
+import { appAlert } from '@/utils/appAlert';
 
 const PAGE_SIZE = 30;
 
@@ -144,7 +145,7 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
     finally { setBusy(false); }
   };
 
-  const remove = (comment: V2Comment) => Alert.alert('Remove comment?', 'Your comment will be removed from this discussion.', [
+  const remove = (comment: V2Comment) => appAlert('Remove comment?', 'Your comment will be removed from this discussion.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: () => {
       setBusy(true);
