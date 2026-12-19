@@ -21,6 +21,14 @@ function displayName(profile?: Partial<V2DirectoryProfile>) {
     .join(' ') || 'STUDOS student';
 }
 
+function summarizeReactions(rows: { message_id: string; user_id: string; reaction: string }[], messageId: string, userId: string) {
+  const forMessage = rows.filter((row) => row.message_id === messageId);
+  return [...new Set(forMessage.map((row) => row.reaction))].map((reaction) => {
+    const matching = forMessage.filter((row) => row.reaction === reaction);
+    return { reaction, count: matching.length, reacted: matching.some((row) => row.user_id === userId) };
+  });
+}
+
 async function currentUser() {
   const db = requireSupabase();
   const { data: { user }, error } = await db.auth.getUser();
@@ -53,7 +61,14 @@ export const chatService = {
     if (memberRows.error) throw memberRows.error;
     const rows = conversationRows.data || [];
     const members = memberRows.data || [];
-    const profileIds = [...new Set(members.map((row) => row.user_id).filter((id) => id !== user.id))];
+    const directPeerIds = rows
+      .filter((row) => (row.conversation_type || row.kind) === 'direct')
+      .flatMap((row) => [row.direct_member_low, row.direct_member_high])
+      .filter((id): id is string => Boolean(id && id !== user.id));
+    const profileIds = [...new Set([
+      ...members.map((row) => row.user_id).filter((id) => id !== user.id),
+      ...directPeerIds,
+    ])];
     const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds(profileIds);
     return rows.map((row) => {
       const otherIds = members.filter((member) => member.conversation_id === row.id && member.user_id !== user.id).map((member) => member.user_id);
@@ -241,10 +256,7 @@ export const chatService = {
       timestamp: row.created_at, isCurrentUser: row.sender_id === user.id,
       editedAt: row.edited_at || undefined, deletedAt: row.deleted_at || undefined, isDeleted: Boolean(row.deleted_at),
       isStarred: starredIds.has(row.id), isPinned: pinnedIds.has(row.id),
-      reactions: [...new Set(reactionRows.map((item: { reaction: string }) => item.reaction))].map((reaction) => {
-        const matching = reactionRows.filter((item: { reaction: string }) => item.reaction === reaction);
-        return { reaction, count: matching.length, reacted: matching.some((item: { user_id: string }) => item.user_id === user.id) };
-      }),
+      reactions: summarizeReactions(reactionRows, row.id, user.id),
     })).filter((message) => !hiddenIds.has(message.id));
   },
 
@@ -412,6 +424,11 @@ export const chatService = {
         .on('postgres_changes', {
           event: 'UPDATE', schema: 'studos_v2', table: 'conversation_members', filter: `conversation_id=eq.${conversationId}`,
         }, () => { if (active) onReceipt?.(); })
+        .on('postgres_changes', {
+          // Reactions do not carry conversation_id. Membership/RLS on the
+          // underlying message keeps this subscription scoped to accessible data.
+          event: '*', schema: 'studos_v2', table: 'message_reactions',
+        }, () => { if (active) onMessage(); })
         .subscribe((status, error) => {
           if (active) onStatus?.(status, error ? new Error(error.message) : undefined);
         });

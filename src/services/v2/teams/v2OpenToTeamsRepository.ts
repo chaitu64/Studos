@@ -10,8 +10,8 @@ type OpenToTeamsProfile = {
 export type OpenToTeamsProfileInput = Omit<OpenToTeamsProfile, 'user_id' | 'updated_at'>;
 type OpenToTeamsEvidence = { id: string; title: string; description: string; kind: 'project'|'achievement'; links: string[] };
 export type OpenToTeamsPerson = OpenToTeamsProfile & {
-  name: string; avatar: string; college: string; branch: string; degree: string; githubUrl?: string;
-  portfolioUrl?: string; evidence: OpenToTeamsEvidence[];
+  name: string; avatar: string; college: string; branch: string; degree: string; studyYear: string; graduationYear: number | null; onboardingCompleted: boolean; githubUrl?: string;
+  linkedinUrl?: string; portfolioUrl?: string; evidence: OpenToTeamsEvidence[];
 };
 export type TeamInvitation = {
   id: string; team_id: string; opening_content_id: string | null; sender_id: string; recipient_id: string;
@@ -54,11 +54,11 @@ export const v2OpenToTeamsRepository = {
     // viewer's block graph. The function is installed by migration 037.
     const {data:discoveryIds,error:idError}=await v2().rpc('list_open_to_teams_discovery',{p_limit:limit+1,p_offset:offset});if(idError)throw new Error(`Find Talent discovery is unavailable: ${idError.message}`);
     const rawIds=(discoveryIds||[]).map((x:any)=>typeof x==='string'?x:x.user_id);const hasMore=rawIds.length>limit;const pageIds=rawIds.slice(0,limit);const nextOffset=offset+pageIds.length;if(!pageIds.length)return{people:[],hasMore:false,nextOffset};
-    const [profiles,identities,evidence]=await Promise.all([
-      v2().from('open_to_teams_profiles').select('*').in('user_id',pageIds).eq('discoverable',true),
-      v2().from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch,github_url,portfolio_url').in('auth_user_id',pageIds),
+    const profileColumns='id,auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch,study_year,graduation_year,bio,skills,interests,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed';
+    const [identities,evidence]=await Promise.all([
+      v2().from('profiles').select(profileColumns).in('auth_user_id',pageIds),
       v2().from('open_to_teams_evidence').select('user_id,content_id,sort_order').in('user_id',pageIds).order('sort_order'),
-    ]); for(const result of [profiles,identities,evidence])if(result.error)throw result.error;
+    ]); for(const result of [identities,evidence])if(result.error)throw result.error;
     const evidenceRows=evidence.data||[]; const contentIds=[...new Set(evidenceRows.map((x:any)=>x.content_id))];
     const [contents,links,projects,achievements]=await Promise.all([
       contentIds.length?v2().from('contents').select('id,title,description,author_id,content_type,visibility,status,deleted_at').in('id',contentIds):Promise.resolve({data:[],error:null}),
@@ -66,11 +66,12 @@ export const v2OpenToTeamsRepository = {
       contentIds.length?v2().from('project_details').select('content_id,github_url,demo_url').in('content_id',contentIds):Promise.resolve({data:[],error:null}),
       contentIds.length?v2().from('achievement_details').select('content_id,credential_url').in('content_id',contentIds):Promise.resolve({data:[],error:null}),
     ]);for(const result of [contents,links,projects,achievements])if(result.error)throw result.error;
-    const profileById=new Map((profiles.data||[]).map((x:any)=>[x.user_id,x])); const identityById=new Map((identities.data||[]).map((x:any)=>[x.auth_user_id,x]));
+    // Connection details come only from the canonical studos_v2.profiles row.
+    const profileById=new Map((identities.data||[]).map((x:any)=>[x.auth_user_id,x]));
     const publicContent=new Map((contents.data||[]).filter((c:any)=>c.visibility==='public'&&c.status==='published'&&!c.deleted_at).map((c:any)=>[c.id,c]));
-    const people=pageIds.flatMap((id:string)=>{const p:any=profileById.get(id);const i:any=identityById.get(id);if(!p?.discoverable||!i)return[];
+    const people=pageIds.flatMap((id:string)=>{const i:any=profileById.get(id);if(!i)return[];
       const work:OpenToTeamsEvidence[]=evidenceRows.filter((e:any)=>e.user_id===id).flatMap((e:any)=>{const c:any=publicContent.get(e.content_id);if(!c||c.author_id!==id)return[];const project:any=(projects.data||[]).find((r:any)=>r.content_id===c.id);const achievement:any=(achievements.data||[]).find((r:any)=>r.content_id===c.id);const urls=[...(links.data||[]).filter((l:any)=>l.content_id===c.id).map((l:any)=>l.url),project?.github_url,project?.demo_url,achievement?.credential_url];return[{id:c.id,title:c.title,description:c.description||'',kind:c.content_type,links:safeLinks(urls)} as OpenToTeamsEvidence];});
-      return[{...p,name:[i.first_name,i.middle_name,i.last_name].filter(Boolean).join(' ')||'Student',avatar:i.avatar_url||'',college:i.college||'',branch:i.branch||'',degree:i.degree||'',githubUrl:i.github_url||undefined,portfolioUrl:i.portfolio_url||undefined,evidence:work}];});
+      return[{user_id:id,headline:'',introduction:i.bio||'',desired_roles:[],skills:i.skills||[],interests:i.interests||[],collaboration_preferences:[],hours_per_week_min:null,hours_per_week_max:null,available_from:null,available_until:null,hackathon_experience:null,contribution_preferences:null,discoverable:i.open_to_teams === true,updated_at:'',name:[i.first_name,i.middle_name,i.last_name].filter(Boolean).join(' ')||'Student',avatar:i.avatar_url||'',college:i.college||'',branch:i.branch||'',degree:i.degree||'',studyYear:i.study_year||'',graduationYear:i.graduation_year??null,onboardingCompleted:i.onboarding_completed===true,githubUrl:i.github_url||undefined,linkedinUrl:i.linkedin_url||undefined,portfolioUrl:i.portfolio_url||undefined,evidence:work}];});
     return{people,hasMore,nextOffset};
   },
   async invite(input:{teamId:string;openingContentId?:string|null;recipientId:string;role:string;message:string}) {
@@ -86,5 +87,9 @@ export const v2OpenToTeamsRepository = {
     const openingIds=rows.map((r:any)=>r.opening_content_id).filter(Boolean);const [teams,profiles,openings,contents]=await Promise.all([teamIds.length?v2().from('teams').select('id,title').in('id',teamIds):Promise.resolve({data:[],error:null}),senderIds.length?v2().from('profiles').select('auth_user_id,first_name,middle_name,last_name').in('auth_user_id',senderIds):Promise.resolve({data:[],error:null}),openingIds.length?v2().from('team_opening_details').select('content_id,event_name,event_organizer,event_format,event_location,project_summary,responsibilities,required_skills,hours_per_week_min,hours_per_week_max,team_expectations,eligibility_requirements,attendance_requirements,meeting_schedule,credit_and_ownership_terms,expense_terms,application_instructions,event_starts_at,event_ends_at,opening_status,application_deadline,role_title,team_id').in('content_id',openingIds):Promise.resolve({data:[],error:null}),openingIds.length?v2().from('contents').select('id,title,description,status,deleted_at').in('id',openingIds):Promise.resolve({data:[],error:null})]);for(const r of [teams,profiles,openings,contents])if(r.error)throw r.error;
     return rows.map((r:any)=>{const o:any=(openings.data||[]).find((x:any)=>x.content_id===r.opening_content_id);const p:any=(profiles.data||[]).find((x:any)=>x.auth_user_id===r.sender_id);const c:any=(contents.data||[]).find((x:any)=>x.id===r.opening_content_id);return{...r,team_title:(teams.data||[]).find((t:any)=>t.id===r.team_id)?.title||'Team',sender_name:p?[p.first_name,p.middle_name,p.last_name].filter(Boolean).join(' '):'Team leader',...(o||{}),project_summary:o?.project_summary||c?.description||null,stale:Boolean(o&&(o.opening_status!=='open'||(o.application_deadline&&Date.parse(o.application_deadline)<=Date.now())||c?.status!=='published'||c?.deleted_at))};});
   },
-  async respond(id:string,accept:boolean) {const user=await authUser();if(accept)throw new Error('Invitation acceptance and team membership are disabled until the atomic V2 database migration is verified in nonproduction.');const {data,error}=await v2().from('team_invitations').update({status:'declined',responded_at:new Date().toISOString()}).eq('id',id).eq('recipient_id',user.id).eq('status','pending').select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('This invitation is no longer pending.');return data;},
+  async respond(id:string,accept:boolean) {
+    const user=await authUser();
+    if(accept){const {data,error}=await v2().rpc('accept_team_invitation',{p_invitation_id:id});if(error)throw error;if(!data)throw new Error('Team membership could not be confirmed.');return data;}
+    const {data,error}=await v2().from('team_invitations').update({status:'declined',responded_at:new Date().toISOString()}).eq('id',id).eq('recipient_id',user.id).eq('status','pending').select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('This invitation is no longer pending.');return data;
+  },
 };

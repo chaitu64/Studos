@@ -5,14 +5,18 @@ import { Colors, Typography } from '@/constants/theme';
 import { v2TeamRepository, type V2OwnedTeam, type V2TeamMembership, type V2TeamOpening } from '@/services/v2/teams/v2TeamRepository';
 import { v2CollaborationRepository, type CollaborationRequest, type PublicApplicantProfile } from '@/services/v2/collaboration/v2CollaborationRepository';
 import { v2TeamOpeningRepository } from '@/services/v2/content/v2TeamOpeningRepository';
+import { v2OpenToTeamsRepository, type TeamInvitation } from '@/services/v2/teams/v2OpenToTeamsRepository';
+import { useAuth } from '@/context/AuthContext';
 
 type TeamRow = { team: V2OwnedTeam; owner: boolean; role: string };
 type ReviewRow = { request: CollaborationRequest; profile?: PublicApplicantProfile; opening: V2TeamOpening };
 
 export function MyTeamsExperience({ searchTerm = '' }: { searchTerm?: string }) {
+  const { session } = useAuth();
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [openings, setOpenings] = useState<V2TeamOpening[]>([]);
   const [reviews, setReviews] = useState<ReviewRow[]>([]);
+  const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -20,7 +24,8 @@ export function MyTeamsExperience({ searchTerm = '' }: { searchTerm?: string }) 
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const [owned, memberships] = await Promise.all([v2TeamRepository.ownedTeams(), v2TeamRepository.myMemberships()]);
+      const [owned, memberships, inviteRows] = await Promise.all([v2TeamRepository.ownedTeams(), v2TeamRepository.myMemberships(), v2OpenToTeamsRepository.invitations()]);
+      setInvitations(inviteRows.filter(invite => invite.recipient_id === session?.user.id));
       const ownerIds = new Set(owned.map((team) => team.id));
       const merged = new Map<string, TeamRow>();
       owned.forEach((team) => merged.set(team.id, { team, owner: true, role: 'Owner' }));
@@ -40,7 +45,7 @@ export function MyTeamsExperience({ searchTerm = '' }: { searchTerm?: string }) 
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Your teams could not be loaded.');
     } finally { setLoading(false); }
-  }, []);
+  }, [session?.user.id]);
 
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
 
@@ -68,12 +73,32 @@ export function MyTeamsExperience({ searchTerm = '' }: { searchTerm?: string }) 
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Recruitment could not be closed.'); }
     finally { setBusy(''); }
   };
+  const respondToInvitation = async (invitation: TeamInvitation, accept: boolean) => {
+    if (busy) return;
+    setBusy(invitation.id); setError('');
+    try { await v2OpenToTeamsRepository.respond(invitation.id, accept); await load(); }
+    catch (cause) { if (__DEV__) console.warn('[My Teams] Invitation response failed.', cause); setError('The invitation response could not be saved. Please refresh and retry.'); }
+    finally { setBusy(''); }
+  };
 
   if (loading) return <View style={styles.state}><ActivityIndicator color={Colors.primary}/><Text style={styles.muted}>Loading your teams…</Text></View>;
   if (error && !teams.length) return <View style={styles.state}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.secondary}><Text style={styles.secondaryText}>Retry</Text></Pressable></View>;
 
   return <ScrollView style={styles.root} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    {invitations.filter(invite => invite.status === 'pending').length ? <View style={styles.teamCard}>
+      <Text style={styles.sectionTitle}>Team invitations</Text>
+      {invitations.filter(invite => invite.status === 'pending').map(invite => <View key={invite.id} style={styles.applicant}>
+        <Text style={styles.applicantName}>{invite.team_title || 'Team'} · {invite.proposed_role}</Text>
+        <Text style={styles.muted}>Invited by {invite.sender_name || 'Team leader'}</Text>
+        <Text style={styles.description}>{invite.message}</Text>
+        {invite.project_summary ? <Text style={styles.muted}>{invite.project_summary}</Text> : null}
+        <View style={styles.applicantActions}>
+          <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => void respondToInvitation(invite, false)} style={styles.secondary}><Text style={styles.secondaryText}>Decline</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={() => void respondToInvitation(invite, true)} style={styles.primary}>{busy === invite.id ? <ActivityIndicator color="#fff"/> : <Text style={styles.primaryText}>Accept invitation</Text>}</Pressable>
+        </View>
+      </View>)}
+    </View> : null}
     {filteredTeams.map(({ team, owner, role }) => {
       const teamRoles = openings.filter((opening) => opening.teamId === team.id);
       const teamReviews = reviewsByTeam.get(team.id) || [];

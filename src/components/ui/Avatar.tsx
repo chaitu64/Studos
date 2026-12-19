@@ -64,7 +64,11 @@ export const Avatar: React.FC<AvatarProps> = ({
         {imageUri && failedUri !== uri ? (
           <Image
             source={{ uri: imageUri, cache: 'force-cache' }}
-            style={{ width: size, height: size }}
+            // Keep the clipping on the image as well as its wrapper. This makes
+            // avatars circular on native and web renderers alike, including
+            // when a caller supplies additional wrapper styles.
+            style={{ width: size, height: size, borderRadius: size / 2 }}
+            resizeMode="cover"
             onError={() => { if (uri) setFailedUri(uri); }}
           />
         ) : (

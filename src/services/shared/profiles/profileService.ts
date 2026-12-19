@@ -74,6 +74,15 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
     .eq('auth_user_id', id).maybeSingle();
   if (error) throw profileNameMigrationError(error);
 
+  // Older profile editing flows persisted rich discovery details in
+  // open_to_teams_profiles. Read those values as a compatibility source when
+  // the canonical profile row is blank; never use them to replace non-empty
+  // values saved in profiles.
+  const { data: teamsProfile, error: teamsProfileError } = await v2.from('open_to_teams_profiles')
+    .select('introduction,skills,interests,discoverable')
+    .eq('user_id', id).maybeSingle();
+  if (teamsProfileError) throw teamsProfileError;
+
   if (!data) {
     return {
       ...safeBase, id, collegeEmail: '', dateOfBirth: '', phoneNumber: '',
@@ -92,6 +101,9 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   const middleName = data.middle_name ?? authBase.middleName ?? '';
   const lastName = data.last_name ?? authBase.familyName ?? '';
   const profileName = [firstName, middleName, lastName].filter((part) => part.trim()).join(' ').trim();
+  const hasRequiredProfileDetails = Boolean(
+    firstName.trim() && data.college?.trim() && data.degree?.trim() && data.branch?.trim() && data.study_year?.trim(),
+  );
   const hasDatabaseName = data.first_name !== null || data.middle_name !== null || data.last_name !== null;
   return {
     ...safeBase,
@@ -103,10 +115,13 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
     college: data.college || '', branch: data.branch || '', degree: data.degree || '',
     studyYear: data.study_year ? String(data.study_year) : '',
     gradYear: data.graduation_year ? String(data.graduation_year) : '',
-    shortBio: data.bio || '', skills: data.skills || [], interests: data.interests || [],
+    shortBio: data.bio || teamsProfile?.introduction || '',
+    skills: data.skills?.length ? data.skills : teamsProfile?.skills || [],
+    interests: data.interests?.length ? data.interests : teamsProfile?.interests || [],
     githubUrl: data.github_url || undefined, linkedinUrl: data.linkedin_url || undefined,
     portfolioUrl: data.portfolio_url || undefined, profileLinksAvailable: true,
-    onboardingCompleted: Boolean(data.onboarding_completed), openToTeams: Boolean(data.open_to_teams),
+    onboardingCompleted: Boolean(data.onboarding_completed) || hasRequiredProfileDetails,
+    openToTeams: Boolean(data.open_to_teams) || Boolean(teamsProfile?.discoverable),
     avatar: avatar.url || authBase.avatar, avatarStoragePath: avatar.storagePath,
     collegeEmail: privateResult.data?.college_email || '',
     dateOfBirth: privateResult.data?.date_of_birth || '',
@@ -169,7 +184,28 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   });
   if (saved.error) throw profileNameMigrationError(saved.error);
   if (saved.data !== true) throw new Error('The V2 profile update was not confirmed by the database.');
-  const refreshed = await getStudentProfile(id, current, user);
+  let refreshed = await getStudentProfile(id, current, user);
+  let persistedMismatches = [
+    ['college', updated.college, refreshed.college],
+    ['github', githubUrl || undefined, refreshed.githubUrl],
+    ['linkedin', linkedinUrl || undefined, refreshed.linkedinUrl],
+    ['portfolio', portfolioUrl || undefined, refreshed.portfolioUrl],
+  ].filter(([, expected, actual]) => String(expected || '') !== String(actual || ''));
+  if (persistedMismatches.length) {
+    const direct = await v2.from('profiles').update(payload).eq('auth_user_id', id).select('auth_user_id').maybeSingle();
+    if (direct.error) throw profileNameMigrationError(direct.error);
+    if (!direct.data) throw new Error('Your profile update was not applied to your owner profile row.');
+    refreshed = await getStudentProfile(id, current, user);
+    persistedMismatches = [
+      ['college', updated.college, refreshed.college],
+      ['github', githubUrl || undefined, refreshed.githubUrl],
+      ['linkedin', linkedinUrl || undefined, refreshed.linkedinUrl],
+      ['portfolio', portfolioUrl || undefined, refreshed.portfolioUrl],
+    ].filter(([, expected, actual]) => String(expected || '') !== String(actual || ''));
+  }
+  if (persistedMismatches.length) {
+    throw new Error(`Profile changes were not persisted for: ${persistedMismatches.map(([field]) => field).join(', ')}.`);
+  }
   if (!refreshed.onboardingCompleted) {
     throw new Error('Your profile was saved, but Supabase did not confirm onboarding completion. Please retry; you have not been redirected.');
   }

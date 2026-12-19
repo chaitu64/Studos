@@ -19,7 +19,15 @@ import { appAlert } from '@/utils/appAlert';
 
 const recordPath = (kind: string) => router.push({ pathname: '/settings/records', params: { kind } } as never);
 const preferenceRows: { key: string; label: string; description: string }[] = [
-  { key: 'notify_messages', label: 'Messages', description: 'Show message alerts in your StudOS notifications.' },
+  { key: 'push_notifications', label: 'Push notifications', description: 'Allow registered devices to receive chat push alerts.' },
+  { key: 'notify_messages', label: 'Messages', description: 'Notify me about new messages.' },
+  { key: 'notify_message_previews', label: 'Message previews', description: 'Show message text in push alerts. Off by default.' },
+  { key: 'notify_collaborations', label: 'Collaboration requests', description: 'Notify me about requests on my ideas and problems.' },
+  { key: 'notify_team_requests', label: 'Team requests', description: 'Notify me about team applications and invitations.' },
+  { key: 'notify_services', label: 'Service requests', description: 'Notify me when students contact me about a service.' },
+  { key: 'notify_followers', label: 'New followers', description: 'Notify me when a student follows me.' },
+  { key: 'notify_reactions', label: 'Reactions', description: 'Notify me about likes, sparks and upvotes.' },
+  { key: 'notify_comments', label: 'Comments', description: 'Notify me about comments on my content.' },
 ];
 
 export default function SettingsScreen() {
@@ -30,6 +38,9 @@ export default function SettingsScreen() {
   const [allowChatRequests, setAllowChatRequests] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const [emailOpen, setEmailOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [emailSaving, setEmailSaving] = useState(false);
@@ -185,8 +196,10 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title="PREFERENCES">
-        {toggle('notifications-outline', 'In-app notifications', 'Show supported alerts in StudOS. Push and email delivery are not configured for this app.', preferences.in_app_notifications !== false, busy === 'in_app_notifications', value => void updatePreference('in_app_notifications', value))}
-        {preferenceRows.map(item => toggle('notifications-outline', item.label, item.description, preferences[item.key] !== false, busy === item.key, value => void updatePreference(item.key, value)))}
+        {toggle('notifications-outline', 'In-app notifications', 'Show supported alerts in StudOS.', preferences.in_app_notifications !== false, busy === 'in_app_notifications', value => void updatePreference('in_app_notifications', value))}
+        {preferenceRows.map(item => toggle('notifications-outline', item.label, item.description,
+          item.key === 'notify_message_previews' ? preferences[item.key] === true : preferences[item.key] !== false,
+          busy === item.key, value => void updatePreference(item.key, value)))}
         {toggle('time-outline', 'Search history', 'Off by default. Save your searches on this account.', preferences.search_history_enabled === true, busy === 'search_history_enabled', value => void updatePreference('search_history_enabled', value))}
         {toggle('eye-outline', 'Viewing history', 'Off by default. Save recently viewed published content.', preferences.history_enabled === true, busy === 'history_enabled', value => void updatePreference('history_enabled', value))}
         <View style={styles.staticRow}><IconBox icon="color-palette-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Appearance</Text><Text style={styles.detail}>StudOS currently uses its dark appearance.</Text></View></View>
@@ -201,9 +214,23 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title="ACCOUNT MANAGEMENT">
-        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => void signOut()}/>
+        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => { setSignOutError(''); setSignOutOpen(true); }}/>
       </Section>
     </ScrollView>
+
+    <Modal visible={signOutOpen} transparent animationType="fade" onRequestClose={() => { if (!signOutBusy) setSignOutOpen(false); }}>
+      <View style={styles.scrim}><View style={styles.emailSheet}>
+        <Text style={styles.modalTitle}>Log out?</Text>
+        <Text style={styles.detail}>You will need to sign in again to use StudOS.</Text>
+        {signOutError ? <Text accessibilityRole="alert" style={styles.error}>{signOutError}</Text> : null}
+        <View style={styles.modalActions}>
+          <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => setSignOutOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => void signOut()} style={[styles.confirm, styles.destructiveConfirm, signOutBusy && styles.disabled]}>
+            {signOutBusy ? <ActivityIndicator size="small" color={Colors.textOnPrimary}/> : <Text style={styles.confirmText}>Log Out</Text>}
+          </Pressable>
+        </View>
+      </View></View>
+    </Modal>
 
     <Modal visible={emailOpen} transparent animationType="fade" onRequestClose={() => setEmailOpen(false)}>
       <View style={styles.scrim}><View style={styles.emailSheet}><Text style={styles.modalTitle}>Change email</Text><Text style={styles.detail}>Supabase will ask you to verify the new address.</Text><TextInput accessibilityLabel="New email address" value={newEmail} onChangeText={setNewEmail} autoCapitalize="none" keyboardType="email-address" placeholder="name@example.com" placeholderTextColor={Colors.textMuted} style={styles.input}/><View style={styles.modalActions}><Pressable accessibilityRole="button" onPress={() => setEmailOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={emailSaving} onPress={() => void changeEmail()} style={styles.confirm}><Text style={styles.confirmText}>{emailSaving ? 'Sending…' : 'Continue'}</Text></Pressable></View></View></View>

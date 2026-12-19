@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { useRouter, useSegments } from 'expo-router';
-import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
+import { ActivityIndicator, AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/shared/supabase';
 import { processAuthCallbackUrl } from '../services/shared/auth/authService';
 import type { AuthCallbackOutcome } from '../services/shared/auth/authService';
@@ -10,7 +10,7 @@ import { Colors } from '../constants/theme';
 import type { UserProfile } from '../types/index';
 import { getAuthSessionTransition, isCurrentProfileRequest, shouldBlockAuthenticatedTree } from './authLifecycle';
 
-type ProfileRouteState = 'unloaded' | 'loading' | 'error' | 'incomplete' | 'complete';
+type ProfileRouteState = 'unloaded' | 'loading' | 'incomplete' | 'complete' | 'unavailable';
 type AuthValue = {
   session: Session | null;
   profile: UserProfile | null;
@@ -40,6 +40,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   const profileRequest = useRef<{ userId: string; requestId: number; promise: Promise<void> } | null>(null);
   const router = useRouter();
   const segments = useSegments();
+  const params = useLocalSearchParams<{ edit?: string }>();
 
   const processAuthCallback = React.useCallback(async (url: string) => {
     setAuthCallback(null);
@@ -112,11 +113,11 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
         if (__DEV__) console.warn('[STUDOS profile]', { operation: 'load onboarding state', relation: 'profiles', code: error.code || 'unknown', message: error.message || 'Profile could not be loaded.' });
         if (isCurrentRequest()) {
           setProfileError(error.message || 'Profile could not be loaded.');
-          // A failed read is not evidence that onboarding is incomplete. Resolve
-          // the loading shell so the provider can show a retryable error state;
-          // leave the route decision unset until a successful profile read.
-          if (shouldBlock) setProfileResolvedUserId(user.id);
-          setProfileRouteState('error');
+          if (shouldBlock) {
+            profileResolvedUserIdRef.current = user.id;
+            setProfileResolvedUserId(user.id);
+            setProfileRouteState('unavailable');
+          }
         }
       } finally {
         if (profileRequest.current?.requestId === requestId) profileRequest.current = null;
@@ -167,7 +168,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
       }
     };
     const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
-      if (event !== 'INITIAL_SESSION') receivedAuthEvent = true;
+      receivedAuthEvent = true;
       applySession(event, event === 'SIGNED_OUT' ? null : nextSession);
     });
     const syncAutoRefresh = (state: string | null) => {
@@ -222,20 +223,21 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   useEffect(() => {
     if (loading || !supabaseConfigured) return;
     const first = segments[0] || 'index';
-    const authRoutes = ['index', 'welcome', 'login', 'signup', 'forgot-password', 'reset-password', 'auth-callback', 'verify-email'];
+    const startRoutes = ['index', 'welcome'];
+    const authRoutes = ['login', 'signup', 'forgot-password', 'reset-password', 'auth-callback', 'verify-email'];
+    const isStartRoute = startRoutes.includes(first);
     const inAuth = authRoutes.includes(first);
     if (!session) {
-      if (!inAuth) router.replace('/login');
+      if (!inAuth && !isStartRoute) router.replace('/login');
       return;
     }
     if (first === 'auth-callback' || first === 'reset-password') return;
-    if (profileRouteState === 'loading' || profileRouteState === 'unloaded' || profileRouteState === 'error') return;
-    if (profileRouteState === 'incomplete') {
-      if (first !== 'onboarding') router.replace('/onboarding');
-    } else if (inAuth || first === 'onboarding') {
+    if (profileRouteState === 'loading' || profileRouteState === 'unloaded') return;
+    if (profileRouteState === 'incomplete' && (first === 'signup' || first === 'onboarding')) return;
+    if ((inAuth || isStartRoute || first === 'onboarding') && !(first === 'onboarding' && params.edit === '1')) {
       router.replace('/(tabs)');
     }
-  }, [loading, router, segments, session, profileRouteState]);
+  }, [loading, router, segments, session, profileRouteState, params.edit]);
 
   const value = useMemo(() => ({
     session,

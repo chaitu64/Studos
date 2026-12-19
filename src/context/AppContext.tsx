@@ -34,6 +34,8 @@ interface AppContextType {
   notificationsLoading: boolean;
   notificationsError: string;
   refreshNotifications: () => Promise<void>;
+  loadMoreNotifications: () => Promise<void>;
+  hasMoreNotifications: boolean;
   unreadNotifsCount: number;
   isLoading: boolean;
   dataErrors: Record<string, string>;
@@ -94,6 +96,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState('');
+  const [hasMoreNotifications, setHasMoreNotifications] = useState(false);
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
   const notificationsRequest = useRef(0);
   const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -252,15 +256,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const requestId = ++notificationsRequest.current;
     setNotificationsLoading(true); setNotificationsError('');
     try {
-      const items = await notificationService.list();
-      if (requestId === notificationsRequest.current) setNotifications(items);
+      const page = await notificationService.list(0);
+      if (requestId === notificationsRequest.current) { setNotifications(page.items); setHasMoreNotifications(page.hasMore); setNotificationUnreadCount(page.unreadCount); }
     } catch (error) {
       const cause = error as { code?: string; message?: string; details?: string | null; hint?: string | null };
-      const message = cause?.message || 'Notifications could not be loaded.';
-      if (__DEV__) console.warn('[Supabase query failed]', { feature: 'notification list', relation: 'notifications', code: cause?.code || 'unknown', message: cause?.message, details: cause?.details, hint: cause?.hint });
-      if (requestId === notificationsRequest.current) { setNotifications([]); setNotificationsError(message); }
+      if (__DEV__) console.warn('[STUDOS notifications] Feed unavailable.', { code: cause?.code || 'unknown', message: cause?.message, details: cause?.details, hint: cause?.hint });
+      if (requestId === notificationsRequest.current) setNotificationsError('Couldn’t load notifications. Please try again.');
     } finally { if (requestId === notificationsRequest.current) setNotificationsLoading(false); }
   }, []);
+  const loadMoreNotifications = useCallback(async () => {
+    if (!hasMoreNotifications || notificationsLoading) return;
+    setNotificationsLoading(true);
+    try {
+      const page = await notificationService.list(notifications.length);
+      setNotifications(rows => [...rows, ...page.items.filter(item => !rows.some(existing => existing.id === item.id))]);
+      setHasMoreNotifications(page.hasMore);
+      setNotificationUnreadCount(page.unreadCount);
+    } catch (error) {
+      const cause = error as { code?: string; message?: string };
+      if (__DEV__) console.warn('[STUDOS notifications] Next page unavailable.', { code: cause.code, message: cause.message });
+      setNotificationsError('Couldn’t load notifications. Please try again.');
+    } finally { setNotificationsLoading(false); }
+  }, [hasMoreNotifications, notifications.length, notificationsLoading]);
   useEffect(() => {
     if (!session?.user.id) return;
     return notificationService.subscribe(session.user.id, () => { void refreshNotifications(); });
@@ -268,7 +285,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     notificationsRequest.current += 1;
     const timer = setTimeout(() => {
-      if (!session?.user.id) { setNotifications([]); setNotificationsError(''); setNotificationsLoading(false); return; }
+      if (!session?.user.id) { setNotifications([]); setNotificationsError(''); setNotificationsLoading(false); setHasMoreNotifications(false); setNotificationUnreadCount(0); return; }
       void refreshNotifications();
     }, 0);
     return () => clearTimeout(timer);
@@ -355,13 +372,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markNotificationRead = async (id: string) => {
-    await notificationService.markRead(id);
+    const previous = notifications;
+    const wasUnread = previous.some(item => item.id === id && !item.read);
     setNotifications((rows) => rows.map((item) => item.id === id ? { ...item, read: true } : item));
+    if (wasUnread) setNotificationUnreadCount(count => Math.max(0, count - 1));
+    try { await notificationService.markRead(id); }
+    catch (error) { setNotifications(previous); if (wasUnread) setNotificationUnreadCount(count => count + 1); throw error; }
   };
 
   const markAllNotificationsRead = async () => {
     await notificationService.markAllRead();
     setNotifications((rows) => rows.map((item) => ({ ...item, read: true })));
+    setNotificationUnreadCount(0);
   };
 
   const refreshCommunityPosts = async () => {
@@ -413,7 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const hasCurrentSessionData = Boolean(session && supabaseConfigured && readyOwnerId === session.user.id);
-  const unreadNotifsCount = hasCurrentSessionData ? notifications.filter((n) => !n.read).length : 0;
+  const unreadNotifsCount = hasCurrentSessionData ? notificationUnreadCount : 0;
   const visibleUser = hasCurrentSessionData && user.id === session?.user.id
     ? user
     : session && supabaseConfigured
@@ -433,6 +455,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notificationsLoading: hasCurrentSessionData && notificationsLoading,
         notificationsError: hasCurrentSessionData ? notificationsError : '',
         refreshNotifications,
+        loadMoreNotifications,
+        hasMoreNotifications,
         unreadNotifsCount,
         isLoading: isLoading || Boolean(session && supabaseConfigured && !hasCurrentSessionData),
         dataErrors: hasCurrentSessionData ? (profileError ? { ...dataErrors, profile: profileError } : dataErrors) : {},

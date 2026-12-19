@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/Avatar';
 
 type Cursor = { publishedAt: string; id: string };
 const pageSize = 8;
+const DEFAULT_COLLABORATION_MESSAGE = 'I would like to collaborate on your idea.';
 
 function normalizePreview(value: string) {
   return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -87,10 +88,6 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     if (remaining.length <= 3 && hasMore) void loadMore();
   };
 
-  const openContribution = (idea: StudentIdea) => {
-    if (!idea.collaborationOpen || idea.requestStatus === 'pending' || idea.requestStatus === 'accepted') return;
-    setActive(idea); setRole(''); setMessage(''); setRequestError('');
-  };
   const submitContribution = async () => {
     if (!active || submitting || !message.trim()) return;
     setSubmitting(true); setRequestError('');
@@ -104,6 +101,23 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
       setActive(null);
     } catch (cause) { setRequestError(cause instanceof Error ? cause.message : 'Your contribution request could not be sent.'); }
     finally { setSubmitting(false); }
+  };
+  const quickCollaborate = async (target: StudentIdea) => {
+    if (submitting || target.isOwn) return;
+    setSubmitting(true); setRequestError('');
+    try {
+      const availability = await v2CollaborationRepository.availability({ source: 'v2', id: target.id, contentType: 'idea' });
+      if (!availability?.open) throw new Error('This idea is no longer accepting contribution requests.');
+      const status = await v2CollaborationRepository.status({ source: 'v2', id: target.id, contentType: 'idea' });
+      if (status?.status === 'pending' || status?.status === 'accepted') throw new Error(`Your request is already ${status.status}.`);
+      await v2CollaborationRepository.submit({ source: 'v2', id: target.id, contentType: 'idea' }, null, DEFAULT_COLLABORATION_MESSAGE);
+      const saved = await v2CollaborationRepository.status({ source: 'v2', id: target.id, contentType: 'idea' });
+      if (!saved || saved.status !== 'pending') throw new Error('The request could not be verified. Refresh to check its status.');
+      setIdeas(rows => rows.map(idea => idea.id === target.id ? { ...idea, requestStatus: 'pending' } : idea));
+    } catch (cause) {
+      setActive(target); setRole(''); setMessage(DEFAULT_COLLABORATION_MESSAGE);
+      setRequestError(cause instanceof Error ? cause.message : 'Your request could not be sent. Please retry.');
+    } finally { setSubmitting(false); }
   };
 
   const widePitch = width >= 560;

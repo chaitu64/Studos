@@ -73,6 +73,8 @@ export type StudentDiscount = {
   id: string;
   toolId: string;
   toolName: string;
+  providerWebsiteUrl: string;
+  providerLogoUrl: string | null;
   title: string;
   description: string | null;
   eligibility: string | null;

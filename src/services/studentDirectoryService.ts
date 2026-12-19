@@ -64,8 +64,11 @@ export const studentDirectoryService = {
         lookup = await v2.from('profiles').select(`id,auth_user_id,${profileColumns}`).eq('id', identity.id).maybeSingle();
         if (lookup.error) throw lookup.error;
       }
-      if (!lookup.data?.auth_user_id) throw new Error('This student profile is not linked to an authentication account.');
-      profile = asProfile(lookup.data);
+      if (lookup.data?.auth_user_id) {
+        profile = asProfile(lookup.data);
+      } else {
+        throw new Error('This student profile is not linked to an authentication account.');
+      }
     } else {
       throw new Error('This profile is not linked to a Supabase Auth user. Only authenticated student profiles are discoverable.');
     }

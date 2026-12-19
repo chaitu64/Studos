@@ -821,6 +821,32 @@ export default function HomeScreen() {
         </View>
       </View>
     </Modal>
+    <Modal visible={Boolean(sharingEntry)} transparent animationType="slide" onRequestClose={() => setSharingEntry(null)}>
+      <Pressable style={styles.modalScrim} onPress={() => setSharingEntry(null)}><Pressable style={styles.shareSheet} onPress={(event) => event.stopPropagation()}>
+        <Text style={styles.sheetTitle}>Share post</Text>
+        <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithEveryone()} style={styles.shareEveryone}>
+          <View style={styles.shareEveryoneIcon}><Ionicons name="share-social-outline" size={18} color={Colors.primary}/></View>
+          <View style={styles.shareRecipientCopy}><Text style={styles.shareRecipientName}>Share with everyone</Text><Text style={styles.shareRecipientMeta}>Open your device’s share options</Text></View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textMuted}/>
+        </TouchableOpacity>
+        <Text style={styles.shareSectionTitle}>People you follow</Text>
+        {!session ? <Text style={styles.shareStatus}>Sign in to share directly with students you follow.</Text>
+          : shareLoading ? <Text style={styles.shareStatus}>Loading people you follow…</Text>
+            : shareError ? <Text accessibilityRole="alert" style={styles.shareError}>{shareError}</Text>
+              : shareRecipients.length ? <ScrollView style={styles.shareRecipientList} keyboardShouldPersistTaps="handled">
+                {shareRecipients.map((recipient) => <TouchableOpacity key={recipient.id} accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithFollowing(recipient)} style={styles.shareRecipient}>
+                  <Avatar uri={recipient.avatar} name={recipient.name} size={38}/>
+                  <View style={styles.shareRecipientCopy}>
+                    <Text numberOfLines={1} style={styles.shareRecipientName}>{recipient.name}</Text>
+                    <Text numberOfLines={1} style={styles.shareRecipientMeta}>{[recipient.college, recipient.branch].filter(Boolean).join(' · ') || 'STUDOS student'}</Text>
+                  </View>
+                  <Ionicons name="paper-plane-outline" size={17} color={Colors.textMuted}/>
+                </TouchableOpacity>)}
+              </ScrollView>
+              : <Text style={styles.shareStatus}>You’re not following any students yet.</Text>}
+        <TouchableOpacity accessibilityRole="button" onPress={() => setSharingEntry(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+      </Pressable></Pressable>
+    </Modal>
   </SafeAreaView>;
 }
 
