@@ -5,6 +5,7 @@ import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '@/components/ui/Avatar';
+import { CommentThreadSkeleton, DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { CommunityPollCard } from '@/features/home/components/CommunityPollCard';
 import { Button } from '@/components/ui/Button';
 import type { ContentVisibility } from '@/components/ui/VisibilitySelector';
@@ -217,7 +218,7 @@ export default function PostDetailScreen() {
     }
   };
 
-  if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.state}><ActivityIndicator color={DetailColors.accent} /><Text style={styles.muted}>Loading post…</Text></View></SafeAreaView>;
+  if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><DetailPageSkeleton showImage /></SafeAreaView>;
   if (!post) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.state}><View style={styles.stateIcon}><Ionicons name="cloud-offline-outline" size={24} color={DetailColors.textMuted} /></View><Text style={styles.stateTitle}>Post unavailable</Text><Text style={styles.muted}>{error || 'This post may have been removed.'}</Text><Button title="Try again" onPress={retry} /><Button title="Go back" variant="ghost" onPress={() => safeBack()} /></View></SafeAreaView>;
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
@@ -291,7 +292,7 @@ export default function PostDetailScreen() {
           </TouchableOpacity>
         </View>
         {commentSuccess ? <Text accessibilityLiveRegion="polite" style={styles.commentSuccess}>{commentSuccess}</Text> : null}
-        {commentsLoading ? <View style={styles.inlineState}><ActivityIndicator size="small" color={DetailColors.accent} /><Text style={styles.muted}>Loading comments…</Text></View>
+        {commentsLoading ? <CommentThreadSkeleton count={3} />
           : commentsError ? <View style={styles.inlineError}><Text style={styles.errorText}>{commentsError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => void loadComments()} style={styles.retry}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View>
             : comments.length ? comments.map((comment) => {
               const openAuthor = () => router.push(`/student/real/${comment.userId}` as never);

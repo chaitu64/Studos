@@ -219,9 +219,15 @@ export const chatService = {
   async members(conversationId: string): Promise<{ id: string; name: string; avatar: string }[]> {
     const { user, v2 } = await currentUser();
     await requireMembership(v2, user.id, conversationId);
-    const { data, error } = await v2.from('conversation_members').select('user_id').eq('conversation_id', conversationId).limit(100);
-    if (error) throw error;
-    const ids = [...new Set((data || []).map((row) => row.user_id))];
+    const [memberResult, convResult] = await Promise.all([
+      v2.from('conversation_members').select('user_id').eq('conversation_id', conversationId).limit(100),
+      v2.from('conversations').select('kind,conversation_type,direct_member_low,direct_member_high').eq('id', conversationId).maybeSingle(),
+    ]);
+    if (memberResult.error) throw memberResult.error;
+    if (convResult.error) throw convResult.error;
+    const isDirect = convResult.data && (convResult.data.conversation_type || convResult.data.kind) === 'direct';
+    const directIds = isDirect ? [convResult.data?.direct_member_low, convResult.data?.direct_member_high].filter((value): value is string => Boolean(value)) : [];
+    const ids = [...new Set([...(memberResult.data || []).map((row) => row.user_id), ...directIds])];
     const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds(ids);
     return ids.map((id) => ({ id, name: displayName(profiles.get(id)), avatar: profiles.get(id)?.avatar_url || '' }));
   },

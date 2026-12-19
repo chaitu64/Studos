@@ -8,6 +8,7 @@ import type { StudyResource, StudyResourceLinkType } from '@/types/index';
 import { fetchResource, openDriveResource, openExternalResource, openSupplementaryResource, removeStudyResource, reportBrokenResource, saveResource, updateStudyResource } from '@/services/resourceApi';
 import { normalizeResourceLinkUrl } from '@/services/studyResourceLinkValidation';
 import { DrivePdfPreview } from '@/features/study/components/DrivePdfPreview';
+import { ReaderDetailSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { notifyStudyResourceChanged, subscribeStudyResourceChanges } from '@/services/shared/events/studyResourceEvents';
@@ -141,7 +142,7 @@ export default function ResourceDetailScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="More PDF actions" onPress={() => setMenuOpen(true)} style={styles.iconButton}><Ionicons name="ellipsis-vertical" size={20} color={Colors.textPrimary}/></Pressable>
     </View>
 
-    {loading ? <View style={styles.state}><ActivityIndicator color={Colors.primary}/><Text style={styles.stateText}>Opening PDF details…</Text>{routePdfUrl ? <Pressable accessibilityRole="button" onPress={openDrive} style={styles.retry}><Text style={styles.retryText}>Open in Drive</Text></Pressable> : null}</View> : error || !resource ? <View style={styles.state}><Text style={styles.stateText}>{error || 'This PDF is unavailable.'}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable>{routePdfUrl ? <Pressable accessibilityRole="button" onPress={openDrive} style={styles.retry}><Text style={styles.retryText}>Open in Drive</Text></Pressable> : null}</View> : <>
+    {loading ? <View style={{ flex: 1 }}><ReaderDetailSkeleton />{routePdfUrl ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, alignItems: 'center' }}><Pressable accessibilityRole="button" onPress={openDrive} style={styles.retry}><Text style={styles.retryText}>Open in Drive</Text></Pressable></View> : null}</View> : error || !resource ? <View style={styles.state}><Text style={styles.stateText}>{error || 'This PDF is unavailable.'}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable>{routePdfUrl ? <Pressable accessibilityRole="button" onPress={openDrive} style={styles.retry}><Text style={styles.retryText}>Open in Drive</Text></Pressable> : null}</View> : <>
       <View style={styles.reader}>
         <DrivePdfPreview url={resource.pdfUrl || ''} readerMode height={0} onOpenExternal={openDrive}/>
       </View>

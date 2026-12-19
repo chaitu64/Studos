@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
 import { router, usePathname } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { requireSupabase } from '../../services/shared/supabase';
@@ -17,7 +18,7 @@ export function ChatPush() {
   const userId = session?.user.id;
   useEffect(() => { pathnameRef.current = pathname; }, [pathname]);
   useEffect(() => {
-    if (Platform.OS === 'web' || !userId || profileRouteState !== 'complete') return;
+    if (Platform.OS === 'web' || isRunningInExpoGo() || !userId || profileRouteState !== 'complete') return;
     let active = true;
     const listeners: { remove(): void }[] = [];
     const run = async () => {

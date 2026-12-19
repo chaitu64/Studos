@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography } from '@/constants/theme';
+import { FeedCardSkeleton } from '@/components/ui/Skeleton';
 import { v2TeamRepository, type V2OwnedTeam, type V2TeamMembership, type V2TeamOpening } from '@/services/v2/teams/v2TeamRepository';
 import { v2CollaborationRepository, type CollaborationRequest, type PublicApplicantProfile } from '@/services/v2/collaboration/v2CollaborationRepository';
 import { v2TeamOpeningRepository } from '@/services/v2/content/v2TeamOpeningRepository';
@@ -81,7 +82,7 @@ export function MyTeamsExperience({ searchTerm = '' }: { searchTerm?: string }) 
     finally { setBusy(''); }
   };
 
-  if (loading) return <View style={styles.state}><ActivityIndicator color={Colors.primary}/><Text style={styles.muted}>Loading your teams…</Text></View>;
+  if (loading) return <ScrollView style={styles.root} contentContainerStyle={styles.list}><FeedCardSkeleton count={2} /></ScrollView>;
   if (error && !teams.length) return <View style={styles.state}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.secondary}><Text style={styles.secondaryText}>Retry</Text></Pressable></View>;
 
   return <ScrollView style={styles.root} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">

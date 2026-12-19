@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, BorderRadius } from '@/constants/theme';
 import { Avatar } from '@/components/ui/Avatar';
 import { SearchField } from '@/components/ui/SearchField';
+import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import { useApp } from '@/context/AppContext';
 import { studentDirectoryService } from '@/services/studentDirectoryService';
 import { sharedContentService } from '@/services/sharedContentService';
@@ -383,21 +384,7 @@ export default function GlobalSearchScreen() {
             </View>
           </View>
         ) : isSearchLoading ? (
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel="Searching STUDOS"
-            style={styles.skeletonGroup}
-          >
-            {['first', 'second', 'third', 'fourth'].map((key) => (
-              <View key={key} style={styles.skeletonRow}>
-                <View style={styles.skeletonAvatar} />
-                <View style={styles.skeletonCopy}>
-                  <View style={styles.skeletonTitle} />
-                  <View style={styles.skeletonSubtitle} />
-                </View>
-              </View>
-            ))}
-          </View>
+          <ListRowSkeleton count={5} avatarSize={38} lines={2} showTrailing trailingWidth={54} />
         ) : visibleResultCount === 0 ? (
           selectedSourceErrors.length > 0 ? (
             <View style={styles.searchState}>

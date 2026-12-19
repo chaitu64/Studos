@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography } from '@/constants/theme';
 import { Avatar } from '@/components/ui/Avatar';
+import { CommentThreadSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2InteractionRepository, type V2Comment } from '@/services/v2/interactions/v2InteractionRepository';
@@ -180,7 +181,7 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
 
   return <View style={styles.container}>
     <Text accessibilityRole="header" style={styles.heading}>Discussion</Text>
-    {loading ? <ActivityIndicator color={Colors.primary} /> : rows.length ? rows.map((row) => renderComment(row)) : <Text style={styles.empty}>No comments yet.</Text>}
+    {loading ? <CommentThreadSkeleton count={3} /> : rows.length ? rows.map((row) => renderComment(row)) : <Text style={styles.empty}>No comments yet.</Text>}
     {hasMore && !loading ? <Pressable accessibilityRole="button" disabled={loadingMore} onPress={() => void load(true)} style={styles.more}>{loadingMore ? <ActivityIndicator size="small" color={Colors.primary}/> : <Text style={styles.actionAccent}>Load older comments</Text>}</Pressable> : null}
     {replyTo ? <Text style={styles.replying}>Replying to a comment <Pressable onPress={() => setReplyTo(null)}><Text style={styles.actionAccent}>Cancel</Text></Pressable></Text> : null}
     {canWrite ? <View style={styles.composer}><TextInput accessibilityLabel={replyTo ? 'Write a reply' : 'Write a comment'} multiline maxLength={5000} value={draft} onChangeText={setDraft} placeholder={replyTo ? 'Write a reply…' : 'Add to the discussion…'} placeholderTextColor={Colors.textMuted} style={styles.input}/><Pressable accessibilityRole="button" accessibilityLabel={replyTo ? 'Post reply' : 'Post comment'} accessibilityState={{ disabled: busy || !draft.trim() }} disabled={busy || !draft.trim()} onPress={() => void submit()} style={styles.send}>{busy ? <ActivityIndicator size="small" color={Colors.textOnPrimary}/> : <Ionicons name="arrow-up" size={18} color={Colors.textOnPrimary}/>}</Pressable></View> : null}

@@ -6,8 +6,9 @@ import { Colors, Typography } from '@/constants/theme';
 import type { StudentIdea } from '@/services/ideasService';
 import { v2IdeaHubRepository } from '@/services/v2/discovery/v2IdeaHubRepository';
 import { v2CollaborationRepository } from '@/services/v2/collaboration/v2CollaborationRepository';
-import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
+import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
 import { Avatar } from '@/components/ui/Avatar';
+import { SwipeDeckSkeleton } from '@/components/ui/Skeleton';
 
 type Cursor = { publishedAt: string; id: string };
 const pageSize = 8;
@@ -149,11 +150,11 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   const badgeLabel = (idea.category || idea.ideaType || 'IDEA').toUpperCase();
   const secondaryStage = idea.stage || (idea.ideaType && idea.category ? idea.ideaType : '');
 
-  return <View style={styles.root}>
-    <View style={styles.progressRow}><View style={styles.progressTrack}><View style={[styles.progressFill, total != null && total > 0 ? { width: `${Math.min(100, (passed.size / total) * 100)}%` } : styles.progressIndeterminate]}/></View><Text style={styles.progressText}>{progress}</Text></View>
-    <View style={styles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => openDiscussion(idea)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
-        <ScrollView style={styles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false}>
+  return <View style={connectDeckStyles.root}>
+    <DeckProgressBar completed={passed.size} total={total} text={progress} />
+    <View style={connectDeckStyles.deck}>
+      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => openDiscussion(idea)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={connectDeckStyles.frame}>
+        <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
             <Pressable accessibilityRole="button" accessibilityLabel={`View ${idea.author.name}'s profile`} onPress={() => router.push(`/student/real/${idea.author.id}` as never)} style={styles.owner}>
               <Avatar uri={idea.author.avatarUrl || undefined} name={idea.author.name} size={42}/>
@@ -233,19 +234,11 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
 }
 
 function State({ title, message, action, onAction, busy }: { title: string; message: string; action?: string; onAction?: () => void; busy?: boolean }) {
-  return <View style={styles.state}><View style={styles.stateIcon}>{busy ? <ActivityIndicator color={Colors.primary}/> : <Ionicons name="bulb-outline" size={23} color={Colors.textPrimary}/>}</View><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text>{action && onAction ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAction} style={styles.stateAction}><Text style={styles.stateActionText}>{action}</Text></Pressable> : null}</View>;
+  if (busy) return <SwipeDeckSkeleton variant="idea" />;
+  return <View style={styles.state}><View style={styles.stateIcon}><Ionicons name="bulb-outline" size={23} color={Colors.textPrimary}/></View><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text>{action && onAction ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAction} style={styles.stateAction}><Text style={styles.stateActionText}>{action}</Text></Pressable> : null}</View>;
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 0 },
-  progressRow: { width: '100%', maxWidth: 760, minHeight: 24, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 2, marginBottom: 4 },
-  progressTrack: { flex: 1, height: 3, overflow: 'hidden', borderRadius: 2, backgroundColor: Colors.surfaceElevated },
-  progressFill: { height: 3, borderRadius: 2, backgroundColor: Colors.primary },
-  progressIndeterminate: { width: '28%' },
-  progressText: { color: Colors.textMuted, fontSize: 11, fontVariant: ['tabular-nums'], textAlign: 'right' },
-  deck: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center' },
-  frame: { flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 18, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
-  cardScroll: { flex: 1, minHeight: 0 },
   card: { paddingTop: 18, gap: 14, paddingBottom: 16 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   owner: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 11 },

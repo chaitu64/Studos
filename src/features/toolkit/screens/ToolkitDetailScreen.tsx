@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '../../../constants/theme';
+import { CommentThreadSkeleton, DetailPageSkeleton } from '../../../components/ui/Skeleton';
 import { aiToolRepository } from '../../../services/v2/toolkit/aiToolRepository';
 import { AiToolLogo } from '../components/AiToolLogo';
 import { ToolkitReviewCard } from '../components/ToolkitReviewCard';
@@ -27,7 +28,7 @@ export default function ToolkitDetailScreen() {
   const submitReview=async(rating:number,useCase:string,review:string)=>{if(!toolId)return;const saved=await aiToolRepository.submitReview(toolId,rating,useCase,review);setOwnReview(saved);await refreshReviews();};
   const withdraw=()=>{if(!toolId||!ownReview)return;appAlert('Withdraw review?','Your review will be withdrawn without deleting its moderation history.',[{text:'Cancel',style:'cancel'},{text:'Withdraw',style:'destructive',onPress:()=>{void aiToolRepository.withdrawReview(toolId).then(refreshReviews).catch((cause)=>appAlert('Could not withdraw review',cause instanceof Error?cause.message:'Try again.'));}}]);};
   const reviewMenu=(review:ToolReview)=>{const options=review.is_mine?[{text:'Edit review',onPress:()=>setReviewSheet(true)},{text:'Withdraw review',style:'destructive' as const,onPress:withdraw},{text:'Cancel',style:'cancel' as const}]:[{text:'Report review',onPress:()=>setReportTarget({type:'tool_review',id:review.id,label:'review'})},{text:'Cancel',style:'cancel' as const}];appAlert(review.is_mine?'Your review':'Review options',undefined,options);};
-  if(loading)return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.center}><ActivityIndicator color={Colors.primary}/><Text style={styles.muted}>Loading tool profile…</Text></View></SafeAreaView>;
+  if(loading)return <SafeAreaView style={styles.safe} edges={['top']}><DetailPageSkeleton /></SafeAreaView>;
   if(!tool||!summary)return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.center}><Text accessibilityRole="alert" style={styles.description}>{error||'This tool is unavailable.'}</Text><Pressable onPress={()=>void refresh()} style={styles.writeButton}><Text style={styles.writeText}>Retry</Text></Pressable></View></SafeAreaView>;
   const cases=tool.use_cases?.trim();
   const average=summary.review_count>0&&summary.average_rating!==null?Number(summary.average_rating).toFixed(1):null;
@@ -45,7 +46,7 @@ export default function ToolkitDetailScreen() {
       {ownReview&&ownReview.status==='pending'?<View style={styles.pending}><Ionicons name="time-outline" size={16} color={Colors.warning}/><Text style={styles.pendingText}>Your review is saved and pending moderation. It will appear publicly after approval.</Text></View>:ownReview&&ownReview.status==='rejected'?<View style={styles.pending}><Ionicons name="alert-circle-outline" size={16} color={Colors.warning}/><Text style={styles.pendingText}>Your review was not approved. You can edit it and submit it for review again.</Text></View>:null}
       {reviewError?<Pressable onPress={()=>void refreshReviews()}><Text style={styles.error}>{reviewError} · Retry</Text></Pressable>:null}
       {reviewList.map((review)=> <ToolkitReviewCard key={review.id} review={review} onMenu={()=>reviewMenu(review)}/>)}
-      {loadingReviews?<ActivityIndicator color={Colors.primary}/>:null}
+      {loadingReviews?<CommentThreadSkeleton count={2} />:null}
       {reviewHasMore&&!loadingReviews?<Pressable accessibilityRole="button" onPress={()=>void loadMoreReviews()} style={styles.loadMore}><Text style={styles.loadMoreText}>Load more reviews</Text></Pressable>:null}
       {!reviewList.length&&!reviewError?<Text style={styles.muted}>Be the first to share your experience with this tool.</Text>:null}
     </View>

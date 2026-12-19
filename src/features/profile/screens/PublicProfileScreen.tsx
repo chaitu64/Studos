@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui/Avatar';
+import { ProfilePageSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Typography, Spacing, BorderRadius } from '@/constants/theme';
 import { ProfileBio } from '@/components/profile/ProfileBio';
 import { studentDirectoryService, type StudentActivityItem } from '@/services/studentDirectoryService';
@@ -253,7 +254,7 @@ export default function StudentPortfolioScreen() {
   };
   const openResource = (item: any) => router.push(resourceReaderRoute(item));
 
-  if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><ActivityIndicator color={Colors.primary}/></View></SafeAreaView>;
+  if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.brand}>STUDOS</Text><View style={{ width: 22 }}/></View><ProfilePageSkeleton /></SafeAreaView>;
   if (!data && privatePreview) {
     const name = [privatePreview.first_name, privatePreview.middle_name, privatePreview.last_name].filter(Boolean).join(' ') || 'StudOS student';
     const requested = followState?.followStatus === 'requested';
