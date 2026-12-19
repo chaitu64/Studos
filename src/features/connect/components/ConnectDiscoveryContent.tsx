@@ -18,6 +18,7 @@ import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
 import { IdeasDiscovery } from '@/features/ideas/components/IdeasDiscovery';
 import { ProblemSwipeExperience } from '@/features/connect/components/ProblemSwipeExperience';
 import { appAlert } from '@/utils/appAlert';
+import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 
 type Tab = 'ideas' | 'problems' | 'roles' | 'talent' | 'find' | 'mine' | 'requests';
 type Direction = 'received' | 'sent';
@@ -73,6 +74,12 @@ const priceLabel = (service: StudentService) => {
 
 export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSearch = '', requestedIds = [], requestPending = false, services, savedIds, onAdd, onEdit, onDelete, onToggleAvailability, onToggleSave, onInterest, onRefresh, loading, error, onRetry }: Props) {
   const { user } = useApp();
+  const recommendationProfile = useMemo(() => ({
+    skills: user.skills,
+    interests: user.interests,
+    shortBio: user.shortBio,
+    goals: user.goals,
+  }), [user.skills, user.interests, user.shortBio, user.goals]);
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>(initialCategory);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -128,14 +135,19 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     const query = search.trim().toLocaleLowerCase();
     const minimum = minPrice.trim() ? Number(minPrice) : null;
     const maximum = maxPrice.trim() ? Number(maxPrice) : null;
-    return source.filter((service) => {
+    const filtered = source.filter((service) => {
       if (category !== 'All' && service.category !== category) return false;
       if (query && ![service.title, service.description, service.category, service.provider.name, service.provider.college, service.provider.branch, ...service.skills, ...(service.portfolioEvidence || []).map((work) => work.title)].join(' ').toLocaleLowerCase().includes(query)) return false;
       if (minimum != null && (!Number.isFinite(minimum) || service.startingPrice == null || service.startingPrice < minimum)) return false;
       if (maximum != null && (!Number.isFinite(maximum) || service.startingPrice == null || service.startingPrice > maximum)) return false;
       return true;
     });
-  }, [category, maxPrice, minPrice, myServices, requestableServices, search, services, tab, user.id]);
+    return tab === 'find' ? rankByProfile(filtered, recommendationProfile, (service) => ({
+      skills: [...service.skills, ...service.provider.skills],
+      tags: [service.category || ''],
+      text: [service.title, service.description, service.provider.role, service.provider.intro, ...(service.portfolioEvidence || []).map((work) => `${work.title} ${work.description}`)],
+    })) : filtered;
+  }, [category, maxPrice, minPrice, myServices, recommendationProfile, requestableServices, search, services, tab, user.id]);
 
   const deckScope = `${tab}|${search}|${category}|${minPrice}|${maxPrice}`;
   const passedIds = passedDeck.scope === deckScope ? passedDeck.ids : new Set<string>();

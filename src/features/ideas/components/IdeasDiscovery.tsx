@@ -8,6 +8,8 @@ import { v2IdeaHubRepository } from '@/services/v2/discovery/v2IdeaHubRepository
 import { v2CollaborationRepository } from '@/services/v2/collaboration/v2CollaborationRepository';
 import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
 import { Avatar } from '@/components/ui/Avatar';
+import { useApp } from '@/context/AppContext';
+import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 
 type Cursor = { publishedAt: string; id: string };
 const pageSize = 8;
@@ -32,6 +34,13 @@ function overlaps(description: string, problem: string) {
 export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCreate }: {
   search: string; category: string; onCategoriesChange: (categories: string[]) => void; onOpenCreate: () => void;
 }) {
+  const { user } = useApp();
+  const recommendationProfile = useMemo(() => ({
+    skills: user.skills,
+    interests: user.interests,
+    shortBio: user.shortBio,
+    goals: user.goals,
+  }), [user.skills, user.interests, user.shortBio, user.goals]);
   const [ideas, setIdeas] = useState<StudentIdea[]>([]);
   const [passed, setPassed] = useState<Set<string>>(() => new Set());
   const [cursor, setCursor] = useState<Cursor | null>(null);
@@ -53,7 +62,12 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     setError(''); setIdeas([]); setPassed(new Set()); setCursor(null); setHasMore(false); setTotal(null);
     try {
       const result = await v2IdeaHubRepository.discover({ search, category: category === 'All' ? undefined : category, limit: pageSize });
-      setIdeas(result.items);
+      setIdeas(rankByProfile(result.items, recommendationProfile, (idea) => ({
+        skills: idea.skillsNeeded,
+        tags: [...idea.tags, idea.category || '', idea.ideaType || ''],
+        roles: idea.rolesNeeded,
+        text: [idea.title, idea.description, idea.problemStatement, idea.proposedSolution, idea.targetAudience],
+      })));
       setCursor(result.nextCursor);
       setHasMore(result.hasMore);
       setTotal(result.total);
@@ -61,7 +75,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
       onCategoriesChange([...new Set(result.items.map((idea) => idea.category).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Ideas could not be loaded.'); }
     finally { setLoading(false); setRefreshing(false); }
-  }, [category, onCategoriesChange, search]);
+  }, [category, onCategoriesChange, recommendationProfile, search]);
 
   useFocusEffect(useCallback(() => { void loadFirst(true); }, [loadFirst]));
 
@@ -70,16 +84,22 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     setLoadingMore(true);
     try {
       const result = await v2IdeaHubRepository.discover({ search, category: category === 'All' ? undefined : category, cursor, limit: pageSize });
-      setIdeas((current) => {
-        const seen = new Set(current.map((idea) => idea.id));
-        return [...current, ...result.items.filter((idea) => !seen.has(idea.id))];
-      });
+      setIdeas((current) => rankByProfile(
+        [...current, ...result.items.filter((idea) => !current.some((loaded) => loaded.id === idea.id))],
+        recommendationProfile,
+        (idea) => ({
+          skills: idea.skillsNeeded,
+          tags: [...idea.tags, idea.category || '', idea.ideaType || ''],
+          roles: idea.rolesNeeded,
+          text: [idea.title, idea.description, idea.problemStatement, idea.proposedSolution, idea.targetAudience],
+        }),
+      ));
       setCursor(result.nextCursor);
       setHasMore(result.hasMore);
       onCategoriesChange(result.items.map((idea) => idea.category).filter((value): value is string => Boolean(value)));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'More ideas could not be loaded.'); }
     finally { setLoadingMore(false); }
-  }, [category, cursor, hasMore, loadingMore, onCategoriesChange, search]);
+  }, [category, cursor, hasMore, loadingMore, onCategoriesChange, recommendationProfile, search]);
 
   const remaining = useMemo(() => ideas.filter((idea) => !passed.has(idea.id)), [ideas, passed]);
   const passCurrent = () => {

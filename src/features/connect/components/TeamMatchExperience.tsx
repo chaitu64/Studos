@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Colors, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useApp } from '@/context/AppContext';
 import { v2SwipeRepository } from '@/services/v2/discovery/v2SwipeRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { v2CollaborationRepository, type CollaborationRequest, type PublicApplicantProfile } from '@/services/v2/collaboration/v2CollaborationRepository';
@@ -14,6 +15,7 @@ import type { StudentTeamOpening } from '@/services/studentCommunityService';
 import { Avatar } from '@/components/ui/Avatar';
 import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
 import { appAlert } from '@/utils/appAlert';
+import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 
 type Member = { id: string; name: string; role: string; avatar: string | null; college: string | null; degree: string | null; branch: string | null };
 type DetailTab = 'Project' | 'People' | 'Commitment';
@@ -23,9 +25,19 @@ const dateRange = (start?: string | null, end?: string | null) => [start, end].f
 
 export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }) {
   const { session } = useAuth();
+  const { user } = useApp();
+  const recommendationProfile = useMemo(() => ({
+    skills: user.skills,
+    interests: user.interests,
+    shortBio: user.shortBio,
+    goals: user.goals,
+  }), [user.skills, user.interests, user.shortBio, user.goals]);
   const userId = session?.user.id || '';
   const [openings, setOpenings] = useState<StudentTeamOpening[]>([]);
+  const [nextOffset, setNextOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [passed, setPassed] = useState<string[]>([]);
   const [detail, setDetail] = useState<StudentTeamOpening | null>(null);
@@ -46,24 +58,54 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
   const [management, setManagement] = useState<StudentTeamOpening | null>(null);
   const [managementError, setManagementError] = useState('');
   const [reviewBusy, setReviewBusy] = useState('');
+  const loadRequest = useRef(0);
+  const loadingMoreRef = useRef(false);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
+  const load = useCallback(async (offset = 0, append = false) => {
+    const request = ++loadRequest.current;
+    if (append) { loadingMoreRef.current = true; setLoadingMore(true); }
+    else { loadingMoreRef.current = false; setLoading(true); setError(''); }
     try {
-      const rows = (await v2SwipeRepository.teamOpenings()).filter((row) => row.contentKind === 'team_opening' && row.teamId);
-      setOpenings(rows);
+      const page = await v2SwipeRepository.teamOpenings({ offset, limit: 20 });
+      if (request !== loadRequest.current) return;
+      const rows = page.items.filter((row) => row.contentKind === 'team_opening' && row.teamId);
+      setOpenings((current) => append ? [...current, ...rows] : rows);
+      setNextOffset(page.nextOffset);
+      setHasMore(page.hasMore);
       const statusRows = await Promise.allSettled(rows.filter((row) => row.authorId !== userId).map(async (row) => [row.id.replace(/^v2:/, ''), (await v2CollaborationRepository.status({ source: 'v2', id: row.id.replace(/^v2:/, ''), contentType: 'team_opening' }))?.status || ''] as const));
-      setExistingStatus(Object.fromEntries(statusRows.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Team openings could not be loaded.'); }
-    finally { setLoading(false); }
+      if (request !== loadRequest.current) return;
+      const statuses = Object.fromEntries(statusRows.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []));
+      setExistingStatus((current) => append ? { ...current, ...statuses } : statuses);
+    } catch (cause) { if (request === loadRequest.current) setError(cause instanceof Error ? cause.message : 'Team openings could not be loaded.'); }
+    finally {
+      if (request === loadRequest.current) {
+        setLoading(false);
+        setLoadingMore(false);
+        loadingMoreRef.current = false;
+      }
+    }
   }, [userId]);
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
-  const visible = useMemo(() => openings.filter((row) => {
+  const visible = useMemo(() => rankByProfile(openings.filter((row) => {
     if (passed.includes(row.id)) return false;
     const term = searchTerm.trim().toLowerCase();
     return !term || [row.teamTitle, row.contentTitle, row.projectSummary, row.description, row.roleTitle, row.eventName, row.author.name, ...row.skillsNeeded].join(' ').toLowerCase().includes(term);
-  }), [openings, passed, searchTerm]);
+  }), recommendationProfile, (row) => ({
+    skills: row.skillsNeeded,
+    tags: [...(row.tags || []), row.category || ''],
+    roles: row.rolesNeeded || [row.roleTitle],
+    text: [row.teamTitle || '', row.contentTitle || '', row.projectSummary || '', row.description, row.roleTitle, row.eventName, row.responsibilities || ''],
+  })), [openings, passed, recommendationProfile, searchTerm]);
   const current = visible[0];
+  const loadMore = useCallback(() => {
+    if (!hasMore || loading || loadingMore || loadingMoreRef.current) return;
+    void load(nextOffset, true);
+  }, [hasMore, load, loading, loadingMore, nextOffset]);
+  useEffect(() => {
+    if (loading || loadingMore || !hasMore || error || visible.length > 3) return;
+    const timer = setTimeout(loadMore, 0);
+    return () => clearTimeout(timer);
+  }, [error, hasMore, loadMore, loading, loadingMore, visible.length]);
   const pass = (row: StudentTeamOpening) => setPassed((ids) => ids.includes(row.id) ? ids : [...ids, row.id]);
   const openDetail = async (row: StudentTeamOpening) => {
     setDetail(row); setDetailTab('Project'); setMembers([]); setMembersBusy(true);
@@ -143,7 +185,7 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
   const toggle = (checked: boolean, set: (value: boolean) => void, label: string) => <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={() => set(!checked)} style={styles.checkRow}><Ionicons name={checked ? 'checkbox' : 'square-outline'} size={22} color={checked ? Colors.primary : Colors.textMuted}/><Text style={styles.value}>{label}</Text></Pressable>;
 
   return <View style={styles.root}>
-    {loading ? <ActivityIndicator color={Colors.primary} style={styles.center}/> : error ? <View style={styles.center}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Retry</Text></Pressable></View> : !current ? <View style={styles.center}><Ionicons name="people-outline" size={34} color={Colors.textMuted}/><Text style={styles.headingSmall}>{searchTerm.trim() ? 'No teams match your search' : openings.length ? 'You’re all caught up' : 'No teams available'}</Text><Text style={styles.muted}>{searchTerm.trim() ? 'Try another team, project, event, or skill.' : openings.length ? 'Refresh to check for new team openings.' : 'Teams with active openings will appear here when they are recruiting.'}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Refresh teams</Text></Pressable></View> : <View style={styles.cardArea}>
+    {loading ? <ActivityIndicator color={Colors.primary} style={styles.center}/> : error ? <View style={styles.center}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Retry</Text></Pressable></View> : !current ? <View style={styles.center}><Ionicons name="people-outline" size={34} color={Colors.textMuted}/><Text style={styles.headingSmall}>{hasMore ? 'Finding more open roles' : searchTerm.trim() ? 'No teams match your search' : openings.length ? 'You’re all caught up' : 'No teams available'}</Text><Text style={styles.muted}>{hasMore ? 'Loading the next set of roles for you to explore.' : searchTerm.trim() ? 'Try another team, project, event, or skill.' : openings.length ? 'Refresh to check for new team openings.' : 'Teams with active openings will appear here when they are recruiting.'}</Text>{loadingMore ? <ActivityIndicator color={Colors.primary}/> : <Pressable accessibilityRole="button" onPress={() => hasMore ? loadMore() : void load()} style={styles.button}><Text style={styles.buttonText}>{hasMore ? 'Load more roles' : 'Refresh teams'}</Text></Pressable>}</View> : <View style={styles.cardArea}>
       <SwipeCardDeck itemKey={current.id} disabled={applyBusy || Boolean(application)} onPass={() => pass(current)} onInterested={() => void openApply(current)} interestedLabel="Apply" onView={() => void openDetail(current)} viewLabel="View Team" style={styles.card}>
         <View style={styles.cardLayout}><ScrollView style={styles.cardScroll} contentContainerStyle={styles.cardContent} showsVerticalScrollIndicator={false}>
           <View style={styles.statusLine}><Text style={styles.status}>RECRUITING</Text><Text style={styles.statusMeta}>{current.openings == null ? '' : `${current.openings} ${current.openings === 1 ? 'seat' : 'seats'} for this role`}</Text></View>

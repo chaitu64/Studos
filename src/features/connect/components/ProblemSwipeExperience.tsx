@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -11,6 +11,7 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { v2CollaborationRepository } from '@/services/v2/collaboration/v2CollaborationRepository';
 import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import type { V2FeedCursor } from '@/services/v2/content/v2FeedRepository';
+import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { appAlert } from '@/utils/appAlert';
 
 type Perspective = 'discover' | 'mine' | 'offers';
@@ -45,6 +46,7 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
   const [problems, setProblems] = useState<StudentProblem[]>([]);
   const [nextCursor, setNextCursor] = useState<V2FeedCursor | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [mine, setMine] = useState<StudentProblem[]>([]);
   const [offers, setOffers] = useState<OfferRow[]>([]);
   const [incomingOffers, setIncomingOffers] = useState<Map<string, OfferRow[]>>(new Map());
@@ -78,6 +80,13 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
   const [context, setContext] = useState('');
   const [expected, setExpected] = useState('');
   const [skills, setSkills] = useState('');
+  const loadingMoreRef = useRef(false);
+  const recommendationProfile = useMemo(() => ({
+    skills: user.skills,
+    interests: user.interests,
+    shortBio: user.shortBio,
+    goals: user.goals,
+  }), [user.skills, user.interests, user.shortBio, user.goals]);
 
   const load = useCallback(async (initial = false) => {
     if (initial) setLoading(true);
@@ -117,20 +126,36 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
   useEffect(() => { const timer = setTimeout(() => { void load(true); }, 0); return () => clearTimeout(timer); }, [load]);
 
   const categories = useMemo(() => ['All', ...new Set(problems.map((item) => item.category.trim()).filter(Boolean))], [problems]);
-  const discoverable = useMemo(() => problems.filter((item) => item.authorId !== user.id && item.status === 'open' && ['open', 'reviewing'].includes(item.bountyStatus) && item.visibility === 'public')
+  const discoverable = useMemo(() => rankByProfile(problems.filter((item) => item.authorId !== user.id && item.status === 'open' && ['open', 'reviewing'].includes(item.bountyStatus) && item.visibility === 'public')
     .filter((item) => category === 'All' || item.category === category)
-    .filter((item) => !search.trim() || `${item.title} ${item.description} ${item.category} ${item.skillsNeeded.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())), [category, problems, search, user.id]);
-  const current = discoverable.find((item) => !passed.has(item.id) && collaborationStatuses[item.id] !== 'pending' && collaborationStatuses[item.id] !== 'accepted');
+    .filter((item) => !search.trim() || `${item.title} ${item.description} ${item.category} ${item.skillsNeeded.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())),
+  recommendationProfile, (item) => ({
+    skills: item.skillsNeeded,
+    tags: [...item.tags, item.category],
+    text: [item.title, item.description, item.context, item.expectedSolution],
+  })), [category, problems, recommendationProfile, search, user.id]);
+  const pendingDiscoveries = useMemo(() => discoverable.filter((item) => !passed.has(item.id) && collaborationStatuses[item.id] !== 'pending' && collaborationStatuses[item.id] !== 'accepted'), [collaborationStatuses, discoverable, passed]);
+  const current = pendingDiscoveries[0];
   const pass = (id: string) => setPassed((prior) => new Set(prior).add(id));
-  const loadMore = async () => {
-    if (!hasMore || !nextCursor || loading) return;
-    setLoading(true); setError('');
+  const loadMore = useCallback(async () => {
+    if (!hasMore || !nextCursor || loading || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true); setError('');
     try {
       const page = await studentCommunityService.problemsPage(nextCursor, 20);
-      setProblems((currentRows) => [...currentRows, ...page.items]); setNextCursor(page.nextCursor); setHasMore(page.hasMore);
+      setProblems((currentRows) => {
+        const existingIds = new Set(currentRows.map((item) => item.id));
+        return [...currentRows, ...page.items.filter((item) => !existingIds.has(item.id))];
+      });
+      setNextCursor(page.nextCursor); setHasMore(page.hasMore);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'More problems could not be loaded.'); }
-    finally { setLoading(false); }
-  };
+    finally { loadingMoreRef.current = false; setLoadingMore(false); }
+  }, [hasMore, loading, nextCursor]);
+  useEffect(() => {
+    if (perspective !== 'discover' || !hasMore || loading || loadingMore || pendingDiscoveries.length > 3) return;
+    const timer = setTimeout(() => { void loadMore(); }, 0);
+    return () => clearTimeout(timer);
+  }, [hasMore, loadMore, loading, loadingMore, pendingDiscoveries.length, perspective]);
   const openDetails = (item: StudentProblem) => { setSelected(item); setEditMode(false); setEditTitle(item.title); setEditDescription(item.description); };
   const saveBasicEdit = async () => {
     if (!selected || editBusy) return;
