@@ -587,7 +587,7 @@ export default function HomeScreen() {
           <Text style={styles.sectionTitle}>Suggested for you</Text>
         </View>
         <View style={styles.headerActions}>
-          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/search' as never)} style={styles.seeAllButton}>
+          <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/search', params: { tab: 'Students' } } as never)} style={styles.seeAllButton}>
             <Text style={styles.seeAllText}>See all →</Text>
           </TouchableOpacity>
         </View>
