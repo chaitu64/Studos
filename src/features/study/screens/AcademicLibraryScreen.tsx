@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, usePathname, useScrollToTop } from 'expo-router';
 import { FadeInSlide, ScalePressable } from '@/components/motion/MotionPrimitives';
@@ -21,8 +21,6 @@ import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2AcademicResourceRepository } from '@/services/v2/academic/v2AcademicResourceRepository';
 import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceAdapter';
 import { appAlert } from '@/utils/appAlert';
-
-const studyVaultArt = require('../../../../assets/visuals/study-vault.jpg');
 
 const PAGE_SIZE = 24;
 type Filters = { subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
@@ -262,27 +260,20 @@ export default function AcademicLibraryScreen() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<View style={styles.listHeader}>
-        {successNotice ? <View accessibilityRole="status" style={styles.successNotice}><Ionicons name="checkmark-circle" size={16} color={Colors.primary}/><Text style={styles.successNoticeText}>{successNotice}</Text></View> : null}
-        <View style={styles.vaultBanner}>
-          <Image source={studyVaultArt} resizeMode="cover" style={styles.vaultImage} accessible={false} pointerEvents="none"/>
-          <View style={[styles.vaultScrim, Platform.OS === 'web' && styles.vaultScrimWeb]} pointerEvents="none"/>
-          <View style={styles.vaultCopy}>
-            <Text style={styles.vaultEyebrow}>ACADEMIC VAULT</Text>
-            <Text style={styles.vaultTitle}>Curated Notes & Exam Archives</Text>
-          </View>
-        </View>
         <View style={styles.toolbar}>
           {pathname.includes('academic-library') ? <ScalePressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.back}><Ionicons name="arrow-back" size={20} color="#FFFFFF" /></ScalePressable> : null}
           <ScrollView horizontal style={styles.categoryScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryGroup} accessibilityLabel="Resource categories">
-            {STUDY_RESOURCE_CATEGORIES.map((entry) => <ScalePressable key={entry.value} accessibilityRole="button" accessibilityLabel={entry.label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{entry.label}</Text></ScalePressable>)}
+            {STUDY_RESOURCE_CATEGORIES.filter((entry) => ['all', 'notes', 'previous_paper', 'important_questions'].includes(entry.value)).map((entry) => {
+              const label = entry.value === 'previous_paper' ? 'Past Papers' : entry.label;
+              return <ScalePressable key={entry.value} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: category === entry.value }} onPress={() => setCategory(entry.value)} style={[styles.category, category === entry.value && styles.categorySelected]}><Text style={[styles.categoryText, category === entry.value && styles.categoryTextSelected]}>{label}</Text></ScalePressable>;
+            })}
           </ScrollView>
-          <View style={styles.actionGroup}>
-            <ScalePressable accessibilityRole="button" accessibilityLabel="Add study resource" accessibilityHint="Opens the V2 study resource submission form" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></ScalePressable>
-            <ScalePressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'} accessibilityHint="Opens resource filters" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
-              <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.textPrimary : Colors.textSecondary} />
-            </ScalePressable>
-          </View>
+          <ScalePressable accessibilityRole="button" accessibilityLabel="Upload study resource" accessibilityHint="Opens the Study PDF upload form" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></ScalePressable>
+          <ScalePressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Academic filters'} accessibilityHint="Filter by year, semester, subject, college or degree" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
+            <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.textPrimary : Colors.textSecondary} />
+          </ScalePressable>
         </View>
+        {successNotice ? <View accessibilityRole="status" style={styles.successNotice}><Ionicons name="checkmark-circle" size={16} color={Colors.primary}/><Text style={styles.successNoticeText}>{successNotice}</Text></View> : null}
         {!loading && countAccurate ? <Text accessibilityRole="text" style={styles.countText}>{serverTotal} {serverTotal === 1 ? 'resource' : activeFilterCount ? 'results' : 'resources'}</Text> : null}
         {activeFilterCount > 0 ? <View style={styles.activeFilters}>
           {category !== 'all' ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} category filter`} onPress={() => setCategory('all')} style={styles.appliedChip}><Text style={styles.appliedChipText}>{STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} ×</Text></Pressable> : null}
@@ -326,19 +317,10 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   content: { paddingHorizontal: 12, paddingBottom: 112 },
   listHeader: { width: '100%', maxWidth: 816, alignSelf: 'center', paddingHorizontal: 4 },
-  vaultBanner: { position: 'relative', overflow: 'hidden', borderRadius: BorderRadius.lg, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.card, paddingHorizontal: 15, paddingVertical: 14, minHeight: 72, justifyContent: 'center', marginTop: 8, marginBottom: 6 },
-  vaultImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.92 },
-  vaultScrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.56)' },
-  vaultScrimWeb: { backgroundImage: 'linear-gradient(90deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.72) 55%, rgba(0, 0, 0, 0.24) 100%)' } as any,
-  vaultCopy: { gap: 2 },
-  vaultEyebrow: { color: Colors.primary, fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
-  vaultTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold },
-  toolbar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 4 },
+  toolbar: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, marginBottom: 8 },
   categoryScroll: { flex: 1, minWidth: 0 },
-  actionGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   successNotice: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 8, paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle },
   successNoticeText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
-  pageTitle: { color: Colors.textPrimary, fontSize: Typography.title2, fontWeight: Typography.bold },
   addButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
   back: { width: 44, height: 44, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
   categoryGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 12, paddingVertical: 8 },

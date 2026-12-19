@@ -33,10 +33,35 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
   const fileName = resource.title;
   const academicMeta = [
     resource.degree,
-    resource.studyYear ? `Year ${resource.studyYear}` : null,
-    resource.semester ? `Semester ${resource.semester}` : null,
+    resource.studyYear ? `Y${resource.studyYear.replace(/^Y/i, '')}` : null,
+    resource.semester ? `Sem ${resource.semester.replace(/^(semester|sem)\s*/i, '')}` : null,
   ].filter(Boolean);
   if (compact) return (
+    feedRow ? <View style={styles.libraryRow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${fileName}, ${resource.subject || studyResourceCategoryLabel(resource.type)}`}
+        accessibilityHint="Opens the resource details and PDF preview"
+        onPress={onOpen}
+        style={({ pressed }) => [styles.libraryOpen, pressed && styles.feedPressed]}
+      >
+        <View style={styles.libraryCopy}>
+          <Text style={styles.libraryTitle} numberOfLines={1} ellipsizeMode="tail">{fileName || resource.subject}</Text>
+          <Text style={styles.librarySubtitle} numberOfLines={1} ellipsizeMode="tail">
+            {[resource.subject && resource.subject !== fileName ? resource.subject : null, studyResourceCategoryLabel(resource.type)].filter(Boolean).join(' · ') || 'Study resource'}
+          </Text>
+          {academicMeta.length ? <Text style={styles.libraryMeta} numberOfLines={1} ellipsizeMode="tail">{academicMeta.join(' · ')}</Text> : null}
+        </View>
+      </Pressable>
+      {onBookmark || (isV2 && isV2Enabled('V2_INTERACTIONS')) ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={bookmarked ? 'Remove saved resource' : 'Save resource'} accessibilityState={{ selected: bookmarked, disabled: isV2 && pending }} disabled={isV2 && pending} onPress={handleBookmark} style={styles.libraryAction}>
+        <SpringPop active={bookmarked}>
+          <Ionicons name={bookmarked ? 'bookmark' : 'bookmark-outline'} size={19} color={bookmarked ? Colors.primary : Colors.textMuted} />
+        </SpringPop>
+      </TouchableOpacity> : null}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open ${fileName}`} onPress={onOpen} style={styles.libraryAction}>
+        <Ionicons name="open-outline" size={18} color={Colors.textSecondary}/>
+      </TouchableOpacity>
+    </View> :
     <View style={[styles.compactRow, feedRow && styles.feedRow]}>
       <View style={styles.feedTopRow}>
       <Pressable
@@ -132,6 +157,13 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
 const styles = StyleSheet.create({
   card: { width: 292, backgroundColor: Colors.card, borderRadius: BorderRadius.xl, borderWidth: 1, borderColor: Colors.cardBorder, padding: 16, marginRight: 12 },
   compactRow: { width: '100%', minWidth: 0, padding: 12, marginBottom: 9, borderWidth: 1, borderColor: Colors.cardBorder, borderRadius: BorderRadius.lg, backgroundColor: Colors.card },
+  libraryRow: { width: '100%', minWidth: 0, maxWidth: 816, minHeight: 76, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
+  libraryOpen: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center' },
+  libraryCopy: { minWidth: 0, gap: 3 },
+  libraryTitle: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
+  librarySubtitle: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16 },
+  libraryMeta: { color: Colors.textMuted, fontSize: 11, lineHeight: 15 },
+  libraryAction: { width: 44, height: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   feedRow: { maxWidth: 816, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10, borderWidth: 1, borderRadius: BorderRadius.lg, borderColor: Colors.cardBorder, backgroundColor: Colors.card },
   feedTopRow: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   feedOpen: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 2, flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
