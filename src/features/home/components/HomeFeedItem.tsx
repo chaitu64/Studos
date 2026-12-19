@@ -23,6 +23,7 @@ export type HomeFeedEntry =
 
 type Props = {
   entry: HomeFeedEntry;
+  presentation?: 'feed' | 'detail';
   busyAction?: string | null;
   onOpen: () => void;
   onCardPress?: () => void;
@@ -60,7 +61,7 @@ function relativeTime(value: string) {
   return days < 7 ? `${days}d` : new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onDeletePost, canDeletePost, onAddComment, onShare, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
+export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentation = 'feed', busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onDeletePost, canDeletePost, onAddComment, onShare, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
   const { width, height } = useWindowDimensions();
   const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
   const [measuredDescription, setMeasuredDescription] = useState<{ text: string; lineCount: number } | null>(null);
@@ -100,10 +101,16 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
       : communityRecord?.author ? { name: communityRecord.author.name || 'STUDOS member', avatar: communityRecord.author.avatar || '', college: communityRecord.author.college || '', branch: communityRecord.author.branch || '' } : null;
   if (!author) return null;
 
-  const title = idea?.title || post?.title || communityRecord?.title || service?.title || '';
-  const rawDescription = idea?.description || (post?.type === 'poll' && post.content.trim() === post.title.trim() ? '' : post?.content) || communityRecord?.description || service?.description || '';
-  const description = rawDescription.replace(/\s+/g, ' ').trim();
-  const longText = measuredDescription?.text === description && measuredDescription.lineCount > 4;
+  const isDetail = presentation === 'detail';
+  const rawTitle = idea ? idea.title : post ? post.title : communityRecord ? communityRecord.title : service ? service.title : '';
+  const rawDescription = idea ? idea.description : post ? post.content : communityRecord ? communityRecord.description : service ? service.description : '';
+  const normalizedTitle = rawTitle.trim().replace(/\s+/g, ' ');
+  const normalizedDescription = rawDescription.trim().replace(/\s+/g, ' ');
+  const descriptionDuplicatesTitle = Boolean(normalizedDescription && normalizedTitle
+    && normalizedDescription.toLocaleLowerCase() === normalizedTitle.toLocaleLowerCase());
+  const title = isDetail ? rawTitle : normalizedTitle;
+  const description = descriptionDuplicatesTitle ? '' : isDetail ? rawDescription.trim() : normalizedDescription;
+  const longText = !isDetail && measuredDescription?.text === description && measuredDescription.lineCount > 3;
   const mediaWidth = Math.max(1, Math.min(width - 40, 788));
   const images = post?.images?.length ? post.images : idea?.images || [];
   const rawTags = idea?.tags || post?.tags || service?.skills || (entry.kind === 'problem' ? entry.data.tags : entry.kind === 'help' ? entry.data.skillsNeeded : []) || [];
@@ -211,13 +218,13 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
 
     <View style={styles.content}>
       {title ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); handleCardTap(); }}>
-          <Text style={styles.title}>{title}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); handleCardTap(); }} style={styles.titlePressable}>
+          <Text style={styles.title} numberOfLines={isDetail ? undefined : 1} ellipsizeMode="tail">{title}</Text>
         </Pressable>
       ) : null}
     </View>
     {description ? <>
-      <View
+      {!isDetail ? <View
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
@@ -225,7 +232,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
       >
         <Text
           style={styles.description}
-          numberOfLines={5}
+          numberOfLines={4}
           onTextLayout={(event) => {
             const lineCount = event.nativeEvent.lines.length;
             setMeasuredDescription((current) => current?.text === description && current.lineCount === lineCount
@@ -235,8 +242,8 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, busyAction
         >
           {description}
         </Text>
-      </View>
-      <Text style={styles.description} numberOfLines={4}>{description}</Text>
+      </View> : null}
+      <Text style={styles.description} numberOfLines={isDetail ? undefined : 3}>{description}</Text>
       {longText ? <Pressable
         accessibilityRole="button"
         accessibilityLabel="See more"
@@ -497,9 +504,10 @@ const styles = StyleSheet.create({
   headerActionButton: { width: 30, height: 28, alignItems: 'center', justifyContent: 'center' },
   privateBadge: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, borderRadius: 8, backgroundColor: Colors.surfaceElevated },
   privateText: { color: Colors.textMuted, fontSize: 9, fontWeight: Typography.semiBold },
-  content: { alignSelf: 'flex-start', maxWidth: '100%', marginTop: 3 },
-  title: { color: Colors.textPrimary, fontSize: 16, lineHeight: 23, fontWeight: Typography.semiBold },
-  description: { color: Colors.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 6 },
+  content: { width: '100%', minWidth: 0, marginTop: 3 },
+  titlePressable: { width: '100%', minWidth: 0, flexShrink: 1 },
+  title: { minWidth: 0, flexShrink: 1, color: Colors.textPrimary, fontSize: 16, lineHeight: 23, fontWeight: Typography.semiBold },
+  description: { width: '100%', minWidth: 0, flexShrink: 1, color: Colors.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 6 },
   descriptionMeasure: { position: 'absolute', top: 0, left: 16, right: 16, opacity: 0 },
   seeMoreButton: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingRight: 12 },
   seeMore: { color: Colors.primary, fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },

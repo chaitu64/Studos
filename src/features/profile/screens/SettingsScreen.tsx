@@ -17,7 +17,7 @@ import { submitIssueReport } from '@/services/issueReportService';
 import type { IssueReportCategory } from '@/types/issueReport';
 import { appAlert } from '@/utils/appAlert';
 
-const recordPath = (kind: string) => router.push({ pathname: '/settings/records', params: { kind } } as never);
+const recordPath = (kind: string, filter?: string) => router.push({ pathname: '/settings/records', params: { kind, filter } } as never);
 const preferenceRows: { key: string; label: string; description: string }[] = [
   { key: 'push_notifications', label: 'Push notifications', description: 'Allow registered devices to receive chat push alerts.' },
   { key: 'notify_messages', label: 'Messages', description: 'Notify me about new messages.' },
@@ -37,6 +37,7 @@ export default function SettingsScreen() {
   const [privacy, setPrivacy] = useState<{ profile_visibility: string; portfolio_public: boolean; allow_comments: boolean; allow_team_invitations: boolean } | null>(null);
   const [allowChatRequests, setAllowChatRequests] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signOutBusy, setSignOutBusy] = useState(false);
@@ -52,6 +53,7 @@ export default function SettingsScreen() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     const results = await Promise.allSettled([
       v2ProfileManagementRepository.readPreferences(),
       v2ProfileManagementRepository.readPrivacy(),
@@ -60,6 +62,7 @@ export default function SettingsScreen() {
     if (results[0].status === 'fulfilled') setPreferences(results[0].value);
     if (results[1].status === 'fulfilled' && results[1].value) setPrivacy({ profile_visibility: results[1].value.profile_visibility || 'public', portfolio_public: results[1].value.portfolio_public === true, allow_comments: results[1].value.allow_comments !== false, allow_team_invitations: results[1].value.allow_team_invitations !== false });
     if (results[2].status === 'fulfilled') setAllowChatRequests(results[2].value);
+    setLoadError(results.some(result => result.status === 'rejected'));
     setLoading(false);
   }, []);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
@@ -68,7 +71,7 @@ export default function SettingsScreen() {
     const previous = preferences;
     setPreferences(current => ({ ...current, [key]: value })); setBusy(key);
     try { await v2ProfileManagementRepository.updatePreferences({ [key]: value }); }
-    catch (cause) { setPreferences(previous); appAlert('Preference not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch { setPreferences(previous); appAlert('Preference not saved', 'Please check your connection and try again.'); }
     finally { setBusy(null); }
   };
   const updatePrivacy = async (key: keyof NonNullable<typeof privacy>, value: boolean | string) => {
@@ -83,7 +86,7 @@ export default function SettingsScreen() {
         allow_comments: key === 'allow_comments' ? value as boolean : undefined,
         allow_team_invitations: key === 'allow_team_invitations' ? value as boolean : undefined,
       });
-    } catch (cause) { setPrivacy(previous); appAlert('Privacy setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch { setPrivacy(previous); appAlert('Privacy setting not saved', 'Please check your connection and try again.'); }
     finally { setBusy(null); }
   };
   const changeEmail = async () => {
@@ -99,10 +102,15 @@ export default function SettingsScreen() {
     finally { setEmailSaving(false); }
   };
   const signOut = async () => {
-    appAlert('Log out?', 'You will need to sign in again to use StudOS.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Log Out', style: 'destructive', onPress: () => { void authService.signOut().then(({ error }) => { if (error) throw error; router.replace('/login'); }).catch(cause => appAlert('Log out failed', cause instanceof Error ? cause.message : 'Please try again.')); } },
-    ]);
+    setSignOutBusy(true); setSignOutError('');
+    try {
+      const { error } = await authService.signOut();
+      if (error) throw error;
+      setSignOutOpen(false);
+      router.replace('/login');
+    } catch {
+      setSignOutError('Could not log out. Please check your connection and try again.');
+    } finally { setSignOutBusy(false); }
   };
   const signOutOthers = async () => {
     setBusy('sessions');
@@ -134,10 +142,11 @@ export default function SettingsScreen() {
       <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.title}>Settings & Activity</Text><View style={{ width: 22 }}/></View>
       <View style={styles.account}><Avatar uri={user.avatar} name={user.name || 'Student'} size={48}/><View style={styles.copy}><Text style={styles.accountName}>{user.name || 'Student'}</Text><Text numberOfLines={1} style={styles.detail}>{session?.user.email || user.college || 'StudOS account'}</Text></View></View>
       {loading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 10 }}/> : null}
+      {loadError ? <View accessibilityRole="alert" style={styles.loadError}><Text style={styles.detail}>Some account settings could not be loaded.</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
 
       <Section title="ACCOUNT">
-        {row('person-outline', 'Edit Profile', 'Update your student profile and portfolio', () => router.push('/(tabs)/profile' as never))}
-        {row('person-circle-outline', 'Personal Information', 'Name, college, branch and study year', () => router.push('/(tabs)/profile' as never))}
+        {row('person-outline', 'Edit Profile', 'Update your student profile and portfolio', () => router.push({ pathname: '/(tabs)/profile', params: { edit: '1' } } as never))}
+        {row('person-circle-outline', 'Personal Information', 'Edit your name and academic details', () => router.push({ pathname: '/(tabs)/profile', params: { edit: '1' } } as never))}
         {row('shield-checkmark-outline', 'Account Security', 'Password and active sessions', () => router.push('/forgot-password' as never))}
         {row('mail-outline', 'Change Email', session?.user.email || 'Use Supabase email verification', () => { setNewEmail(''); setEmailOpen(true); })}
         {row('key-outline', 'Change Password', 'Send a secure password reset link', () => router.push('/forgot-password' as never))}
@@ -157,9 +166,9 @@ export default function SettingsScreen() {
 
       <Section title="SAVED ITEMS">
         {row('bookmark-outline', 'All Saved Items', 'Posts, projects, resources and tools', () => recordPath('saved'))}
-        {row('bookmark-outline', 'Saved Posts', 'Saved StudOS content', () => recordPath('saved'))}
-        {row('construct-outline', 'Saved AI Tools', 'Saved verified toolkit entries', () => recordPath('saved'))}
-        {row('library-outline', 'Saved Study Resources', 'Saved published resources', () => recordPath('saved'))}
+        {row('bookmark-outline', 'Saved Posts', 'Saved non-resource StudOS content', () => recordPath('saved', 'posts'))}
+        {row('construct-outline', 'Saved AI Tools', 'Saved verified toolkit entries', () => recordPath('saved', 'tool'))}
+        {row('library-outline', 'Saved Study Resources', 'Saved published resources', () => recordPath('saved', 'resource'))}
         {row('folder-outline', 'Collections', 'Organize saved items into collections', () => recordPath('collections'))}
       </Section>
 
@@ -189,10 +198,10 @@ export default function SettingsScreen() {
       <Section title="STUDENT WORKSPACE">
         {row('people-outline', 'My Teams', 'Teams you own or have joined', () => router.push('/teams/mine' as never))}
         {row('mail-unread-outline', 'Collaboration Requests', 'Requests, invitations and accepted work', () => recordPath('collaborations'))}
-        {row('construct-outline', 'My Toolkit Reviews', 'Reviews and helpful votes', () => recordPath('activity'))}
+        {row('construct-outline', 'My Toolkit Reviews', 'Reviews and helpful votes', () => recordPath('tool-reviews'))}
         {row('create-outline', 'My Tool Suggestions', 'Manage toolkit submissions', () => router.push('/toolkit/submissions' as never))}
-        {row('book-outline', 'Study Resource Contributions', 'Resources shared to Study Hub', () => router.push('/(tabs)/profile' as never))}
-        {row('briefcase-outline', 'Service Requests', 'Requests related to your services', () => recordPath('collaborations'))}
+        {row('book-outline', 'Study Resource Contributions', 'Resources shared to Study Hub', () => router.push({ pathname: '/(tabs)/profile', params: { section: 'contributions', filter: 'My PDFs' } } as never))}
+        {row('briefcase-outline', 'Service Requests', 'Service interest requests you submitted', () => recordPath('service-requests'))}
       </Section>
 
       <Section title="PREFERENCES">
@@ -203,7 +212,7 @@ export default function SettingsScreen() {
         {toggle('time-outline', 'Search history', 'Off by default. Save your searches on this account.', preferences.search_history_enabled === true, busy === 'search_history_enabled', value => void updatePreference('search_history_enabled', value))}
         {toggle('eye-outline', 'Viewing history', 'Off by default. Save recently viewed published content.', preferences.history_enabled === true, busy === 'history_enabled', value => void updatePreference('history_enabled', value))}
         <View style={styles.staticRow}><IconBox icon="color-palette-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Appearance</Text><Text style={styles.detail}>StudOS currently uses its dark appearance.</Text></View></View>
-        <View style={styles.staticRow}><IconBox icon="language-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Language</Text><Text style={styles.detail}>Current preference: {String(preferences.language || 'en')}</Text></View></View>
+        <View style={styles.staticRow}><IconBox icon="language-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Language</Text><Text style={styles.detail}>Language selection is not available yet.</Text></View></View>
       </Section>
 
       <Section title="HELP AND SUPPORT">
@@ -222,10 +231,10 @@ export default function SettingsScreen() {
       <View style={styles.scrim}><View style={styles.emailSheet}>
         <Text style={styles.modalTitle}>Log out?</Text>
         <Text style={styles.detail}>You will need to sign in again to use StudOS.</Text>
-        {signOutError ? <Text accessibilityRole="alert" style={styles.error}>{signOutError}</Text> : null}
+        {signOutError ? <Text accessibilityRole="alert" style={{ color: Colors.error, fontSize: 12 }}>{signOutError}</Text> : null}
         <View style={styles.modalActions}>
           <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => setSignOutOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => void signOut()} style={[styles.confirm, styles.destructiveConfirm, signOutBusy && styles.disabled]}>
+          <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => void signOut()} style={[styles.confirm, signOutBusy && { opacity: 0.55 }]}>
             {signOutBusy ? <ActivityIndicator size="small" color={Colors.textOnPrimary}/> : <Text style={styles.confirmText}>Log Out</Text>}
           </Pressable>
         </View>
@@ -251,5 +260,5 @@ function IconBox({ icon }: { icon: React.ComponentProps<typeof Ionicons>['name']
 function SettingsRow({ icon, label, detail, onPress, destructive = false }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; detail: string; onPress: () => void; destructive?: boolean }) { return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]}><IconBox icon={icon}/><View style={styles.copy}><Text style={[styles.rowLabel, destructive && { color: Colors.error }]}>{label}</Text><Text style={styles.detail}>{detail}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textSubtle}/></Pressable>; }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 11 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
+  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, loadError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 10, borderRadius: 10, backgroundColor: Colors.surface }, retryText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 11 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
 });

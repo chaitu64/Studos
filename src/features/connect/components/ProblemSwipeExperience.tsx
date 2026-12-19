@@ -165,7 +165,7 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
       setCollaborationStatuses(rows => ({ ...rows, [item.id]: saved.status }));
     } catch (cause) {
       if (__DEV__) console.warn('[Problem collaboration] Request failed.', cause);
-      Alert.alert('Request not sent', 'Your request could not be sent. Please try again.');
+      appAlert('Request not sent', 'Your request could not be sent. Please try again.');
     } finally { setRequestBusy(false); }
   };
   const closeOffer = () => setOfferTarget(null);

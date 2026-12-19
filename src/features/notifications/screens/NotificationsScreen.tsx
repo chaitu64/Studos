@@ -1,10 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -98,33 +98,32 @@ export default function NotificationsScreen() {
     })).filter(group => group.rows.length > 0);
   }, [visible]);
 
-  const openAllowedTarget = (target?: string) => {
-    if (!target || !target.startsWith('/') || target.startsWith('//') || target.includes('..')) return;
-    const normalized = target === '/(tabs)/index' ? '/(tabs)' : target.replace(/^\/\(tabs\)\/index(?=$|\?)/, '/(tabs)');
-    const allowed = normalized === '/messages' || normalized === '/notifications' || normalized === '/search' || normalized === '/(tabs)'
-      || normalized === '/open-to-teams' || normalized === '/chat-rooms' || normalized === '/teams/mine'
-      || normalized === '/profile/connections' || normalized === '/profile/follow-requests'
-      || /^\/\(tabs\)\/(study|explore|swipe|profile|toolkit)$/.test(normalized)
-      || /^\/(chat|ideahub|problem|help|teams|post|opportunities|service|team-opening|v2-content|toolkit|academic-library|resource)\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
-      || /^\/community\/(problem|help)\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
-      || /^\/student\/(real|demo)\/[0-9a-zA-Z_-]{2,}$/i.test(normalized)
-      || /^\/chat\/room\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
-      || /^\/academic-library\/viewer\/[0-9a-zA-Z_-]{4,}$/i.test(normalized);
-    if (allowed) router.push(normalized as never);
-  };
-
   const open = async (item: NotificationItem) => {
     setActionError('');
     try {
       if (!item.read) await markNotificationRead(item.id);
       const target = notificationTarget(item);
       if (!target) {
-        Alert.alert('Content unavailable', 'This notification’s destination is no longer available.');
+        appAlert('Content unavailable', 'This notification’s destination is no longer available.');
         return;
       }
       router.push(target as never);
     } catch (cause) {
       appAlert('Could not update notification', cause instanceof Error ? cause.message : 'Please try again.');
+    }
+  };
+
+  const loadMore = async () => {
+    if (!hasMoreNotifications || notificationsLoading || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      await loadMoreNotifications();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Could not load more notifications. Please try again.');
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
     }
   };
 
@@ -140,27 +139,6 @@ export default function NotificationsScreen() {
     } finally {
       markingAllRef.current = false;
       setMarkingAll(false);
-    }
-  };
-
-  const getIconForType = (type: NotificationItem['type']) => {
-    switch (type) {
-      case 'message':
-        return <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.textPrimary} />;
-      case 'match':
-        return <Ionicons name="flash-outline" size={20} color={Colors.primary} />;
-      case 'team_application':
-        return <Ionicons name="people-outline" size={20} color={Colors.textPrimary} />;
-      case 'team_invite':
-        return <Ionicons name="person-add-outline" size={20} color={Colors.textPrimary} />;
-      case 'idea_collab':
-        return <Ionicons name="bulb-outline" size={20} color={Colors.primary} />;
-      case 'deadline':
-        return <Ionicons name="time-outline" size={20} color={Colors.textSecondary} />;
-      case 'achievement':
-        return <Ionicons name="trophy-outline" size={20} color={Colors.textPrimary} />;
-      default:
-        return <Ionicons name="notifications-outline" size={20} color={Colors.textSecondary} />;
     }
   };
 

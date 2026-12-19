@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from '../services/shared/supabase';
 import { processAuthCallbackUrl } from '../services/shared/auth/authService';
 import type { AuthCallbackOutcome } from '../services/shared/auth/authService';
@@ -252,7 +252,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     processAuthCallback,
   }), [session, profile, profileError, loading, profileRouteState, refreshProfileRouteState, authError, authCallback, processAuthCallback]);
   if (shouldBlockAuthenticatedTree(loading, session?.user.id ?? null, profileResolvedUserId)) return <View style={styles.loading}><ActivityIndicator color={Colors.primary} /><Text style={styles.text}>Restoring your STUDOS profile…</Text></View>;
-  if (session && profileRouteState === 'error') return <View style={styles.loading}>
+  if (session && profileRouteState === 'unavailable') return <View style={styles.loading}>
     <Text style={styles.title}>We couldn’t load your profile</Text>
     <Text accessibilityRole="alert" style={styles.text}>{profileError || 'Check your connection and retry. Your profile was not marked incomplete.'}</Text>
     <Pressable accessibilityRole="button" onPress={() => void refreshProfileRouteState()} style={styles.retry}>

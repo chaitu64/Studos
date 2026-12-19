@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import { BorderRadius, Colors, TextStyles, Typography } from '@/constants/theme';
 import { normalizeProfileUrl } from '@/data/profileOptions';
 import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
-import { createOwnerPortfolioProject, deleteOwnerPortfolioProject, readOwnerPortfolio, updateOwnerPortfolioDetails, updateOwnerPortfolioProject } from '@/features/profile/services/portfolioApi';
+import { createOwnerPortfolioProject, deleteOwnerPortfolioProject, readOwnerPortfolio, retryPortfolioRead, updateOwnerPortfolioDetails, updateOwnerPortfolioProject } from '@/features/profile/services/portfolioApi';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { requireSupabase } from '@/services/shared/supabase';
 import type { UserProfile } from '@/types';
@@ -40,7 +40,8 @@ const options: { kind: FormKind; label: string; icon: keyof typeof Ionicons.glyp
   { kind: 'project', label: 'Featured Project', icon: 'code-slash-outline' }, { kind: 'interests', label: 'Career Interests', icon: 'compass-outline' },
 ];
 function logPortfolioError(cause: unknown) {
-  if (__DEV__) console.warn('[Profile portfolio] request failed', { message: cause instanceof Error ? cause.message : 'Unknown error', code: (cause as { code?: string } | null)?.code });
+  const error = cause as { code?: string; details?: string; hint?: string; status?: number; message?: string } | null;
+  if (__DEV__) console.warn('[Profile portfolio] request failed', { message: error?.message || 'Unknown error', code: error?.code, status: error?.status, details: error?.details, hint: error?.hint });
 }
 function portfolioActionError(cause: unknown) {
   logPortfolioError(cause);
@@ -62,8 +63,11 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     if (!isOwner && mode === 'public' && profileUserId) {
       setLoading(true); setLoadError('');
       try {
-        const { data, error } = await v2ReadRepository.schema().rpc('read_public_portfolio', { p_user_id: profileUserId });
-        if (error) throw error;
+        const data = await retryPortfolioRead('public portfolio', async () => {
+          const result = await v2ReadRepository.schema().rpc('read_public_portfolio', { p_user_id: profileUserId });
+          if (result.error) throw result.error;
+          return result.data;
+        });
         const portfolio = data && typeof data === 'object' ? data as { details?: Partial<Details>; projects?: Project[]; education?: EducationRecord[] } : null;
         setPublicPortfolioAvailable(Boolean(portfolio));
         if (!portfolio) { setDetails(empty); setProjects([]); setEducation([]); }
@@ -81,9 +85,12 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     try {
       const portfolio = await readOwnerPortfolio(ownerId!);
       setDetails({ ...empty, ...(portfolio.details || {}) }); setProjects(portfolio.projects);
-      const { data: educationRows, error: educationError } = await v2ReadRepository.schema().from('profile_education_history').select('*').order('start_date', { ascending: false, nullsFirst: false });
-      if (educationError) throw educationError;
-      setEducation(educationRows || []);
+      const educationRows = await retryPortfolioRead('education history', async () => {
+        const result = await v2ReadRepository.schema().from('profile_education_history').select('*').eq('user_id', ownerId!).order('start_date', { ascending: false, nullsFirst: false });
+        if (result.error) throw result.error;
+        return result.data || [];
+      });
+      setEducation(educationRows);
       const { data: resumeRows, error: resumeError } = await requireSupabase().storage.from('studos-media').list(`${ownerId}/profile-private`, { search: 'resume.pdf', limit: 1 });
       if (resumeError) logPortfolioError(resumeError);
       setResumeAvailable((resumeRows || []).some(file => file.name === 'resume.pdf'));
@@ -92,7 +99,8 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   }, [isOwner, mode, ownerId, profileUserId]);
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
   const hasBackground = Boolean(details.background || details.career_goals || details.strengths?.length);
-  const roles = details.preferred_roles || []; const interests = details.career_interests || [];
+  const roles = details.preferred_roles || [];
+  const interests = details.career_interests || [];
   const resumePath = `${ownerId}/profile-private/resume.pdf`;
   const pickResume = async () => {
     try {
@@ -206,7 +214,6 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
       {user.githubUrl && normalizeProfileUrl('github', user.githubUrl) ? <Pressable accessibilityRole="link" accessibilityLabel="Open GitHub profile" onPress={() => void Linking.openURL(normalizeProfileUrl('github', user.githubUrl!)!)} style={styles.githubLinkCard}><Ionicons name="logo-github" size={17} color={Colors.primary}/><Text numberOfLines={2} style={[styles.link, styles.githubLinkText]}>GitHub profile · {normalizeProfileUrl('github', user.githubUrl)}</Text><Ionicons name="open-outline" size={15} color={Colors.textMuted}/></Pressable> : null}
       {githubOpen ? <ProfileStatsTab mode={mode} profileUserId={profileUserId || ownerId} githubUrl={user.githubUrl} onEditGithub={onEditGithub}/> : null}
     </Section> : null}
-
 
     <Modal visible={picker} transparent animationType="slide" onRequestClose={() => setPicker(false)}>
       <View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHead}><Text style={styles.sheetTitle}>Add to your portfolio</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setPicker(false)} style={styles.close}><Ionicons name="close" size={20} color={Colors.textSecondary}/></Pressable></View>

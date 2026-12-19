@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, Spacing } from '../constants/theme';
 import { Avatar } from '../components/ui/Avatar';
 import { useApp } from '../context/AppContext';
@@ -14,7 +14,7 @@ const split=(s:string)=>[...new Set(s.split(',').map(x=>x.trim()).filter(Boolean
 const Field=({label,value,onChangeText,multiline=false,placeholder}:{label:string;value:string;onChangeText:(s:string)=>void;multiline?:boolean;placeholder?:string})=><View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder||label} placeholderTextColor={Colors.textMuted} multiline={multiline} style={[styles.input,multiline&&styles.multi]}/></View>;
 
 export default function OpenToTeamsScreen(){
- const {user}=useApp(); const [profile,setProfile]=useState<OpenToTeamsProfileInput>(empty); const [loading,setLoading]=useState(true); const [saving,setSaving]=useState(false); const [error,setError]=useState(''); const [inbox,setInbox]=useState<TeamInvitation[]>([]); const [owned,setOwned]=useState<TeamInvitation[]>([]); const [tab,setTab]=useState<'profile'|'inbox'>('profile'); const [evidence,setEvidence]=useState<{id:string;title:string;kind:string}[]>([]); const [selectedEvidence,setSelectedEvidence]=useState<string[]>([]);
+ const {user}=useApp(); const routeParams=useLocalSearchParams<{tab?:string}>(); const [profile,setProfile]=useState<OpenToTeamsProfileInput>(empty); const [loading,setLoading]=useState(true); const [saving,setSaving]=useState(false); const [error,setError]=useState(''); const [inbox,setInbox]=useState<TeamInvitation[]>([]); const [owned,setOwned]=useState<TeamInvitation[]>([]); const [tab,setTab]=useState<'profile'|'inbox'>(routeParams.tab==='inbox'?'inbox':'profile'); const [evidence,setEvidence]=useState<{id:string;title:string;kind:string}[]>([]); const [selectedEvidence,setSelectedEvidence]=useState<string[]>([]);
  const load=useCallback(async()=>{setLoading(true);setError('');try{const [mine,invites,options,ids]=await Promise.all([v2OpenToTeamsRepository.mine(),v2OpenToTeamsRepository.invitations(),v2OpenToTeamsRepository.evidenceOptions(),v2OpenToTeamsRepository.evidenceIds()]);setProfile(mine||empty);setInbox(invites.filter(x=>x.recipient_id===user.id));setOwned(invites.filter(x=>x.sender_id===user.id));setEvidence(options);setSelectedEvidence(ids);}catch(e){setError(e instanceof Error?e.message:'Could not load Open to Teams.');}finally{setLoading(false);}},[user.id]);
  useEffect(()=>{const timer=setTimeout(()=>{void load();},0);return()=>clearTimeout(timer);},[load]);
  const patch=(key:keyof OpenToTeamsProfileInput,value:any)=>setProfile(p=>({...p,[key]:value}));
