@@ -8,12 +8,14 @@ import { useApp } from '@/context/AppContext';
 import { studentCommunityService, type StudentProblem } from '@/services/studentCommunityService';
 import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
+import { v2CollaborationRepository } from '@/services/v2/collaboration/v2CollaborationRepository';
 import { v2ProfileDirectoryRepository, type V2DirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import type { V2FeedCursor } from '@/services/v2/content/v2FeedRepository';
 
 type Perspective = 'discover' | 'mine' | 'offers';
 type OfferRow = { id: string; problem_id: string; author_id: string; title: string | null; body: string; status: string; created_at: string; submission_type: string; proposed_reward_amount: number | null; proposed_reward_description: string | null; estimated_delivery_days: number | null; proposed_approach: string | null; evidence_url: string | null; availability_note: string | null; proposal_status: string | null };
 const detailsUnavailable = 'Secure bounty offer and agreement operations are not deployed. Your draft is not sent or saved.';
+const DEFAULT_COLLABORATION_MESSAGE = 'I would like to help solve your problem.';
 const dateLabel = (value?: string | null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null;
 const moneyLabel = (amount: number, currency: string) => {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: /^[A-Z]{3}$/.test(currency) ? currency : 'INR', maximumFractionDigits: 0 }).format(amount); }
@@ -50,6 +52,8 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [passed, setPassed] = useState<Set<string>>(new Set());
+  const [collaborationStatuses, setCollaborationStatuses] = useState<Record<string, string>>({});
+  const [requestBusy, setRequestBusy] = useState(false);
   const [selected, setSelected] = useState<StudentProblem | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -112,10 +116,10 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
   useEffect(() => { const timer = setTimeout(() => { void load(true); }, 0); return () => clearTimeout(timer); }, [load]);
 
   const categories = useMemo(() => ['All', ...new Set(problems.map((item) => item.category.trim()).filter(Boolean))], [problems]);
-  const discoverable = useMemo(() => problems.filter((item) => item.authorId !== user.id && item.status === 'open' && item.bountyStatus === 'open' && item.visibility === 'public')
+  const discoverable = useMemo(() => problems.filter((item) => item.authorId !== user.id && item.status === 'open' && ['open', 'reviewing'].includes(item.bountyStatus) && item.visibility === 'public')
     .filter((item) => category === 'All' || item.category === category)
     .filter((item) => !search.trim() || `${item.title} ${item.description} ${item.category} ${item.skillsNeeded.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())), [category, problems, search, user.id]);
-  const current = discoverable.find((item) => !passed.has(item.id));
+  const current = discoverable.find((item) => !passed.has(item.id) && collaborationStatuses[item.id] !== 'pending' && collaborationStatuses[item.id] !== 'accepted');
   const pass = (id: string) => setPassed((prior) => new Set(prior).add(id));
   const loadMore = async () => {
     if (!hasMore || !nextCursor || loading) return;
@@ -145,6 +149,28 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
     setApproach(''); setQuote(item.rewardType === 'money' && !item.rewardNegotiable && item.rewardAmount != null ? String(item.rewardAmount) : '');
     setDays(''); setAvailability(''); setEvidenceUrl(''); setAcknowledged(false); setOfferTarget(item);
   };
+  const requestCollaboration = async (item: StudentProblem) => {
+    if (requestBusy || item.authorId === user.id) return;
+    const id = item.id.replace(/^v2:/, '');
+    setRequestBusy(true);
+    try {
+      const target = { source: 'v2' as const, id, contentType: 'problem' as const };
+      const availability = await v2CollaborationRepository.availability(target);
+      if (!availability?.open) throw new Error('This problem is no longer accepting collaboration requests.');
+      const existing = await v2CollaborationRepository.status(target);
+      if (existing && ['pending', 'accepted'].includes(existing.status)) {
+        setCollaborationStatuses(rows => ({ ...rows, [item.id]: existing.status }));
+        throw new Error(`Your request is already ${existing.status}.`);
+      }
+      await v2CollaborationRepository.submit(target, null, DEFAULT_COLLABORATION_MESSAGE);
+      const saved = await v2CollaborationRepository.status(target);
+      if (!saved || saved.status !== 'pending') throw new Error('Request submitted but could not be verified. Refresh to check its status.');
+      setCollaborationStatuses(rows => ({ ...rows, [item.id]: saved.status }));
+    } catch (cause) {
+      if (__DEV__) console.warn('[Problem collaboration] Request failed.', cause);
+      Alert.alert('Request not sent', 'Your request could not be sent. Please try again.');
+    } finally { setRequestBusy(false); }
+  };
   const closeOffer = () => setOfferTarget(null);
   const publishBasicProblem = async () => {
     if (createBusy) return;
@@ -164,7 +190,7 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
 
     {perspective === 'discover' ? <View style={s.deckArea}>
       {loading ? <State title="Loading problems" message="Finding public problems you can help solve." busy/> : error ? <State title="Problems could not be loaded" message={error} action="Retry" onAction={() => void load(true)}/> : current ? <View style={s.deck}>
-        <SwipeCardDeck itemKey={current.id} passLabel="Pass" interestedLabel="Make Offer" onPass={() => pass(current.id)} onInterested={() => openOffer(current)} onView={() => openDetails(current)} viewLabel="View details" style={s.deckCard}>
+        <SwipeCardDeck itemKey={current.id} passLabel="Pass" interestedLabel="Request help" disabled={requestBusy} onPass={() => pass(current.id)} onInterested={() => void requestCollaboration(current)} onView={() => openDetails(current)} viewLabel="View details" style={s.deckCard}>
           <ScrollView contentContainerStyle={[s.cardContent, compact && s.cardContentCompact]} showsVerticalScrollIndicator={false} nestedScrollEnabled>
             <ProblemCard problem={current} compact={compact} onOwner={() => router.push(`/student/real/${current.authorId}` as never)}/>
           </ScrollView>

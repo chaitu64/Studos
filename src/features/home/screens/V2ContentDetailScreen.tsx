@@ -120,7 +120,7 @@ export default function V2ContentDetail() {
         <V2CommentThread contentId={item.content.id} />
         {item.content.content_type === 'problem' && item.problem ? <V2ProblemSolutions problemId={item.content.id} ownerId={item.content.author_id} acceptedSolutionId={item.problem.accepted_solution_id} resolutionStatus={item.problem.resolution_status} /> : null}
         {item.content.content_type === 'idea' && idea ? <IdeaDetails idea={idea}/> : null}
-        {item.content.content_type === 'idea' || item.content.content_type === 'project' || item.content.content_type === 'team_opening' ? <V2CollaborationPanel route={{ source: 'v2', id: item.content.id, contentType: item.content.content_type }} /> : null}
+        {item.content.content_type === 'idea' || item.content.content_type === 'project' || item.content.content_type === 'problem' || item.content.content_type === 'team_opening' ? <V2CollaborationPanel route={{ source: 'v2', id: item.content.id, contentType: item.content.content_type }} /> : null}
         {ideaDetailsError ? <Text accessibilityRole="alert" style={{ color: Colors.textSecondary, marginTop: 12 }}>{ideaDetailsError}</Text> : null}
       </> : null}
     </ScrollView>

@@ -121,7 +121,7 @@ export default function ConnectExperience() {
       const listing = serviceRows.find((service) => service.id === serviceId);
       if (!listing || listing.provider.id === user.id) return;
       setRequestUnavailable('');
-      setMessage("I'm interested in your service. Can we discuss the details?");
+      setMessage('I am interested in your service and would like to discuss further.');
       setRequestItem(item);
       return;
     }

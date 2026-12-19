@@ -18,7 +18,15 @@ import type { IssueReportCategory } from '@/types/issueReport';
 
 const recordPath = (kind: string) => router.push({ pathname: '/settings/records', params: { kind } } as never);
 const preferenceRows: { key: string; label: string; description: string }[] = [
-  { key: 'notify_messages', label: 'Messages', description: 'Show message alerts in your StudOS notifications.' },
+  { key: 'push_notifications', label: 'Push notifications', description: 'Allow registered devices to receive chat push alerts.' },
+  { key: 'notify_messages', label: 'Messages', description: 'Notify me about new messages.' },
+  { key: 'notify_message_previews', label: 'Message previews', description: 'Show message text in push alerts. Off by default.' },
+  { key: 'notify_collaborations', label: 'Collaboration requests', description: 'Notify me about requests on my ideas and problems.' },
+  { key: 'notify_team_requests', label: 'Team requests', description: 'Notify me about team applications and invitations.' },
+  { key: 'notify_services', label: 'Service requests', description: 'Notify me when students contact me about a service.' },
+  { key: 'notify_followers', label: 'New followers', description: 'Notify me when a student follows me.' },
+  { key: 'notify_reactions', label: 'Reactions', description: 'Notify me about likes, sparks and upvotes.' },
+  { key: 'notify_comments', label: 'Comments', description: 'Notify me about comments on my content.' },
 ];
 
 export default function SettingsScreen() {
@@ -56,7 +64,7 @@ export default function SettingsScreen() {
     const previous = preferences;
     setPreferences(current => ({ ...current, [key]: value })); setBusy(key);
     try { await v2ProfileManagementRepository.updatePreferences({ [key]: value }); }
-    catch (cause) { setPreferences(previous); Alert.alert('Preference not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { setPreferences(previous); if (__DEV__) console.warn('[Settings] Preference update failed.', cause); Alert.alert('Preference not saved', 'Could not save this setting. Please try again.'); }
     finally { setBusy(null); }
   };
   const updatePrivacy = async (key: keyof NonNullable<typeof privacy>, value: boolean | string) => {
@@ -184,8 +192,10 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title="PREFERENCES">
-        {toggle('notifications-outline', 'In-app notifications', 'Show supported alerts in StudOS. Push and email delivery are not configured for this app.', preferences.in_app_notifications !== false, busy === 'in_app_notifications', value => void updatePreference('in_app_notifications', value))}
-        {preferenceRows.map(item => toggle('notifications-outline', item.label, item.description, preferences[item.key] !== false, busy === item.key, value => void updatePreference(item.key, value)))}
+        {toggle('notifications-outline', 'In-app notifications', 'Show supported alerts in StudOS.', preferences.in_app_notifications !== false, busy === 'in_app_notifications', value => void updatePreference('in_app_notifications', value))}
+        {preferenceRows.map(item => toggle('notifications-outline', item.label, item.description,
+          item.key === 'notify_message_previews' ? preferences[item.key] === true : preferences[item.key] !== false,
+          busy === item.key, value => void updatePreference(item.key, value)))}
         {toggle('time-outline', 'Search history', 'Off by default. Save your searches on this account.', preferences.search_history_enabled === true, busy === 'search_history_enabled', value => void updatePreference('search_history_enabled', value))}
         {toggle('eye-outline', 'Viewing history', 'Off by default. Save recently viewed published content.', preferences.history_enabled === true, busy === 'history_enabled', value => void updatePreference('history_enabled', value))}
         <View style={styles.staticRow}><IconBox icon="color-palette-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Appearance</Text><Text style={styles.detail}>StudOS currently uses its dark appearance.</Text></View></View>
