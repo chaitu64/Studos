@@ -115,7 +115,7 @@ export default function V2ContentDetail() {
     <Header />
     <ScrollView contentContainerStyle={{ width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 32 }}>
       {routeLoading ? <ActivityIndicator color={Colors.primary} /> : error ? <Text accessibilityRole="alert" style={{ color: Colors.textPrimary }}>{error}</Text> : item ? <>
-        <HomeFeedItem entry={toV2HomeEntry(item)} onOpen={() => {}} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)} />
+        <HomeFeedItem entry={toV2HomeEntry(item)} presentation="detail" onOpen={() => {}} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)} />
         {ownsIdea ? <Pressable accessibilityRole="button" onPress={() => { setEditTitle(idea?.title || ''); setEditDescription(idea?.description || ''); setEditError(''); setEditOpen(true); }} style={{ alignSelf: 'flex-start', marginTop: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border }}><Text style={{ color: Colors.textPrimary, fontWeight: '600' }}>Edit Idea</Text></Pressable> : null}
         <V2CommentThread contentId={item.content.id} />
         {item.content.content_type === 'problem' && item.problem ? <V2ProblemSolutions problemId={item.content.id} ownerId={item.content.author_id} acceptedSolutionId={item.problem.accepted_solution_id} resolutionStatus={item.problem.resolution_status} /> : null}

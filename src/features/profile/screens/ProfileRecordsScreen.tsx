@@ -8,11 +8,12 @@ import { Colors, Typography } from '@/constants/theme';
 import { v2ProfileManagementRepository, type ProfileRecord, type RecordKind } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { appAlert } from '@/utils/appAlert';
 
-const labels: Record<RecordKind, string> = { activity: 'All Activity', likes: 'Liked Posts', upvotes: 'Upvoted Posts', comments: 'Comments', 'poll-votes': 'Poll Votes', solutions: 'Problem Solutions', 'tool-reviews': 'Toolkit Reviews', recent: 'Recently Viewed', searches: 'Search History', saved: 'Saved Items', published: 'Published Content', drafts: 'Drafts', archived: 'Archived Content', deleted: 'Recently Deleted', reports: 'Report History', collaborations: 'Workspace Activity', blocked: 'Blocked Accounts', muted: 'Muted Accounts', hidden: 'Hidden Posts', collections: 'Collections' };
+const labels: Record<RecordKind, string> = { activity: 'All Activity', likes: 'Liked Posts', upvotes: 'Upvoted Posts', comments: 'Comments', 'poll-votes': 'Poll Votes', solutions: 'Problem Solutions', 'tool-reviews': 'Toolkit Reviews', recent: 'Recently Viewed', searches: 'Search History', saved: 'Saved Items', published: 'Published Content', drafts: 'Drafts', archived: 'Archived Content', deleted: 'Recently Deleted', reports: 'Report History', collaborations: 'Workspace Activity', 'service-requests': 'Service Requests', blocked: 'Blocked Accounts', muted: 'Muted Accounts', hidden: 'Hidden Posts', collections: 'Collections' };
 const validKinds = new Set(Object.keys(labels));
 
 export default function ProfileRecordsScreen() {
-  const params = useLocalSearchParams<{ kind?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; filter?: string }>();
+  const itemFilter = Array.isArray(params.filter) ? params.filter[0] : params.filter;
   const paramKind = Array.isArray(params.kind) ? params.kind[0] : params.kind || 'activity';
   const kind = (validKinds.has(paramKind) ? paramKind : 'activity') as RecordKind;
   const [rows, setRows] = useState<ProfileRecord[]>([]);
@@ -37,19 +38,19 @@ export default function ProfileRecordsScreen() {
     if (kind === 'collections' && selectedCollection) {
       setLoading(true); setError('');
       try { setCollectionItems(await v2ProfileManagementRepository.collectionItems(selectedCollection.id)); }
-      catch (cause) { setError(cause instanceof Error ? cause.message : 'Collection could not be loaded.'); }
+      catch (cause) { if (__DEV__) console.warn('[Settings records] Collection load failed.', cause); setError('This collection could not be loaded. Please try again.'); }
       finally { setLoading(false); setRefreshing(false); }
       return;
     }
     const nextOffset = reset ? 0 : offsetRef.current;
     setError(''); if (reset) setLoading(true);
     try {
-      const result = await v2ProfileManagementRepository.list(kind, nextOffset, query);
+      const result = await v2ProfileManagementRepository.list(kind, nextOffset, query, itemFilter);
       setRows(current => reset ? result.rows : [...current, ...result.rows.filter(row => !current.some(existing => existing.key === row.key))]);
       setHasMore(result.hasMore); offsetRef.current = nextOffset + result.rows.length;
-    } catch (cause) { setError(cause instanceof Error ? cause.message : `${labels[kind]} could not be loaded.`); }
+    } catch (cause) { if (__DEV__) console.warn('[Settings records] List load failed.', { kind, cause }); setError(`${labels[kind]} could not be loaded. Please try again.`); }
     finally { setLoading(false); setRefreshing(false); }
-  }, [kind, query, selectedCollection]);
+  }, [kind, query, selectedCollection, itemFilter]);
   useEffect(() => {
     const timer = setTimeout(() => {
       if (previousKind.current !== kind) { previousKind.current = kind; setSelectedCollection(null); }
@@ -80,7 +81,7 @@ export default function ProfileRecordsScreen() {
       else return;
       setRows(current => current.filter(item => item.key !== record.key));
       if (selectedCollection) await load(true);
-    } catch (cause) { appAlert('Action not completed', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { if (__DEV__) console.warn('[Settings records] Record action failed.', { action, cause }); appAlert('Action not completed', 'Please check your connection and try again.'); }
     finally { setActionBusy(null); }
   };
 
@@ -98,11 +99,17 @@ export default function ProfileRecordsScreen() {
   };
 
   const openCollection = async (record: ProfileRecord) => {
-    setSelectedCollection({ id: String(record.raw.id), name: record.title });
-    const [items, saved] = await Promise.all([v2ProfileManagementRepository.collectionItems(String(record.raw.id)), v2ProfileManagementRepository.list('saved')]);
-    setCollectionItems(items);
-    const current = new Set(items.map(item => `${item.item_kind}:${item.item_id}`));
-    setAddItems(saved.rows.filter(item => !current.has(`${item.raw.item_kind}:${item.raw.item_id}`)));
+    const collectionId = String(record.raw.id);
+    setSelectedCollection({ id: collectionId, name: record.title });
+    try {
+      const [items, saved] = await Promise.all([v2ProfileManagementRepository.collectionItems(collectionId), v2ProfileManagementRepository.list('saved')]);
+      setCollectionItems(items);
+      const current = new Set(items.map(item => `${item.item_kind}:${item.item_id}`));
+      setAddItems(saved.rows.filter(item => !current.has(`${item.raw.item_kind}:${item.raw.item_id}`)));
+    } catch (cause) {
+      if (__DEV__) console.warn('[Settings records] Collection details failed to load.', cause);
+      setError('This collection could not be loaded. Please try again.');
+    }
   };
   const saveCollection = async () => {
     if (!collectionModal || !collectionModal.name.trim()) return;
@@ -111,7 +118,7 @@ export default function ProfileRecordsScreen() {
       if (collectionModal.id) await v2ProfileManagementRepository.renameCollection(collectionModal.id, collectionModal.name);
       else await v2ProfileManagementRepository.createCollection(collectionModal.name);
       setCollectionModal(null); await load(true);
-    } catch (cause) { appAlert('Collection not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { if (__DEV__) console.warn('[Settings records] Collection save failed.', cause); appAlert('Collection not saved', 'Please check your connection and try again.'); }
     finally { setBusy(false); }
   };
   const deleteCollection = (record: ProfileRecord) => appAlert('Delete collection?', 'Saved items will remain saved to your account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void v2ProfileManagementRepository.deleteCollection(record.key).then(() => { setRows(current => current.filter(item => item.key !== record.key)); }).catch(cause => appAlert('Collection not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }]);
@@ -122,21 +129,27 @@ export default function ProfileRecordsScreen() {
       await v2ProfileManagementRepository.addCollectionItem(selectedCollection.id, String(record.raw.item_id), record.raw.item_kind === 'tool' ? 'tool' : 'content');
       setAddItems(current => current.filter(item => item.key !== record.key));
       setCollectionItems(await v2ProfileManagementRepository.collectionItems(selectedCollection.id));
-    } catch (cause) { appAlert('Item not added', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { if (__DEV__) console.warn('[Settings records] Collection add failed.', cause); appAlert('Item not added', 'Please check your connection and try again.'); }
     finally { setBusy(false); }
   };
   const removeFromCollection = async (item: Record<string, any>) => {
     if (!selectedCollection) return;
     setActionBusy(String(item.item_id));
     try { await v2ProfileManagementRepository.removeCollectionItem(selectedCollection.id, String(item.item_id), item.item_kind === 'tool' ? 'tool' : 'content'); setCollectionItems(current => current.filter(row => row.item_id !== item.item_id)); }
-    catch (cause) { appAlert('Item not removed', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { if (__DEV__) console.warn('[Settings records] Collection remove failed.', cause); appAlert('Item not removed', 'Please check your connection and try again.'); }
     finally { setActionBusy(null); }
   };
 
   const title = selectedCollection?.name || labels[kind];
   const clearHistory = kind === 'recent' || kind === 'searches';
   const clearAll = () => appAlert('Clear history?', 'This removes the history recorded for this account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => { void v2ProfileManagementRepository.clearHistory(kind === 'recent' ? 'views' : 'searches').then(() => { setRows([]); }).catch(cause => appAlert('History not cleared', cause instanceof Error ? cause.message : 'Please try again.')); } }]);
-  const collectionItemRows = useMemo(() => collectionItems.map(item => ({ key: String(item.item_id), title: String(item.title || 'Saved item'), subtitle: String(item.description || item.website_url || ''), kind: String(item.item_kind), route: item.item_kind === 'tool' ? `/toolkit/${item.item_id}` : `/v2-content/${item.item_id}` })), [collectionItems]);
+  const collectionItemRows = useMemo(() => collectionItems.map(item => {
+    const itemId = String(item.item_id);
+    const itemKind = String(item.item_kind);
+    const contentType = String(item.content_type || '');
+    const route = itemKind === 'tool' ? `/toolkit/${itemId}` : contentType === 'resource' ? `/resource/${itemId}?source=v2` : `/v2-content/${itemId}`;
+    return { key: `${itemKind}:${itemId}`, itemId, title: String(item.title || (itemKind === 'tool' ? 'Saved tool' : 'Saved content')), subtitle: String(item.description || item.website_url || ''), kind: itemKind, route };
+  }), [collectionItems]);
 
   const renderRecord = ({ item }: { item: ProfileRecord }) => {
     const actions = actionFor(item);
@@ -145,6 +158,9 @@ export default function ProfileRecordsScreen() {
       <Pressable accessibilityRole={item.route ? 'button' : undefined} disabled={!item.route} onPress={() => item.route && router.push(item.route as never)} style={styles.recordCopy}>
         <Text numberOfLines={1} style={styles.recordTitle}>{item.title}</Text>
         {item.subtitle ? <Text numberOfLines={2} style={styles.recordSubtitle}>{String(item.subtitle)}</Text> : null}
+        {kind === 'drafts' ? <Text style={styles.recordSubtitle}>Draft editing is not available here yet.</Text> : null}
+        {kind === 'archived' ? <Text style={styles.recordSubtitle}>This archived item has no available detail screen.</Text> : null}
+        {kind === 'deleted' ? <Text style={styles.recordSubtitle}>Restore this item before opening it.</Text> : null}
         {item.createdAt ? <Text style={styles.recordDate}>{new Date(item.createdAt).toLocaleDateString()}</Text> : null}
       </Pressable>
       {isCollection ? <View style={styles.actionRow}><Pressable accessibilityRole="button" onPress={() => setCollectionModal({ id: item.key, name: item.title })} style={styles.action}><Text style={styles.actionText}>Rename</Text></Pressable><Pressable accessibilityRole="button" onPress={() => void openCollection(item)} style={styles.action}><Text style={styles.actionText}>Open</Text></Pressable><Pressable accessibilityRole="button" onPress={() => deleteCollection(item)} style={styles.action}><Text style={[styles.actionText, styles.destructive]}>Delete</Text></Pressable></View> : actions.length ? <View style={styles.actionRow}>{actions.map(action => <Pressable key={action.action} accessibilityRole="button" disabled={actionBusy === item.key} onPress={() => void runAction(item, action.action)} style={styles.action}><Text style={[styles.actionText, action.destructive && styles.destructive]}>{actionBusy === item.key ? 'Saving…' : action.label}</Text></Pressable>)}</View> : null}
@@ -156,7 +172,7 @@ export default function ProfileRecordsScreen() {
     {!selectedCollection && !['blocked', 'muted', 'hidden', 'deleted', 'collections'].includes(kind) ? <SearchField accessibilityLabel={`Search ${title}`} value={search} onChangeText={setSearch} placeholder={`Search ${title.toLowerCase()}`} autoCapitalize="none" style={styles.search}/> : null}
     {selectedCollection ? <View style={styles.collectionTools}><Pressable accessibilityRole="button" onPress={() => setShowAddItems(true)} style={styles.addItemButton}><Ionicons name="add" size={16} color={Colors.textOnPrimary}/><Text style={styles.addItemText}>Add saved item</Text></Pressable></View> : null}
     {error ? <View accessibilityRole="alert" style={styles.error}><Text style={styles.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load(true)}><Text style={styles.actionText}>Retry</Text></Pressable></View> : null}
-    {loading ? <ActivityIndicator color={Colors.primary} style={{ margin: 24 }}/> : selectedCollection ? <FlatList data={collectionItemRows} keyExtractor={item => item.key} renderItem={({ item }) => <View style={styles.record}><Pressable accessibilityRole="button" onPress={() => router.push(item.route as never)} style={styles.recordCopy}><Text style={styles.recordTitle}>{item.title}</Text><Text style={styles.recordSubtitle}>{item.subtitle}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => void removeFromCollection(collectionItems.find(row => String(row.item_id) === item.key)!)} style={styles.action}><Text style={[styles.actionText, styles.destructive]}>Remove from collection</Text></Pressable></View>} contentContainerStyle={collectionItemRows.length ? styles.list : styles.emptyList} ListEmptyComponent={<Empty title="No items in this collection" message="Add saved content or tools to organize them here."/>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} tintColor={Colors.primary}/>}/> : <FlatList data={rows} keyExtractor={item => item.key} renderItem={renderRecord} contentContainerStyle={rows.length ? styles.list : styles.emptyList} onEndReachedThreshold={0.4} onEndReached={() => { if (hasMore && !loading) void load(false); }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} tintColor={Colors.primary}/>} ListFooterComponent={hasMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 14 }}/> : undefined} ListEmptyComponent={<Empty title={`No ${title.toLowerCase()}`} message={kind === 'deleted' ? 'There is no content currently eligible for restoration.' : 'Items will appear here when you use this part of StudOS.'}/>} />}
+    {loading ? <ActivityIndicator color={Colors.primary} style={{ margin: 24 }}/> : selectedCollection ? <FlatList data={collectionItemRows} keyExtractor={item => item.key} renderItem={({ item }) => <View style={styles.record}><Pressable accessibilityRole="button" onPress={() => router.push(item.route as never)} style={styles.recordCopy}><Text style={styles.recordTitle}>{item.title}</Text><Text style={styles.recordSubtitle}>{item.subtitle}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => { const target = collectionItems.find(row => String(row.item_id) === item.itemId && String(row.item_kind) === item.kind); if (target) void removeFromCollection(target); }} style={styles.action}><Text style={[styles.actionText, styles.destructive]}>Remove from collection</Text></Pressable></View>} contentContainerStyle={collectionItemRows.length ? styles.list : styles.emptyList} ListEmptyComponent={<Empty title="No items in this collection" message="Add saved content or tools to organize them here."/>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} tintColor={Colors.primary}/>}/> : <FlatList data={rows} keyExtractor={item => item.key} renderItem={renderRecord} contentContainerStyle={rows.length ? styles.list : styles.emptyList} onEndReachedThreshold={0.4} onEndReached={() => { if (hasMore && !loading) void load(false); }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} tintColor={Colors.primary}/>} ListFooterComponent={hasMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 14 }}/> : undefined} ListEmptyComponent={<Empty title={`No ${title.toLowerCase()}`} message={kind === 'deleted' ? 'There is no content currently eligible for restoration.' : 'Items will appear here when you use this part of StudOS.'}/>} />}
 
     <Modal visible={Boolean(collectionModal)} transparent animationType="fade" onRequestClose={() => setCollectionModal(null)}><View style={styles.scrim}><View style={styles.modal}><Text style={styles.modalTitle}>{collectionModal?.id ? 'Rename collection' : 'New collection'}</Text><TextInput accessibilityLabel="Collection name" value={collectionModal?.name || ''} onChangeText={name => setCollectionModal(current => current ? { ...current, name } : current)} maxLength={80} placeholder="Collection name" placeholderTextColor={Colors.textMuted} style={styles.modalInput}/><View style={styles.modalActions}><Pressable accessibilityRole="button" onPress={() => setCollectionModal(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={busy || !collectionModal?.name.trim()} onPress={() => void saveCollection()} style={styles.addItemButton}><Text style={styles.addItemText}>{busy ? 'Saving…' : 'Save'}</Text></Pressable></View></View></View></Modal>
     <Modal visible={showAddItems} transparent animationType="slide" onRequestClose={() => setShowAddItems(false)}><View style={styles.scrim}><View style={styles.addSheet}><View style={styles.sheetHeader}><Text style={styles.modalTitle}>Add a saved item</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setShowAddItems(false)}><Ionicons name="close" size={22} color={Colors.textPrimary}/></Pressable></View><FlatList data={addItems} keyExtractor={item => item.key} renderItem={({ item }) => <View style={styles.addRow}><View style={styles.recordCopy}><Text style={styles.recordTitle}>{item.title}</Text><Text style={styles.recordSubtitle}>{item.kind}</Text></View><Pressable accessibilityRole="button" disabled={busy} onPress={() => void addToCollection(item)} style={styles.action}><Text style={styles.actionText}>Add</Text></Pressable></View>} ListEmptyComponent={<Empty title="No saved items to add" message="Save a post, resource or tool first."/>}/></View></View></Modal>
