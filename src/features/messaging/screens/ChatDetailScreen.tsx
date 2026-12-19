@@ -12,7 +12,6 @@ import {
   KeyboardAvoidingView,
   Keyboard,
   Platform,
-  Alert,
   Modal,
   RefreshControl,
   type ScrollViewInstance,
@@ -29,6 +28,7 @@ import { useApp } from '@/context/AppContext';
 import { dataService } from '@/services/shared/dataService';
 import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 import { ChatMessage, ChatConversation } from '@/types/index';
+import { appAlert } from '@/utils/appAlert';
 
 function formatMessageTime(value: string) {
   if (value === 'Just now') return value;
@@ -208,7 +208,7 @@ function Thread({ id }: { id: string }) {
         const known = new Set(existing.map((message) => message.id));
         return [...older.filter((message) => !known.has(message.id)), ...existing];
       });
-    } catch (cause) { preserveHistoryPosition.current = false; Alert.alert('Messages not loaded', cause instanceof Error ? cause.message : 'Try again.'); }
+    } catch (cause) { preserveHistoryPosition.current = false; appAlert('Messages not loaded', cause instanceof Error ? cause.message : 'Try again.'); }
     finally { setIsOlderLoading(false); }
   };
 
@@ -263,7 +263,7 @@ function Thread({ id }: { id: string }) {
     } catch (cause) {
       setMessages((previous) => previous.filter((message) => message.id !== newMsg.id));
       setInputText((draft) => draft.trim() ? `${text}\n${draft}` : text);
-      Alert.alert('Message not sent', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Message not sent', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       sendLock.current = false;
       setSending(false);
@@ -292,7 +292,7 @@ function Thread({ id }: { id: string }) {
       const partner = members.find((member) => member.id !== user.id);
       if (!partner) throw new Error('The student profile could not be found.');
       router.push(`/student/real/${partner.id}` as never);
-    } catch (cause) { Alert.alert('Profile unavailable', cause instanceof Error ? cause.message : 'Try again.'); }
+    } catch (cause) { appAlert('Profile unavailable', cause instanceof Error ? cause.message : 'Try again.'); }
   };
 
   const blockConversationPartner = async () => {
@@ -300,13 +300,13 @@ function Thread({ id }: { id: string }) {
     let members = conversationMembers;
     if (!members.length) {
       try { members = await chatService.members(conv.id); }
-      catch { Alert.alert('Unavailable', 'The other student could not be identified.'); return; }
+      catch { appAlert('Unavailable', 'The other student could not be identified.'); return; }
     }
     const partner = members.find((member) => member.id !== user.id);
-    if (!partner) { Alert.alert('Unavailable', 'The other student could not be identified.'); return; }
-    Alert.alert('Block this student?', 'They will not be able to send you new message requests or messages in this conversation.', [
+    if (!partner) { appAlert('Unavailable', 'The other student could not be identified.'); return; }
+    appAlert('Block this student?', 'They will not be able to send you new message requests or messages in this conversation.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(partner.id).then(() => { Alert.alert('Student blocked', 'New messages are now blocked.'); safeBack('/messages'); }).catch((cause) => Alert.alert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
+      { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(partner.id).then(() => { appAlert('Student blocked', 'New messages are now blocked.'); safeBack('/messages'); }).catch((cause) => appAlert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
     ]);
   };
 
@@ -317,8 +317,8 @@ function Thread({ id }: { id: string }) {
   };
   const runMessageAction = async (action: () => Promise<unknown>, success?: string) => {
     setMessageActionBusy(true);
-    try { await action(); await refreshAfterMessageAction(); if (success) Alert.alert('Message updated', success); }
-    catch (cause) { Alert.alert('Message action failed', cause instanceof Error ? cause.message : 'Please try again.'); }
+    try { await action(); await refreshAfterMessageAction(); if (success) appAlert('Message updated', success); }
+    catch (cause) { appAlert('Message action failed', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setMessageActionBusy(false); }
   };
   const openMessageActions = (message: ChatMessage) => {
@@ -330,7 +330,7 @@ function Thread({ id }: { id: string }) {
     if (!editingMessage || !editText.trim()) return;
     setMessageActionBusy(true);
     try { await chatService.editMessage(editingMessage.id, editText); setEditingMessage(null); setEditText(''); await refreshThread(); }
-    catch (cause) { Alert.alert('Could not edit message', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not edit message', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setMessageActionBusy(false); }
   };
 
@@ -413,7 +413,7 @@ function Thread({ id }: { id: string }) {
             return (
             <React.Fragment key={msg.id}>
             {index === 0 || new Date(messages[index - 1].timestamp).toDateString() !== new Date(msg.timestamp).toDateString() ? <Text style={styles.dateSeparator}>{formatDateSeparator(msg.timestamp)}</Text> : null}
-            <TouchableOpacity activeOpacity={0.92} onLongPress={() => openMessageActions(msg)} style={[styles.bubbleWrapper, sameGroupBefore && styles.bubbleGrouped, msg.isCurrentUser ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
+            <View style={[styles.bubbleWrapper, sameGroupBefore && styles.bubbleGrouped, msg.isCurrentUser ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft]}>
               {showAvatar ? (
                 <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${msg.senderName}'s profile`} onPress={() => router.push(`/student/real/${msg.senderId}` as never)}>
                   <Avatar uri={msg.senderAvatar} name={msg.senderName} size={28} style={styles.msgAvatar} />
@@ -433,29 +433,31 @@ function Thread({ id }: { id: string }) {
                     <Text style={styles.senderLabel}>{msg.senderName}</Text>
                   </TouchableOpacity>
                 ) : null}
-                <Text
-                  style={[
-                    styles.messageText,
-                    msg.isCurrentUser ? styles.messageTextRight : styles.messageTextLeft,
-                  ]}
-                >
-                  {msg.text}
-                </Text>
-                {(!sameGroupAfter || msg.id.startsWith('pending-')) ? <Text
-                  style={[
-                    styles.timestampText,
-                    msg.isCurrentUser ? styles.timestampRight : styles.timestampLeft,
-                  ]}
-                >
-                  {formatMessageTime(msg.timestamp)}
-                  {msg.id.startsWith('pending-') ? '  Sending' : lastOutgoing && conv.type === 'direct' && receipts.some((receipt) =>
-                    receipt.at > msg.timestamp || (receipt.at === msg.timestamp && receipt.id >= msg.id)) ? '  Read' : ''}
-                </Text> : null}
-                {msg.editedAt && !msg.isDeleted ? <Text style={[styles.editedLabel, msg.isCurrentUser ? styles.timestampRight : styles.timestampLeft]}>Edited</Text> : null}
-                {msg.reactions?.length ? <View style={styles.reactionRow}>{msg.reactions.map((item) => <Text key={item.reaction} style={[styles.reactionChip, item.reacted && styles.reactionChipActive]}>{item.reaction === 'like' ? '👍' : item.reaction === 'heart' ? '❤️' : item.reaction === 'laugh' ? '😂' : item.reaction === 'wow' ? '😮' : item.reaction === 'sad' ? '😢' : '🎉'} {item.count}</Text>)}</View> : null}
-                {msg.isStarred || msg.isPinned ? <Text style={styles.messageFlags}>{msg.isStarred ? '★' : ''}{msg.isStarred && msg.isPinned ? ' · ' : ''}{msg.isPinned ? '📌' : ''}</Text> : null}
+                <TouchableOpacity activeOpacity={0.92} onLongPress={() => openMessageActions(msg)}>
+                  <Text
+                    style={[
+                      styles.messageText,
+                      msg.isCurrentUser ? styles.messageTextRight : styles.messageTextLeft,
+                    ]}
+                  >
+                    {msg.text}
+                  </Text>
+                  {(!sameGroupAfter || msg.id.startsWith('pending-')) ? <Text
+                    style={[
+                      styles.timestampText,
+                      msg.isCurrentUser ? styles.timestampRight : styles.timestampLeft,
+                    ]}
+                  >
+                    {formatMessageTime(msg.timestamp)}
+                    {msg.id.startsWith('pending-') ? '  Sending' : lastOutgoing && conv.type === 'direct' && receipts.some((receipt) =>
+                      receipt.at > msg.timestamp || (receipt.at === msg.timestamp && receipt.id >= msg.id)) ? '  Read' : ''}
+                  </Text> : null}
+                  {msg.editedAt && !msg.isDeleted ? <Text style={[styles.editedLabel, msg.isCurrentUser ? styles.timestampRight : styles.timestampLeft]}>Edited</Text> : null}
+                  {msg.reactions?.length ? <View style={styles.reactionRow}>{msg.reactions.map((item) => <Text key={item.reaction} style={[styles.reactionChip, item.reacted && styles.reactionChipActive]}>{item.reaction === 'like' ? '👍' : item.reaction === 'heart' ? '❤️' : item.reaction === 'laugh' ? '😂' : item.reaction === 'wow' ? '😮' : item.reaction === 'sad' ? '😢' : '🎉'} {item.count}</Text>)}</View> : null}
+                  {msg.isStarred || msg.isPinned ? <Text style={styles.messageFlags}>{msg.isStarred ? '★' : ''}{msg.isStarred && msg.isPinned ? ' · ' : ''}{msg.isPinned ? '📌' : ''}</Text> : null}
+                </TouchableOpacity>
               </View>
-            </TouchableOpacity>
+            </View>
             </React.Fragment>
           ); })}
         </ScrollView>
@@ -487,7 +489,7 @@ function Thread({ id }: { id: string }) {
             <Ionicons
               name="send"
               size={18}
-              color={inputText.trim() ? '#FFF' : Colors.textDisabled}
+              color={inputText.trim() ? '#FFFFFF' : Colors.textDisabled}
             />
           </TouchableOpacity>
         </View>
@@ -544,7 +546,7 @@ const styles = StyleSheet.create({
   realtimeNotice: { minHeight: 36, paddingHorizontal: 16, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, backgroundColor: Colors.surfaceSubtle, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
   realtimeNoticeText: { flex: 1, color: Colors.textMuted, fontSize: Typography.caption },
   retryText: { color: Colors.primary, fontSize: Typography.caption, fontWeight: Typography.bold },
-  membersOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  membersOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   membersCard: { width: '100%', maxWidth: 420, maxHeight: '75%', padding: 18, borderRadius: BorderRadius.lg, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   membersHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   membersTitle: { color: Colors.textPrimary, fontSize: Typography.title3, fontWeight: Typography.bold },
@@ -559,7 +561,7 @@ const styles = StyleSheet.create({
   reactionChip: { paddingHorizontal: 5, paddingVertical: 2, borderRadius: 9, backgroundColor: Colors.surfaceHighlight, color: Colors.textSecondary, fontSize: 11 },
   reactionChipActive: { borderWidth: 1, borderColor: Colors.primary },
   messageFlags: { alignSelf: 'flex-end', color: Colors.textMuted, fontSize: 11, marginTop: 3 },
-  editedLabel: { alignSelf: 'flex-end', fontSize: 10, marginTop: 2 },
+  editedLabel: { alignSelf: 'flex-end', fontSize: 11, marginTop: 2 },
   editMessageInput: { minHeight: 90, maxHeight: 180, marginTop: 12, padding: 12, color: Colors.textPrimary, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, textAlignVertical: 'top' },
   editActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 8, gap: 8 },
   editSave: { borderRadius: BorderRadius.md, backgroundColor: Colors.primary },
@@ -644,7 +646,7 @@ const styles = StyleSheet.create({
   },
   bubblePending: { opacity: 0.7 },
   senderLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     color: Colors.primary,
     marginBottom: 4,
@@ -657,7 +659,7 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   messageTextRight: {
-    color: '#FFF',
+    color: '#FFFFFF',
   },
   timestampText: {
     fontSize: 11,

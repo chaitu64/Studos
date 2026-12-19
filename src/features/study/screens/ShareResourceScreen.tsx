@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Colors } from '@/constants/theme';
 import { fetchResource, getStudyResourceByDriveId, ResourceInput, sanitizeResourceDatabaseError, updateStudyResource } from '@/services/resourceApi';
 import { normalizeDriveUrl } from '@/services/shared/storage/driveUrl';
 import { normalizeResourceLinkUrl } from '@/services/studyResourceLinkValidation';
@@ -18,6 +19,7 @@ import { v2AcademicResourceRepository } from '@/services/v2/academic/v2AcademicR
 import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceAdapter';
 import { v2AcademicResourceWriteRepository } from '@/services/v2/academic/v2AcademicResourceWriteRepository';
 import { runSingleFlight } from '@/services/v2/services/submissionGuard.mjs';
+import { appAlert } from '@/utils/appAlert';
 
 const semesters = ['1', '2', '3', '4', '5', '6', '7', '8'];
 type AcademicDetails = { college: string; degree: string; study_year: string };
@@ -191,7 +193,7 @@ export default function ShareResourceScreen() {
       notifyStudyResourceChanged();
       try { await refreshAll(); } catch (refreshError) { if (__DEV__) console.warn('[Study Hub] App refresh after resource save failed.', { operation: 'refresh', code: (refreshError as any)?.code || 'unknown' }); }
       setDriveUrl(''); setTitle(''); setSubject(''); setCategory(null); setSemester(''); setYoutubeLink(''); setChatgptLink('');
-      if (id) { Alert.alert('PDF updated', 'Your Study Hub entry was updated.'); safeBack(); }
+      if (id) { appAlert('PDF updated', 'Your Study Hub entry was updated.'); safeBack(); }
       else router.replace({ pathname: '/academic-library', params: { sharedResource: savedId } } as never);
     } catch (cause) {
       if (!v2Mode && (cause as { code?: string })?.code === '23505') {
@@ -297,7 +299,7 @@ export default function ShareResourceScreen() {
   </SafeAreaView>;
 }
 
-const COLORS = { background: '#090B0F', surface: '#121624', border: '#252C3D', accent: '#FF3B30', white: '#FFF', text: '#E9ECF3', secondary: '#A5ACBA', muted: '#777F90', placeholder: '#777F90', hint: '#9299A8', error: '#FF8C86' };
+const COLORS = { background: Colors.background, surface: Colors.card, border: Colors.border, accent: Colors.primary, white: Colors.white, text: Colors.textPrimary, secondary: Colors.textSecondary, muted: Colors.textMuted, placeholder: Colors.textSubtle, hint: Colors.textMuted, error: Colors.error };
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.background }, flex: { flex: 1 },
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 8, paddingBottom: 22 },
@@ -305,26 +307,26 @@ const styles = StyleSheet.create({
   urlField: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.surface },
   urlInput: { flex: 1, minWidth: 0, minHeight: 40, color: COLORS.white, fontSize: 13, paddingVertical: 8, outlineStyle: 'none' as any },
   input: { minHeight: 41, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, color: COLORS.white, paddingHorizontal: 11, paddingVertical: 8, fontSize: 13, outlineStyle: 'none' as any },
-  hint: { color: COLORS.hint, fontSize: 11, marginTop: 5 }, validText: { color: '#77D9A5', fontSize: 11, lineHeight: 16, marginTop: 5 }, error: { color: COLORS.error, fontSize: 12, lineHeight: 18, marginTop: 8 },
+  hint: { color: COLORS.hint, fontSize: 11, marginTop: 5 }, validText: { color: '#8FB59A', fontSize: 11, lineHeight: 16, marginTop: 5 }, error: { color: COLORS.error, fontSize: 12, lineHeight: 18, marginTop: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 17, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
-  chipSelected: { borderColor: COLORS.accent, backgroundColor: 'rgba(255,59,48,0.14)' },
+  chipSelected: { borderColor: Colors.primaryBorder, backgroundColor: Colors.primarySubtle },
   chipText: { color: COLORS.secondary, fontSize: 11, fontWeight: '600' }, chipTextSelected: { color: COLORS.accent },
-  semesterHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 }, optional: { color: COLORS.hint, fontSize: 10, marginTop: 5 },
+  semesterHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 }, optional: { color: COLORS.hint, fontSize: 11, marginTop: 5 },
   semesterSelect: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.surface }, semesterChoose: { flex: 1, minWidth: 0, minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8 }, clearSemesterButton: { minWidth: 28, minHeight: 36, alignItems: 'center', justifyContent: 'center' }, semesterValue: { flex: 1, color: COLORS.text, fontSize: 12 }, semesterPlaceholder: { color: COLORS.muted },
   relatedLinksEdit: { marginTop: 12, padding: 11, borderWidth: 1, borderColor: COLORS.border, borderRadius: 11, backgroundColor: COLORS.surface }, relatedHeading: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, relatedTitleWrap: { flex: 1, minWidth: 0 }, relatedTitle: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
   academicCard: { minHeight: 56, marginTop: 12, paddingHorizontal: 11, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: 11, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
   academicCopy: { flex: 1, minWidth: 0, gap: 4 }, academicTitle: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
-  academicSummary: { color: COLORS.secondary, fontSize: 11, lineHeight: 15 }, academicHint: { color: COLORS.hint, fontSize: 10 }, editAction: { minHeight: 38, minWidth: 38, alignItems: 'center', justifyContent: 'center' },
-  duplicateRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }, duplicateText: { color: COLORS.error, fontSize: 11, fontWeight: '600' }, viewDuplicate: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 8, backgroundColor: 'rgba(255,59,48,0.14)' }, viewDuplicateText: { color: COLORS.accent, fontSize: 11, fontWeight: '700' },
+  academicSummary: { color: COLORS.secondary, fontSize: 11, lineHeight: 15 }, academicHint: { color: COLORS.hint, fontSize: 11 }, editAction: { minHeight: 38, minWidth: 38, alignItems: 'center', justifyContent: 'center' },
+  duplicateRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }, duplicateText: { color: COLORS.error, fontSize: 11, fontWeight: '600' }, viewDuplicate: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 8, backgroundColor: Colors.primarySubtle }, viewDuplicateText: { color: COLORS.accent, fontSize: 11, fontWeight: '700' },
       checkingRow: { minHeight: 27, flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 3 },
-  rightsNotice: { color: COLORS.hint, fontSize: 10, lineHeight: 15, marginTop: 11 },
+  rightsNotice: { color: COLORS.hint, fontSize: 11, lineHeight: 15, marginTop: 11 },
   submit: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 11, backgroundColor: COLORS.accent, marginTop: 10 },
   submitText: { color: COLORS.white, fontSize: 14, fontWeight: '800' }, disabled: { opacity: 0.55 },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.66)' },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0,0.66)' },
   sheet: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 11, paddingBottom: 28, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
   handle: { width: 38, height: 4, alignSelf: 'center', borderRadius: 2, backgroundColor: COLORS.muted, marginBottom: 12 },
   sheetHeader: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, sheetTitle: { color: COLORS.text, fontSize: 17, fontWeight: '700' },
   saveAcademic: { minHeight: 46, justifyContent: 'center', alignItems: 'center', marginTop: 17, borderRadius: 11, backgroundColor: COLORS.accent },
-  semesterScrim: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.66)' }, semesterPanel: { width: '100%', maxWidth: 330, padding: 16, borderRadius: 16, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border }, semesterTitle: { color: COLORS.text, fontSize: 15, fontWeight: '700', marginBottom: 12 }, semesterOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, semesterOption: { width: 58, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.background }, clearSemester: { color: COLORS.accent, fontSize: 12, fontWeight: '700', marginTop: 14, textAlign: 'center' },
+  semesterScrim: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0, 0, 0,0.66)' }, semesterPanel: { width: '100%', maxWidth: 330, padding: 16, borderRadius: 16, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border }, semesterTitle: { color: COLORS.text, fontSize: 15, fontWeight: '700', marginBottom: 12 }, semesterOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, semesterOption: { width: 58, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.background }, clearSemester: { color: COLORS.accent, fontSize: 12, fontWeight: '700', marginTop: 14, textAlign: 'center' },
 });

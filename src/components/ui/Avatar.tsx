@@ -51,8 +51,8 @@ export const Avatar: React.FC<AvatarProps> = ({
     height: size,
     borderRadius: size / 2,
     borderWidth: 1.5,
-    borderColor: Colors.borderLight,
-    backgroundColor: Colors.surfaceElevated,
+    borderColor: imageUri && failedUri !== uri ? Colors.borderLight : 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: imageUri && failedUri !== uri ? Colors.surfaceElevated : Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -70,7 +70,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         ) : (
           <Text
             style={{
-              color: Colors.textPrimary,
+              color: Colors.textOnPrimary,
               fontSize: size * 0.38,
               fontWeight: Typography.bold,
             }}
@@ -104,7 +104,7 @@ export const Avatar: React.FC<AvatarProps> = ({
             },
           ]}
         >
-          <Text style={{ color: '#FFF', fontSize: 8, fontWeight: 'bold' }}>✓</Text>
+          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: 'bold' }}>✓</Text>
         </View>
       ) : null}
     </View>

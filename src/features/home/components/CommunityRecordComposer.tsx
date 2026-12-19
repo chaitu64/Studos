@@ -25,6 +25,7 @@ import {
 } from '@/components/modals/postComposerUtils';
 import { VisibilitySelector, type ContentVisibility } from '@/components/ui/VisibilitySelector';
 import { SuggestedChips, SUGGESTED_SKILLS } from '@/components/ui/SuggestedChips';
+import { PhotoAttachments, type PhotoAsset } from '@/components/ui/PhotoAttachments';
 import type { StudentHelpRequest, StudentProblem } from '@/services/studentCommunityService';
 
 export type CommunityDraft = {
@@ -38,6 +39,7 @@ export type CommunityDraft = {
   skillsNeeded: string[];
   helpType: string;
   visibility: ContentVisibility;
+  mediaAssets: PhotoAsset[];
 };
 
 type Props = {
@@ -80,6 +82,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const [helpType, setHelpType] = useState(initialHelpRequest?.helpType || 'technical');
   const [focusedHelpType, setFocusedHelpType] = useState('');
   const [visibility, setVisibility] = useState<ContentVisibility>(initialProblem?.visibility || initialHelpRequest?.visibility || 'public');
+  const [photoAssets, setPhotoAssets] = useState<PhotoAsset[]>([]);
   const [supportingLinks, setSupportingLinks] = useState<string[]>(initialProblem?.attachments || initialHelpRequest?.attachments || []);
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
@@ -220,6 +223,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
         skillsNeeded: submittedSkills,
         helpType: isHelp ? helpType : '',
         visibility,
+        mediaAssets: photoAssets,
       });
       setSupportingLinks(submittedLinks);
       setStatus('success');
@@ -293,6 +297,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
                   style={[styles.input, styles.descriptionInput]}
                 />
               </View>
+              <PhotoAttachments assets={photoAssets} onChange={setPhotoAssets} />
 
               {!isHelp ? renderSkillsField() : null}
 

@@ -26,7 +26,7 @@ export const notificationService = {
       .subscribe((status, error) => {
         if (!active) return;
         if (status === 'SUBSCRIBED') { stopFallback(); refresh(); }
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { startFallback(); if (__DEV__) console.warn('[STUDOS notifications] Realtime unavailable; using periodic refresh.', error); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { startFallback(); if (__DEV__) console.warn('[STUDOS notifications] Realtime unavailable; using periodic refresh.', error ?? ''); }
       });
     return () => { active = false; stopFallback(); void db.removeChannel(channel); };
   },

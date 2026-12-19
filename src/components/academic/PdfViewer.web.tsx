@@ -1,6 +1,7 @@
 import React from 'react';
 import type { CSSProperties } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { Colors } from '@/constants/theme';
 
 type Props = { pdfUrl: string; onLoad: () => void; onError: () => void };
 
@@ -21,7 +22,7 @@ export default function PdfViewer({ pdfUrl, onLoad, onError }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 500, backgroundColor: '#252525', overflow: 'hidden', borderRadius: 12 },
+  root: { flex: 1, minHeight: 500, backgroundColor: Colors.background, overflow: 'hidden', borderRadius: 12 },
 });
 
-const frameStyle: CSSProperties = { width: '100%', height: '100%', minHeight: 500, backgroundColor: '#252525', border: 'none' };
+const frameStyle: CSSProperties = { width: '100%', height: '100%', minHeight: 500, backgroundColor: Colors.background, border: 'none' };

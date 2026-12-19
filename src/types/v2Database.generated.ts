@@ -4030,6 +4030,25 @@ export type Database = {
       }
     }
     Views: {
+      my_activity_notifications: {
+        Row: {
+          actor_avatar_url: string | null
+          actor_id: string | null
+          actor_name: string | null
+          body: string | null
+          content_id: string | null
+          created_at: string | null
+          entity_id: string | null
+          entity_type: string | null
+          event_type: string | null
+          id: string | null
+          is_read: boolean | null
+          recipient_id: string | null
+          target_path: string | null
+          title: string | null
+        }
+        Relationships: []
+      }
       my_activity: {
         Row: {
           activity_type: string | null

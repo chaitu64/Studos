@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { Colors } from '@/constants/theme';
 
 type Props = { pdfUrl: string; onLoad: () => void; onError: () => void };
 
@@ -26,4 +27,4 @@ export default function PdfViewer({ pdfUrl, onLoad, onError }: Props) {
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: '#252525' }, webview: { flex: 1, backgroundColor: '#252525' } });
+const styles = StyleSheet.create({ root: { flex: 1, backgroundColor: Colors.background }, webview: { flex: 1, backgroundColor: Colors.background } });

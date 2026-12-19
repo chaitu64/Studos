@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { useApp } from '@/context/AppContext';
 import type { NotificationItem } from '@/types/index';
 import { formatNotificationTimestamp } from '@/utils/notificationTime';
+import { appAlert } from '@/utils/appAlert';
 
 export default function NotificationsScreen() {
   const {
@@ -39,11 +39,17 @@ export default function NotificationsScreen() {
 
   const openAllowedTarget = (target?: string) => {
     if (!target || !target.startsWith('/') || target.startsWith('//') || target.includes('..')) return;
-    const allowed = target === '/messages' || target === '/notifications' || target === '/search'
-      || /^\/\(tabs\)\/(index|study|explore|swipe|profile)$/.test(target)
-      || /^\/(chat|ideahub|problem|help|teams|post|opportunities)\/[0-9a-f-]{8,}$/i.test(target)
-      || /^\/community\/(problem|help)\/[0-9a-f-]{8,}$/i.test(target);
-    if (allowed) router.push(target as never);
+    const normalized = target === '/(tabs)/index' ? '/(tabs)' : target.replace(/^\/\(tabs\)\/index(?=$|\?)/, '/(tabs)');
+    const allowed = normalized === '/messages' || normalized === '/notifications' || normalized === '/search' || normalized === '/(tabs)'
+      || normalized === '/open-to-teams' || normalized === '/chat-rooms' || normalized === '/teams/mine'
+      || normalized === '/profile/connections' || normalized === '/profile/follow-requests'
+      || /^\/\(tabs\)\/(study|explore|swipe|profile|toolkit)$/.test(normalized)
+      || /^\/(chat|ideahub|problem|help|teams|post|opportunities|service|team-opening|v2-content|toolkit|academic-library|resource)\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
+      || /^\/community\/(problem|help)\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
+      || /^\/student\/(real|demo)\/[0-9a-zA-Z_-]{2,}$/i.test(normalized)
+      || /^\/chat\/room\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
+      || /^\/academic-library\/viewer\/[0-9a-zA-Z_-]{4,}$/i.test(normalized);
+    if (allowed) router.push(normalized as never);
   };
 
   const handleNotificationPress = async (item: NotificationItem) => {
@@ -51,7 +57,7 @@ export default function NotificationsScreen() {
       if (!item.read) await markNotificationRead(item.id);
       openAllowedTarget(item.actionUrl);
     } catch (cause) {
-      Alert.alert('Could not update notification', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not update notification', cause instanceof Error ? cause.message : 'Please try again.');
     }
   };
 
@@ -75,19 +81,19 @@ export default function NotificationsScreen() {
   const getIconForType = (type: NotificationItem['type']) => {
     switch (type) {
       case 'message':
-        return <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.accentCyan} />;
+        return <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.textPrimary} />;
       case 'match':
         return <Ionicons name="flash-outline" size={20} color={Colors.primary} />;
       case 'team_application':
-        return <Ionicons name="people-outline" size={20} color={Colors.accentCyan} />;
+        return <Ionicons name="people-outline" size={20} color={Colors.textPrimary} />;
       case 'team_invite':
-        return <Ionicons name="person-add-outline" size={20} color={Colors.accentCyan} />;
+        return <Ionicons name="person-add-outline" size={20} color={Colors.textPrimary} />;
       case 'idea_collab':
-        return <Ionicons name="bulb-outline" size={20} color={Colors.accentAmber} />;
+        return <Ionicons name="bulb-outline" size={20} color={Colors.primary} />;
       case 'deadline':
-        return <Ionicons name="time-outline" size={20} color={Colors.accentAmber} />;
+        return <Ionicons name="time-outline" size={20} color={Colors.textSecondary} />;
       case 'achievement':
-        return <Ionicons name="trophy-outline" size={20} color={Colors.accentAmber} />;
+        return <Ionicons name="trophy-outline" size={20} color={Colors.textPrimary} />;
       default:
         return <Ionicons name="notifications-outline" size={20} color={Colors.textSecondary} />;
     }

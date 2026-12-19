@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlatList, Modal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '@/components/navigation/Header';
+import { Avatar } from '@/components/ui/Avatar';
 import { PostComposerModal } from '@/components/modals/PostComposerModal';
 import { CommunityDraft, CommunityRecordComposer } from '@/features/home/components/CommunityRecordComposer';
 import { HomeFeedEntry, HomeFeedItem } from '@/features/home/components/HomeFeedItem';
@@ -28,31 +30,16 @@ import { v2FeedRepository, type V2FeedCursor, type V2FeedItem } from '@/services
 import { toV2HomeEntry } from '@/services/v2/content/v2FeedAdapter';
 import { runV2Diagnostics } from '@/services/v2/core/v2Diagnostics';
 import { V2ContentDraft, type V2CreateInput } from '@/services/v2/content/v2ContentWriteRepository';
+import { v2ProfileDirectoryRepository, type V2RecentDirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
+import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
+import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
+import { appAlert } from '@/utils/appAlert';
 
 type FeedFilter = 'All' | 'Posts' | 'Ideas' | 'Problems' | 'Builds' | 'Help Needed' | 'Services' | 'Polls';
 type FeedSource = 'ideas' | 'problems' | 'help' | 'posts' | 'services';
+type ShareRecipient = { id: string; name: string; avatar: string; college: string; branch: string };
 const SOURCES: FeedSource[] = ['ideas', 'problems', 'help', 'posts', 'services'];
 const PAGE_SIZE = 20;
-
-type FeaturedFilter = 'Trending' | 'Posts' | 'Ideas' | 'Problems' | 'Builds' | 'Help Needed' | 'Services' | 'Polls';
-
-const FEATURED_FILTERS: FeaturedFilter[] = ['Trending', 'Posts', 'Ideas', 'Problems', 'Builds', 'Help Needed', 'Services', 'Polls'];
-
-const CATEGORY_TILES: {
-  label: FeedFilter;
-  icon: React.ComponentProps<typeof Ionicons>['name'];
-  accent: string;
-  tint: string;
-}[] = [
-  { label: 'All', icon: 'compass-outline', accent: Colors.primary, tint: Colors.primarySubtle },
-  { label: 'Posts', icon: 'newspaper-outline', accent: Colors.accentCyan, tint: Colors.accentCyanSubtle },
-  { label: 'Ideas', icon: 'bulb-outline', accent: Colors.accentAmber, tint: Colors.accentAmberSubtle },
-  { label: 'Problems', icon: 'help-buoy-outline', accent: Colors.accentPurple, tint: Colors.accentPurpleSubtle },
-  { label: 'Builds', icon: 'code-slash-outline', accent: Colors.accentGreen, tint: Colors.accentGreenSubtle },
-  { label: 'Help Needed', icon: 'hand-left-outline', accent: '#EC9A88', tint: '#34211F' },
-  { label: 'Services', icon: 'briefcase-outline', accent: Colors.info, tint: Colors.infoSubtle },
-  { label: 'Polls', icon: 'stats-chart-outline', accent: '#D49BD7', tint: '#302334' },
-];
 
 function mergeUnique<T extends { id: string }>(previous: T[], next: T[], reset: boolean) {
   const rows = reset ? [] : previous;
@@ -77,9 +64,10 @@ export default function HomeScreen() {
   const v2Home = isV2Enabled('V2_HOME_FEED');
   const v2Ideas = isV2Enabled('V2_IDEA_HUB');
   const { session } = useAuth();
+  const insets = useSafeAreaInsets();
   const accountId = session?.user.id || null;
   const { width } = useWindowDimensions();
-  const { addCommunityPost, toggleLikePost, toggleSavePost, applyToCollaborate } = useApp();
+  const { addCommunityPost, deleteCommunityPost, toggleLikePost, toggleSavePost, applyToCollaborate } = useApp();
   const [ideas, setIdeas] = useState<StudentIdea[]>([]);
   const [problems, setProblems] = useState<StudentProblem[]>([]);
   const [helpRequests, setHelpRequests] = useState<StudentHelpRequest[]>([]);
@@ -88,8 +76,10 @@ export default function HomeScreen() {
   const [v2Items, setV2Items] = useState<V2FeedItem[]>([]);
   const [v2HasMore, setV2HasMore] = useState(true);
   const v2Cursor = useRef<V2FeedCursor | null>(null);
-  const [filter, setFilter] = useState<FeedFilter>('All');
-  const [featuredFilter, setFeaturedFilter] = useState<FeaturedFilter>('Trending');
+  const filter: FeedFilter = 'All';
+  const [newProfiles, setNewProfiles] = useState<V2RecentDirectoryProfile[]>([]);
+  const [newProfilesLoading, setNewProfilesLoading] = useState(true);
+  const [newProfilesError, setNewProfilesError] = useState('');
   const [sourceErrors, setSourceErrors] = useState<Partial<Record<FeedSource, string>>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -102,9 +92,14 @@ export default function HomeScreen() {
   const [collaborationPost, setCollaborationPost] = useState<CommunityPost | null>(null);
   const [collaborationNote, setCollaborationNote] = useState('');
   const [collaborationBusy, setCollaborationBusy] = useState(false);
+  const [sharingEntry, setSharingEntry] = useState<HomeFeedEntry | null>(null);
+  const [shareRecipients, setShareRecipients] = useState<ShareRecipient[]>([]);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareError, setShareError] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
   const feedListRef = useRef<FlatList<HomeFeedEntry>>(null);
-  const discoveryHeaderHeight = useRef(0);
   const requestVersion = useRef(0);
+  const newProfilesRequestVersion = useRef(0);
   const loadingMoreRef = useRef(false);
   const offsets = useRef<Record<FeedSource, number>>({ ideas: 0, problems: 0, help: 0, posts: 0, services: 0 });
   const canLoadMore = useRef<Record<FeedSource, boolean>>({ ideas: true, problems: true, help: true, posts: true, services: true });
@@ -113,6 +108,39 @@ export default function HomeScreen() {
   const loadedUser = useRef<string | null>(null);
   const diagnosticsStarted = useRef(false);
   const v2Draft = useRef(new V2ContentDraft());
+  const sharingEntryId = sharingEntry?.id;
+
+  useEffect(() => {
+    if (!sharingEntryId || !session?.user.id) return;
+    let active = true;
+    void (async () => {
+      const { data, error } = await v2ReadRepository.schema().from('follows')
+        .select('following_id,created_at')
+        .eq('follower_id', session.user.id)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      const followingIds = (data || []).map((row) => row.following_id);
+      const profiles = await v2ProfileDirectoryRepository.byAuthIds(followingIds);
+      const recipients = followingIds.flatMap((id): ShareRecipient[] => {
+        const profile = profiles.get(id);
+        if (!profile) return [];
+        return [{
+          id,
+          name: [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ') || 'STUDOS student',
+          avatar: profile.avatar_url || '',
+          college: profile.college || '',
+          branch: profile.branch || '',
+        }];
+      });
+      if (active) setShareRecipients(recipients);
+    })().catch((cause) => {
+      if (active) setShareError(cause instanceof Error ? cause.message : 'Following students could not be loaded.');
+    }).finally(() => {
+      if (active) setShareLoading(false);
+    });
+    return () => { active = false; };
+  }, [sharingEntryId, session?.user.id]);
 
   const publishV2 = async (input: V2CreateInput) => {
     const id = await v2Draft.current.submit(input);
@@ -120,11 +148,11 @@ export default function HomeScreen() {
       const refreshed = await loadPage(true);
       const published = await v2FeedRepository.detail(id);
       if (published) setV2Items((items) => [published, ...items.filter((item) => item.content.id !== id)]);
-      else Alert.alert('Published', 'The content was published, but it is not visible in the current feed. Refresh or check its visibility.');
-      if (refreshed === false) Alert.alert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
+      else appAlert('Published', 'The content was published, but it is not visible in the current feed. Refresh or check its visibility.');
+      if (refreshed === false) appAlert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
       if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: refreshed === false ? 'failed' : published ? 'loaded' : 'not-visible', legacyWriteAttempts: 0 });
     } catch {
-      Alert.alert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
+      appAlert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
       if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: 'failed', legacyWriteAttempts: 0 });
     }
     return id;
@@ -236,6 +264,33 @@ export default function HomeScreen() {
     }
   }, [accountId, filter, v2Home, v2HasMore]);
 
+  const loadNewProfiles = useCallback(async () => {
+    if (!accountId) return;
+    const version = ++newProfilesRequestVersion.current;
+    try {
+      const recent = await v2ProfileDirectoryRepository.recent(8, accountId);
+      if (version !== newProfilesRequestVersion.current) return;
+      setNewProfiles(recent);
+      setNewProfilesError('');
+    } catch (cause) {
+      if (version === newProfilesRequestVersion.current) {
+        setNewProfilesError(cause instanceof Error ? cause.message : 'New profiles could not be loaded.');
+      }
+    } finally {
+      if (version === newProfilesRequestVersion.current) setNewProfilesLoading(false);
+    }
+  }, [accountId]);
+
+  useFocusEffect(useCallback(() => {
+    if (!accountId) return;
+    void loadNewProfiles();
+    const timer = setInterval(() => { void loadNewProfiles(); }, 30_000);
+    return () => {
+      clearInterval(timer);
+      newProfilesRequestVersion.current += 1;
+    };
+  }, [accountId, loadNewProfiles]));
+
   useFocusEffect(useCallback(() => {
     if (!lastLoaded.current || loadedFilter.current !== filter || loadedUser.current !== accountId || Date.now() - lastLoaded.current > 30_000) void loadPage(true);
   }, [accountId, filter, loadPage]));
@@ -275,57 +330,80 @@ export default function HomeScreen() {
     }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   }, [filter, ideas, problems, helpRequests, posts, services, v2Home, v2Items]);
 
-  const discoveryEntries = useMemo<HomeFeedEntry[]>(() => {
-    if (v2Home) {
-      return v2Items.map(toV2HomeEntry).filter((entry) => {
-        if (entry.kind !== 'post') return true;
-        return entry.data.type !== 'study_material';
-      });
-    }
-    const rows: HomeFeedEntry[] = [
-      ...ideas.map((data) => ({ kind: 'idea' as const, id: data.id, createdAt: data.createdAt, data })),
-      ...problems.map((data) => ({ kind: 'problem' as const, id: data.id, createdAt: data.createdAt, data })),
-      ...helpRequests.map((data) => ({ kind: 'help' as const, id: data.id, createdAt: data.createdAt, data })),
-      ...posts.map((data) => ({ kind: 'post' as const, id: data.id, createdAt: data.createdAt, data })),
-      ...services.map((data) => ({ kind: 'service' as const, id: data.id, createdAt: data.createdAt || '', data })),
-    ];
-    const seen = new Set<string>();
-    return rows.filter((row) => {
-      if (row.kind === 'post' && row.data.type === 'study_material') return false;
-      const key = `${row.kind}:${row.id}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [ideas, problems, helpRequests, posts, services, v2Home, v2Items]);
-
-  const featuredEntries = useMemo(() => {
-    const matching = discoveryEntries.filter((entry) => {
-      if (featuredFilter === 'Trending') return true;
-      const category = homeEntryCategory(entry);
-      return category === (featuredFilter === 'Builds' ? 'Builds' : featuredFilter === 'Help Needed' ? 'Help Needed' : featuredFilter);
-    });
-    return [...matching].sort((a, b) => {
-      if (featuredFilter === 'Trending') {
-        const scoreDiff = homeEntryEngagementScore(b) - homeEntryEngagementScore(a);
-        if (scoreDiff !== 0) return scoreDiff;
-      }
-      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
-    }).slice(0, 12);
-  }, [discoveryEntries, featuredFilter]);
-
   const anyMore = v2Home ? v2HasMore : SOURCES.some((source) => sourceMatchesFilter(source, filter) && sourceHasMore[source]);
-  const retryLoad = () => { setRefreshing(true); void loadPage(true); };
-  const refresh = () => { setRefreshing(true); void loadPage(true); };
+  const retryLoad = () => { setRefreshing(true); void loadPage(true); void loadNewProfiles(); };
+  const refresh = () => { setRefreshing(true); void loadPage(true); void loadNewProfiles(); };
+  const retryNewProfiles = () => { setNewProfilesLoading(true); setNewProfilesError(''); void loadNewProfiles(); };
   const loadMore = () => { if (anyMore && !loadingMoreRef.current) void loadPage(false); };
   const requireAuth = (message: string) => {
     if (session?.user.id) return true;
-    Alert.alert('Sign in required', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
+    appAlert('Sign in required', message, [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign in', onPress: () => router.push('/login' as never) }]);
     return false;
+  };
+  const addFeedComment = async (entry: HomeFeedEntry, text: string) => {
+    if (entry.kind !== 'post') return null;
+    if (!requireAuth('Sign in to comment on posts.')) return null;
+    const post = entry.data;
+    const contentId = await postService.resolveContentId(post.id);
+    const comment = await postService.addComment(contentId, text);
+    notifyV2CommentChanged(contentId);
+    if (!v2Home) setPosts((rows) => rows.map((row) => row.id === post.id ? { ...row, commentsCount: (row.commentsCount || 0) + 1 } : row));
+    return comment;
+  };
+  const shareMessage = (entry: HomeFeedEntry) => {
+    const title = entry.kind === 'idea' ? entry.data.title
+      : entry.kind === 'post' ? entry.data.title
+        : entry.kind === 'problem' || entry.kind === 'help' ? entry.data.title
+          : entry.data.title;
+    const description = entry.kind === 'idea' ? entry.data.description
+      : entry.kind === 'post' ? entry.data.content
+        : entry.kind === 'problem' || entry.kind === 'help' ? entry.data.description
+          : entry.data.description;
+    const route = entry.kind === 'idea' ? `ideahub/${entry.id}`
+      : entry.kind === 'post' ? `post/${entry.id}`
+        : entry.kind === 'service' ? `service/${entry.id}`
+          : `community/${entry.kind}/${entry.id}`;
+    return `${title}\n\n${description}\n\n${ExpoLinking.createURL(route)}`;
+  };
+  const shareWithEveryone = async () => {
+    if (!sharingEntry || shareBusy) return;
+    setShareBusy(true);
+    setShareError('');
+    try {
+      await Share.share({ message: shareMessage(sharingEntry) });
+      setSharingEntry(null);
+    } catch (cause) {
+      setShareError(cause instanceof Error ? cause.message : 'The share sheet could not be opened.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+  const shareWithFollowing = async (recipient: ShareRecipient) => {
+    if (!sharingEntry || shareBusy) return;
+    setShareBusy(true);
+    setShareError('');
+    const message = shareMessage(sharingEntry);
+    try {
+      const result = await chatService.startOrRequest(recipient.id, message);
+      if (result.kind === 'conversation') {
+        await chatService.sendMessage(result.conversationId, message);
+        setSharingEntry(null);
+        router.push({ pathname: '/chat/[id]', params: { id: result.conversationId } } as never);
+      } else if (result.kind === 'request') {
+        setSharingEntry(null);
+        appAlert('Post shared', 'The post was sent as your message request. They need to accept the request before you can chat.');
+      } else {
+        setShareError('A message request is already pending. You can share the post once the request is accepted.');
+      }
+    } catch (cause) {
+      setShareError(cause instanceof Error ? cause.message : 'The post could not be sent. Please try again.');
+    } finally {
+      setShareBusy(false);
+    }
   };
 
   const onIdeaAction = async (idea: StudentIdea, action: 'spark' | 'save') => {
-    if (v2Ideas) { Alert.alert('Read-only preview', 'Idea reactions and bookmarks are not enabled during Phase 5D.'); return; }
+    if (v2Ideas) { appAlert('Read-only preview', 'Idea reactions and bookmarks are not enabled during Phase 5D.'); return; }
     if (!requireAuth(action === 'spark' ? 'Sign in to Spark ideas.' : 'Sign in to save ideas.')) return;
     const busy = `${action}:${idea.id}`;
     if (busyAction) return;
@@ -342,7 +420,7 @@ export default function HomeScreen() {
         const active = await trace.request(() => toggleIdeaSave(idea.id, session?.user.id));
         setIdeas((rows) => rows.map((row) => row.id === idea.id ? { ...row, isSavedByViewer: active } : row));
       }
-    } catch (cause) { setIdeas((rows) => rows.map((row) => row.id === idea.id ? idea : row)); Alert.alert('Could not update idea', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setIdeas((rows) => rows.map((row) => row.id === idea.id ? idea : row)); appAlert('Could not update idea', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); trace.finish(); }
   };
 
@@ -359,8 +437,25 @@ export default function HomeScreen() {
     try { if (action === 'like') await toggleLikePost(post.id); else await toggleSavePost(post.id); }
     catch (cause) {
       setPosts((rows) => rows.map((row) => row.id === post.id ? { ...row, isLiked: oldLiked, isSaved: oldSaved, likesCount: post.likesCount } : row));
-      Alert.alert('Could not update post', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not update post', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setBusyAction(null); }
+  };
+
+  const deleteFeedPost = (post: CommunityPost) => {
+    if (!requireAuth('Sign in to delete your post.')) return;
+    if (post.author.id !== accountId) {
+      appAlert('Cannot delete post', 'You can only delete your own posts.');
+      return;
+    }
+    if (busyAction) return;
+    setBusyAction(`delete:${post.id}`);
+    void postService.resolveContentId(post.id).then(async (contentId) => {
+      await deleteCommunityPost(contentId);
+      setPosts((rows) => rows.filter((row) => row.id !== post.id && row.id !== contentId));
+      setV2Items((rows) => rows.filter((row) => row.content.id !== contentId));
+    }).catch((cause) => {
+      appAlert('Could not delete post', cause instanceof Error ? cause.message : 'Please try again.');
+    }).finally(() => setBusyAction(null));
   };
 
   const onServiceSave = async (service: StudentService) => {
@@ -369,7 +464,7 @@ export default function HomeScreen() {
     setBusyAction(`save:${service.id}`);
     setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: !previous } : row));
     try { const saved = await studentServicesService.toggleSaved(service.id, service.source || 'legacy'); setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: saved } : row)); }
-    catch (cause) { setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: previous } : row)); Alert.alert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { setServices((rows) => rows.map((row) => row.id === service.id ? { ...row, isSavedByViewer: previous } : row)); appAlert('Could not save service', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -382,7 +477,7 @@ export default function HomeScreen() {
     try {
       const active = await trace.request(() => problemInteractionService.toggleVote(problem.id));
       if (active !== !wasUpvoted) setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row));
-    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); Alert.alert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); appAlert('Could not upvote problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); trace.finish(); }
   };
 
@@ -393,7 +488,7 @@ export default function HomeScreen() {
     try {
       const active = await problemInteractionService.toggleSaved(problem.id);
       setProblems((rows) => rows.map((row) => row.id === problem.id ? { ...row, engagement: { voteCount: row.engagement?.voteCount || 0, hasUpvoted: Boolean(row.engagement?.hasUpvoted), suggestionCount: row.engagement?.suggestionCount || 0, isSaved: active } } : row));
-    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); Alert.alert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setProblems((rows) => rows.map((row) => row.id === problem.id ? problem : row)); appAlert('Could not save problem', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -404,21 +499,21 @@ export default function HomeScreen() {
     try {
       const active = await studentCommunityService.toggleHelpSaved(help.id);
       setHelpRequests((rows) => rows.map((row) => row.id === help.id ? { ...row, isSavedByViewer: active } : row));
-    } catch (cause) { setHelpRequests((rows) => rows.map((row) => row.id === help.id ? help : row)); Alert.alert('Could not save help request', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { setHelpRequests((rows) => rows.map((row) => row.id === help.id ? help : row)); appAlert('Could not save help request', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
   const offerHelp = async (help: StudentHelpRequest) => {
     if (!requireAuth('Sign in to offer help.') || busyAction) return;
-    if (help.authorId === session?.user.id) { Alert.alert('Your help request', 'You cannot offer help to yourself.'); return; }
+    if (help.authorId === session?.user.id) { appAlert('Your help request', 'You cannot offer help to yourself.'); return; }
     setBusyAction(`offer:${help.id}`);
     try {
       const result = await chatService.startOrRequest(help.authorId, `Hi, I can help with your request: ${help.title}.`);
       if (result.kind === 'conversation') router.push({ pathname: '/chat/[id]', params: { id: result.conversationId } } as never);
-      else if (result.kind === 'pending') Alert.alert('Request pending', 'A message request is already pending for this student.');
-      else Alert.alert('Offer sent', 'Your message request is pending.');
+      else if (result.kind === 'pending') appAlert('Request pending', 'A message request is already pending for this student.');
+      else appAlert('Offer sent', 'Your message request is pending.');
     }
-    catch (cause) { Alert.alert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
@@ -427,16 +522,16 @@ export default function HomeScreen() {
     if (service.provider.id === session?.user.id) return;
     setBusyAction(`contact:${service.id}`);
     try { router.push({ pathname: '/messages', params: { recipient: service.provider.id, intro: `Hi, I’m interested in your service: ${service.title}.` } }); }
-    catch (cause) { Alert.alert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
 
   const manageService = (service: StudentService) => {
-    if (service.source !== 'v2') { Alert.alert('Management unavailable', 'Historical V1 services remain readable. Their records are not changed from this app.'); return; }
-    Alert.alert('Manage service', service.title, [
+    if (service.source !== 'v2') { appAlert('Management unavailable', 'Historical V1 services remain readable. Their records are not changed from this app.'); return; }
+    appAlert('Manage service', service.title, [
     { text: 'Edit', onPress: () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: service.id } } as never) },
-    { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete service?', 'This removes your service from Connect.', [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(service.id, service.source || 'legacy'); setServices((rows) => rows.filter((row) => row.id !== service.id)); } catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
+    { text: 'Delete', style: 'destructive', onPress: () => appAlert('Delete service?', 'This removes your service from Connect.', [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(service.id, service.source || 'legacy'); setServices((rows) => rows.filter((row) => row.id !== service.id)); } catch (cause) { appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
     ]) },
     { text: 'Cancel', style: 'cancel' },
     ]);
@@ -448,9 +543,9 @@ export default function HomeScreen() {
     setCollaborationBusy(true);
     try {
       const result = await applyToCollaborate(collaborationPost.id, collaborationNote.trim());
-      Alert.alert(result.success ? 'Request sent' : 'Request not sent', result.message);
+      appAlert(result.success ? 'Request sent' : 'Request not sent', result.message);
       if (result.success) { setCollaborationPost(null); setCollaborationNote(''); }
-    } catch (cause) { Alert.alert('Could not send request', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Could not send request', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setCollaborationBusy(false); }
   };
 
@@ -481,7 +576,7 @@ export default function HomeScreen() {
           ? { context: draft.context || null, expected_outcome: draft.expectedSolution || null }
           : { help_type: draft.helpType || 'general' },
         tags: draft.tags, skills: draft.skillsNeeded,
-        skillRelationship: 'required', links: draft.attachments,
+        skillRelationship: 'required', links: draft.attachments, mediaAssets: draft.mediaAssets,
       });
       return;
     }
@@ -510,6 +605,7 @@ export default function HomeScreen() {
         categoryId: draft.category?.trim() || '',
         priceFrom: parseServicePrice(priceText),
         visibility: draft.visibility || 'public',
+        mediaAssets: draft.mediaAssets,
       });
       if (created.visibility === 'public') setServices((rows) => mergeUnique(rows, [created], false));
       return;
@@ -535,7 +631,7 @@ export default function HomeScreen() {
         details, tags: draft.tags,
         skills: draft.skills,
         skillRelationship: kind === 'idea' || kind === 'project' ? 'required' : 'used',
-        links: draft.links,
+        links: draft.links, mediaAssets: draft.mediaAssets,
       });
       return;
     }
@@ -552,7 +648,7 @@ export default function HomeScreen() {
         rolesNeeded: draft.rolesNeeded,
         links: draft.links,
         collaborationOpen: true,
-        visibility: draft.visibility || 'public',
+        visibility: draft.visibility || 'public', mediaAssets: draft.mediaAssets,
       });
       if (created.visibility === 'public') setIdeas((rows) => mergeUnique(rows, [created], false));
       return;
@@ -571,6 +667,10 @@ export default function HomeScreen() {
     onSaveIdea={!v2Home && !v2Ideas && item.kind === 'idea' ? () => void onIdeaAction(item.data, 'save') : undefined}
     onLike={!v2Home && item.kind === 'post' ? () => void onPostAction(item.data, 'like') : undefined}
     onSavePost={!v2Home && item.kind === 'post' ? () => void onPostAction(item.data, 'save') : undefined}
+    onDeletePost={item.kind === 'post' && item.data.author.id === accountId ? () => deleteFeedPost(item.data) : undefined}
+    canDeletePost={item.kind === 'post' && item.data.author.id === accountId}
+    onAddComment={item.kind === 'post' ? addFeedComment : undefined}
+    onShare={() => { setShareRecipients([]); setShareLoading(true); setShareError(''); setSharingEntry(item); }}
     onCollaborate={!v2Home && item.kind === 'post' ? () => { setCollaborationPost(item.data); setCollaborationNote(''); } : undefined}
     onVoteProblem={!v2Home && item.kind === 'problem' ? () => void onProblemVote(item.data) : undefined}
     onDiscussProblem={!v2Home && item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, discussion: '1' } } as never) : undefined}
@@ -586,94 +686,51 @@ export default function HomeScreen() {
   />;
 
   const visibleErrors = Object.entries(sourceErrors).filter(([source]) => v2Home || filter === 'All' || sourceMatchesFilter(source as FeedSource, filter));
-  const columns = 3;
-  const discoveryGap = 8;
-  const discoveryWidth = Math.min(width - 32, 420);
-  const tileWidth = (discoveryWidth - (discoveryGap * (columns - 1))) / columns;
-  const featuredCardWidth = width >= 840 ? 248 : Math.min(248, width - 72);
-
   const listHeader = <View
-    onLayout={(event) => { discoveryHeaderHeight.current = event.nativeEvent.layout.height; }}
     style={[styles.discoveryHeader, { maxWidth: Math.min(width, 452) }]}
   >
-    <View style={styles.discoveryTopRow}>
-      <Text style={styles.discoveryTitle}>Explore</Text>
-      <View style={styles.headerActions}>
-        {isV2Enabled('V2_TOOLKIT') ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open Student Toolkit" onPress={() => router.push('/toolkit' as never)} style={styles.headerAction}><Ionicons name="grid-outline" size={18} color={Colors.textSecondary}/></TouchableOpacity> : null}
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create content" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.headerAction}><Ionicons name="add" size={20} color={Colors.primary}/></TouchableOpacity>
-      </View>
-    </View>
-
-    <View style={[styles.categoryGrid, { width: discoveryWidth, columnGap: discoveryGap, rowGap: discoveryGap }]}>
-      {CATEGORY_TILES.map((tile) => {
-        const selected = filter === tile.label;
-        return <Pressable
-          key={tile.label}
-          accessibilityRole="button"
-          accessibilityState={{ selected }}
-          accessibilityLabel={`Filter feed by ${tile.label}`}
-          onPress={() => {
-            setFilter(tile.label);
-            feedListRef.current?.scrollToOffset({ offset: discoveryHeaderHeight.current, animated: true });
-          }}
-          style={[styles.categoryTile, { width: tileWidth, backgroundColor: selected ? tile.tint : Colors.surface }, selected && { borderColor: tile.accent }]}
-        >
-          <View style={[styles.categoryIcon, { backgroundColor: tile.tint }]}>
-            <Ionicons name={tile.icon} size={22} color={tile.accent}/>
-          </View>
-          <Text numberOfLines={2} style={[styles.categoryName, selected && { color: tile.accent }]}>{tile.label}</Text>
-        </Pressable>;
-      })}
-    </View>
-
-    <View style={styles.featuredSection}>
-      <View style={styles.sectionHeading}>
-        <View>
-          <Text style={styles.sectionTitle}>Featured</Text>
-          <Text style={styles.sectionSubtitle}>Discover what students are creating.</Text>
+    <View style={styles.newPeopleSection}>
+      <View style={styles.newPeopleHeading}>
+        <View style={styles.newPeopleHeadingCopy}>
+          <Text style={styles.sectionTitle}>New on Studos</Text>
+          <Text style={styles.sectionSubtitle}>Discover people joining your community</Text>
+        </View>
+        <View style={styles.headerActions}>
+          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/search' as never)} style={styles.seeAllButton}>
+            <Text style={styles.seeAllText}>See all →</Text>
+          </TouchableOpacity>
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.featuredFilters} style={styles.featuredFiltersScroll}>
-        {FEATURED_FILTERS.map((item) => <Pressable
-          key={item}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: featuredFilter === item }}
-          onPress={() => setFeaturedFilter(item)}
-          style={[styles.featuredFilter, featuredFilter === item && styles.featuredFilterSelected]}
-        >
-          <Text style={[styles.featuredFilterText, featuredFilter === item && styles.featuredFilterTextSelected]}>{item}</Text>
-        </Pressable>)}
-      </ScrollView>
-      {featuredEntries.length ? <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        decelerationRate="fast"
-        snapToInterval={featuredCardWidth + 10}
-        snapToAlignment="start"
-        disableIntervalMomentum
-        contentContainerStyle={styles.featuredCarousel}
-        style={styles.featuredCarouselScroll}
-      >
-        {featuredEntries.map((entry) => <FeaturedContentCard key={`${entry.kind}:${entry.id}`} entry={entry} width={featuredCardWidth} onOpen={() => openEntry(entry)}/>)}
-      </ScrollView> : <View style={styles.featuredEmpty}><Ionicons name="newspaper-outline" size={22} color={Colors.textMuted}/><Text style={styles.featuredEmptyText}>No featured content in this category yet.</Text></View>}
+      {!accountId ? <Text style={styles.newPeopleStatus}>Sign in to discover students.</Text>
+        : newProfilesLoading && !newProfiles.length ? <Text style={styles.newPeopleStatus}>Finding new students…</Text>
+          : newProfiles.length ? <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.newProfileRail} style={styles.newProfileScroll}>
+              {newProfiles.map((profile) => {
+                const name = [profile.first_name, profile.middle_name, profile.last_name].filter(Boolean).join(' ') || 'STUDOS student';
+                return <Pressable
+                  key={profile.auth_user_id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${name}'s profile`}
+                  onPress={() => router.push(studentProfileRoute({ type: 'real', id: profile.auth_user_id }) as never)}
+                  style={styles.newProfileCard}
+                >
+                  <View style={styles.newProfileAvatarSlot}>
+                    <Avatar uri={profile.avatar_url || undefined} name={name} size={50}/>
+                  </View>
+                  <View style={styles.newProfileNameSlot}>
+                    <Text numberOfLines={2} style={styles.newProfileName}>{name}</Text>
+                  </View>
+                </Pressable>;
+              })}
+            </ScrollView>
+            {newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles}><Text style={styles.newPeopleError}>Could not refresh new profiles · Tap to retry</Text></TouchableOpacity> : null}
+          </> : newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles} style={styles.newPeopleStatusButton}><Text style={styles.newPeopleError}>Could not load new profiles · Tap to retry</Text></TouchableOpacity>
+            : <Text style={styles.newPeopleStatus}>No new profiles to show yet.</Text>}
     </View>
-
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Open Student Toolkit"
-      onPress={() => router.push('/toolkit' as never)}
-      style={({ pressed }) => [styles.exploreMore, pressed && styles.exploreMorePressed]}
-    >
-      <View>
-        <Text style={styles.sectionTitle}>Explore More</Text>
-        <Text style={styles.sectionSubtitle}>More ways to discover STUDOS are coming soon.</Text>
-      </View>
-      <View style={styles.exploreIcon}><Ionicons name="grid-outline" size={17} color={Colors.textMuted}/></View>
-    </Pressable>
   </View>;
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
-    <Header hideGreeting searchPosition="right" brandAlignment="left" />
+    <Header hideGreeting searchPosition="right" brandAlignment="center" />
     <FlatList
       ref={feedListRef}
       data={entries}
@@ -693,33 +750,76 @@ export default function HomeScreen() {
       ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldn’t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
       ListFooterComponent={loading ? <View /> : loadingMore ? <FeedLoadingState/> : visibleErrors.length > 0 && entries.length > 0 ? <TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.partialError}><Text style={styles.partialErrorText}>{`${visibleErrors.map(([source]) => source === 'help' ? 'Help Needed' : source[0].toUpperCase() + source.slice(1)).join(', ')} could not refresh. Showing previously loaded items · Retry`}</Text></TouchableOpacity> : anyMore ? <View style={styles.footerSpace}/> : <View style={styles.footerSpace}/>}
     />
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel="Create content"
+      onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)}
+      style={[styles.createFab, { bottom: Math.max(insets.bottom, 12) + 76 }]}
+    >
+      <Ionicons name="add" size={25} color={Colors.primary}/>
+    </TouchableOpacity>
 
     <Modal visible={composerChoiceOpen} transparent animationType="slide" onRequestClose={() => setComposerChoiceOpen(false)}>
-      <Pressable style={styles.modalScrim} onPress={() => setComposerChoiceOpen(false)}><Pressable style={styles.choiceSheet} onPress={(event) => event.stopPropagation()}>
-        <ScrollView keyboardShouldPersistTaps="handled">
-        <Text style={styles.sheetTitle}>Create</Text>
-        <CreateOption label="Story" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
-        <CreateOption label="Achievement" icon="ribbon-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('achievement'); }}/>
-        <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); if (v2Home) setComposerChoice('idea'); else router.push('/ideahub/submit' as never); }}/>
-        <CreateOption label="Problem" icon="help-circle-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('problem'); }}/>
-        <CreateOption label="Build" icon="construct-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('project'); }}/>
-        <CreateOption label="Help Needed" icon="hand-right-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('help'); }}/>
-        <CreateOption label="Service" icon="briefcase-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('service'); }}/>
-        <CreateOption label="Poll" icon="stats-chart-outline" onPress={() => { setComposerChoiceOpen(false); router.push('/poll/create' as never); }}/>
-        <TouchableOpacity accessibilityRole="button" style={styles.cancel} onPress={() => setComposerChoiceOpen(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
-        </ScrollView>
-      </Pressable></Pressable>
+      <View style={styles.modalScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss create menu" style={StyleSheet.absoluteFill} onPress={() => setComposerChoiceOpen(false)} />
+        <View style={styles.choiceSheet}>
+          <ScrollView keyboardShouldPersistTaps="handled">
+          <Text style={styles.sheetTitle}>Create</Text>
+          <CreateOption label="Story" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
+          <CreateOption label="Achievement" icon="ribbon-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('achievement'); }}/>
+          <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); if (v2Home) setComposerChoice('idea'); else router.push('/ideahub/submit' as never); }}/>
+          <CreateOption label="Problem" icon="help-circle-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('problem'); }}/>
+          <CreateOption label="Build" icon="construct-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('project'); }}/>
+          <CreateOption label="Help Needed" icon="hand-right-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('help'); }}/>
+          <CreateOption label="Service" icon="briefcase-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('service'); }}/>
+          <CreateOption label="Poll" icon="stats-chart-outline" onPress={() => { setComposerChoiceOpen(false); router.push('/poll/create' as never); }}/>
+          <TouchableOpacity accessibilityRole="button" style={styles.cancel} onPress={() => setComposerChoiceOpen(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+          </ScrollView>
+        </View>
+      </View>
     </Modal>
     {composerChoice ? <PostComposerModal key={composerChoice} visible initialType={composerChoice} allowedTypes={[composerChoice]} v2RolesUnavailable={v2Home} onClose={() => setComposerChoice(null)} onSubmit={submitPost} /> : null}
     {communityForm ? <CommunityRecordComposer key={communityForm} visible kind={communityForm} onClose={() => setCommunityForm(null)} onSubmit={submitCommunityRecord} /> : null}
     <Modal visible={Boolean(collaborationPost)} transparent animationType="fade" onRequestClose={() => setCollaborationPost(null)}>
-      <Pressable style={styles.modalScrim} onPress={() => setCollaborationPost(null)}><Pressable style={styles.collaborationSheet} onPress={(event) => event.stopPropagation()}>
-        <Text style={styles.sheetTitle}>Request to collaborate</Text>
-        <Text style={styles.emptyText}>{collaborationPost?.title}</Text>
-        <TextInput accessibilityLabel="Collaboration request message" value={collaborationNote} onChangeText={setCollaborationNote} placeholder="Introduce yourself and what you can contribute" placeholderTextColor={Colors.textMuted} multiline maxLength={600} style={styles.collaborationInput}/>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: collaborationBusy || !collaborationNote.trim() }} disabled={collaborationBusy || !collaborationNote.trim()} onPress={() => void submitCollaborationRequest()} style={styles.sendRequest}><Text style={styles.sendRequestText}>{collaborationBusy ? 'Sending…' : 'Send request'}</Text></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setCollaborationPost(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
-      </Pressable></Pressable>
+      <View style={styles.modalScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss collaboration request dialog" style={StyleSheet.absoluteFill} onPress={() => setCollaborationPost(null)} />
+        <View style={styles.collaborationSheet}>
+          <Text style={styles.sheetTitle}>Request to collaborate</Text>
+          <Text style={styles.emptyText}>{collaborationPost?.title}</Text>
+          <TextInput accessibilityLabel="Collaboration request message" value={collaborationNote} onChangeText={setCollaborationNote} placeholder="Introduce yourself and what you can contribute" placeholderTextColor={Colors.textMuted} multiline maxLength={600} style={styles.collaborationInput}/>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: collaborationBusy || !collaborationNote.trim() }} disabled={collaborationBusy || !collaborationNote.trim()} onPress={() => void submitCollaborationRequest()} style={styles.sendRequest}><Text style={styles.sendRequestText}>{collaborationBusy ? 'Sending…' : 'Send request'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setCollaborationPost(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+    <Modal visible={Boolean(sharingEntry)} transparent animationType="slide" onRequestClose={() => setSharingEntry(null)}>
+      <View style={styles.modalScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss share sheet" style={StyleSheet.absoluteFill} onPress={() => setSharingEntry(null)} />
+        <View style={styles.shareSheet}>
+          <Text style={styles.sheetTitle}>Share post</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithEveryone()} style={styles.shareEveryone}>
+            <View style={styles.shareEveryoneIcon}><Ionicons name="share-social-outline" size={18} color={Colors.primary}/></View>
+            <View style={styles.shareRecipientCopy}><Text style={styles.shareRecipientName}>Share with everyone</Text><Text style={styles.shareRecipientMeta}>Open your device’s share options</Text></View>
+            <Ionicons name="chevron-forward" size={18} color={Colors.textMuted}/>
+          </TouchableOpacity>
+          <Text style={styles.shareSectionTitle}>People you follow</Text>
+          {!session ? <Text style={styles.shareStatus}>Sign in to share directly with students you follow.</Text>
+            : shareLoading ? <Text style={styles.shareStatus}>Loading people you follow…</Text>
+              : shareError ? <Text accessibilityRole="alert" style={styles.shareError}>{shareError}</Text>
+                : shareRecipients.length ? <ScrollView style={styles.shareRecipientList} keyboardShouldPersistTaps="handled">
+                  {shareRecipients.map((recipient) => <TouchableOpacity key={recipient.id} accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithFollowing(recipient)} style={styles.shareRecipient}>
+                    <Avatar uri={recipient.avatar} name={recipient.name} size={38}/>
+                    <View style={styles.shareRecipientCopy}>
+                      <Text numberOfLines={1} style={styles.shareRecipientName}>{recipient.name}</Text>
+                      <Text numberOfLines={1} style={styles.shareRecipientMeta}>{[recipient.college, recipient.branch].filter(Boolean).join(' · ') || 'STUDOS student'}</Text>
+                    </View>
+                    <Ionicons name="paper-plane-outline" size={17} color={Colors.textMuted}/>
+                  </TouchableOpacity>)}
+                </ScrollView>
+                : <Text style={styles.shareStatus}>You’re not following any students yet.</Text>}
+          <TouchableOpacity accessibilityRole="button" onPress={() => setSharingEntry(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   </SafeAreaView>;
 }
@@ -728,151 +828,32 @@ function sourceMatchesFilter(source: FeedSource, filter: FeedFilter) {
   return filter === 'All' || (filter === 'Ideas' && source === 'ideas') || (filter === 'Posts' && source === 'posts') || (filter === 'Problems' && source === 'problems') || (filter === 'Help Needed' && source === 'help') || (filter === 'Services' && source === 'services') || (filter === 'Builds' && source === 'posts') || (filter === 'Polls' && source === 'posts');
 }
 
-function homeEntryCategory(entry: HomeFeedEntry): FeedFilter {
-  if (entry.kind === 'idea') return 'Ideas';
-  if (entry.kind === 'problem') return 'Problems';
-  if (entry.kind === 'help') return 'Help Needed';
-  if (entry.kind === 'service') return 'Services';
-  return postFilter(entry.data) || 'Posts';
-}
-
-function homeEntryEngagementScore(entry: HomeFeedEntry) {
-  if (entry.kind === 'idea') return entry.data.sparkCount || 0;
-  if (entry.kind === 'problem') return (entry.data.engagement?.voteCount || 0) + (entry.data.engagement?.suggestionCount || 0);
-  if (entry.kind === 'help') return entry.data.isSavedByViewer ? 1 : 0;
-  if (entry.kind === 'service') return entry.data.isSavedByViewer ? 1 : 0;
-  return (entry.data.likesCount || 0) + (entry.data.commentsCount || 0);
-}
-
-function featuredEntryDetails(entry: HomeFeedEntry) {
-  if (entry.kind === 'idea') return {
-    title: entry.data.title,
-    description: entry.data.description,
-    author: entry.data.author?.name || 'STUDOS member',
-    profile: [entry.data.author?.college, entry.data.author?.branch].filter(Boolean).join(' · '),
-  };
-  if (entry.kind === 'problem') return {
-    title: entry.data.title,
-    description: entry.data.description,
-    author: entry.data.author?.name || 'STUDOS member',
-    profile: [entry.data.author?.college, entry.data.author?.branch].filter(Boolean).join(' · '),
-  };
-  if (entry.kind === 'help') return {
-    title: entry.data.title,
-    description: entry.data.description,
-    author: entry.data.author?.name || 'STUDOS member',
-    profile: [entry.data.author?.college, entry.data.author?.branch].filter(Boolean).join(' · '),
-  };
-  if (entry.kind === 'service') return {
-    title: entry.data.title,
-    description: entry.data.description,
-    author: entry.data.provider?.name || 'STUDOS member',
-    profile: [entry.data.provider?.college, entry.data.provider?.branch || entry.data.provider?.degree].filter(Boolean).join(' · '),
-  };
-  return {
-    title: entry.data.title,
-    description: entry.data.content,
-    author: entry.data.author?.name || 'STUDOS member',
-    profile: [entry.data.author?.college, entry.data.author?.role].filter(Boolean).join(' · '),
-  };
-}
-
-function featuredEngagement(entry: HomeFeedEntry) {
-  const counts: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string }[] = [];
-  if (entry.kind === 'idea' && entry.data.sparkCount != null) counts.push({ icon: 'flash-outline', label: String(entry.data.sparkCount) });
-  if (entry.kind === 'problem') {
-    if (entry.data.engagement?.voteCount != null) counts.push({ icon: 'arrow-up-circle-outline', label: String(entry.data.engagement.voteCount) });
-    if (entry.data.engagement?.suggestionCount != null) counts.push({ icon: 'chatbubble-outline', label: String(entry.data.engagement.suggestionCount) });
-  }
-  if (entry.kind === 'post') {
-    if (entry.data.likesCount != null) counts.push({ icon: 'heart-outline', label: String(entry.data.likesCount) });
-    if (entry.data.commentsCount != null) counts.push({ icon: 'chatbubble-outline', label: String(entry.data.commentsCount) });
-  }
-  if (entry.kind === 'service' && entry.data.startingPrice != null) counts.push({ icon: 'pricetag-outline', label: `₹${entry.data.startingPrice.toLocaleString('en-IN')}` });
-  return counts.slice(0, 3);
-}
-
-function FeaturedContentCard({ entry, width, onOpen }: { entry: HomeFeedEntry; width: number; onOpen: () => void }) {
-  const category = homeEntryCategory(entry);
-  const tile = CATEGORY_TILES.find((item) => item.label === category) || CATEGORY_TILES[0];
-  const details = featuredEntryDetails(entry);
-  const engagement = featuredEngagement(entry);
-  return <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={`Open ${details.title || category}`}
-    onPress={onOpen}
-    style={[styles.featuredCard, { width, borderTopColor: tile.accent }]}
-  >
-    <View style={styles.featuredCardTop}>
-      <View style={[styles.featuredCategory, { backgroundColor: tile.tint }]}>
-        <Ionicons name={tile.icon} size={13} color={tile.accent}/>
-        <Text style={[styles.featuredCategoryText, { color: tile.accent }]}>{category}</Text>
-      </View>
-    </View>
-    <Text numberOfLines={2} style={styles.featuredCardTitle}>{details.title || 'Untitled'}</Text>
-    {details.description ? <Text numberOfLines={3} style={styles.featuredCardDescription}>{details.description}</Text> : null}
-    <View style={styles.featuredAuthor}>
-      <View style={[styles.featuredAvatar, { backgroundColor: tile.tint }]}><Text style={[styles.featuredAvatarText, { color: tile.accent }]}>{details.author.charAt(0).toUpperCase()}</Text></View>
-      <View style={styles.featuredAuthorCopy}>
-        <Text numberOfLines={1} style={styles.featuredAuthorName}>{details.author}</Text>
-        {details.profile ? <Text numberOfLines={1} style={styles.featuredAuthorMeta}>{details.profile}</Text> : null}
-      </View>
-    </View>
-    {engagement.length ? <View style={styles.featuredEngagement}>
-      {engagement.map((item, index) => <View key={`${item.icon}:${index}`} style={styles.featuredMetric}><Ionicons name={item.icon} size={14} color={Colors.textMuted}/><Text style={styles.featuredMetricText}>{item.label}</Text></View>)}
-    </View> : null}
-  </Pressable>;
-}
-
 function CreateOption({ label, icon, onPress }: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; onPress: () => void }) {
   return <TouchableOpacity accessibilityRole="button" onPress={onPress} style={styles.createOption}><Ionicons name={icon} size={18} color={Colors.textMuted}/><Text style={styles.createOptionText}>{label}</Text><Ionicons name="chevron-forward" size={16} color={Colors.textMuted}/></TouchableOpacity>;
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  feedContent: { paddingBottom: 20, flexGrow: 1 },
-  discoveryHeader: { width: '100%', alignSelf: 'center', backgroundColor: Colors.background, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
-  discoveryTopRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingTop: 4 },
-  discoveryTitle: { color: Colors.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: Typography.semiBold },
-  discoveryTitleAccent: { color: Colors.primary },
+  feedContent: { paddingBottom: 112, flexGrow: 1 },
+  discoveryHeader: { width: '100%', alignSelf: 'center', backgroundColor: Colors.background, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center' },
-  categoryTile: { height: 78, borderRadius: 14, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  categoryIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  categoryName: { color: Colors.textPrimary, fontSize: 11, lineHeight: 14, fontWeight: Typography.semiBold, textAlign: 'center' },
-  featuredSection: { marginTop: 22, marginHorizontal: -16, paddingTop: 4 },
-  sectionHeading: { minHeight: 48, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingHorizontal: 16 },
+  seeAllButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
+  seeAllText: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },
+  createFab: { position: 'absolute', right: 18, bottom: 18, width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 26, backgroundColor: Colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border, elevation: 5, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  newPeopleSection: { marginHorizontal: -16 },
+  newPeopleHeading: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
+  newPeopleHeadingCopy: { flex: 1, minWidth: 0 },
   sectionTitle: { color: Colors.textPrimary, fontSize: 18, lineHeight: 24, fontWeight: Typography.semiBold },
-  sectionSubtitle: { color: Colors.textMuted, fontSize: 12, lineHeight: 17, marginTop: 2 },
-  featuredFiltersScroll: { marginTop: 8 },
-  featuredFilters: { gap: 7, paddingHorizontal: 16, paddingBottom: 10 },
-  featuredFilter: { minHeight: 34, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderRadius: 17, backgroundColor: Colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border },
-  featuredFilterSelected: { backgroundColor: Colors.primarySubtle, borderColor: Colors.primaryBorder },
-  featuredFilterText: { color: Colors.textMuted, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
-  featuredFilterTextSelected: { color: Colors.primary, fontWeight: Typography.semiBold },
-  featuredCarouselScroll: {},
-  featuredCarousel: { gap: 10, paddingHorizontal: 16, paddingBottom: 4 },
-  featuredCard: { height: 228, borderTopWidth: 3, borderRadius: 16, backgroundColor: Colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.cardBorder, padding: 12 },
-  featuredCardTop: { minHeight: 26, flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  featuredCategory: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius: 12 },
-  featuredCategoryText: { fontSize: 11, lineHeight: 14, fontWeight: Typography.semiBold },
-  featuredCardTitle: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
-  featuredCardDescription: { minHeight: 36, color: Colors.textMuted, fontSize: 12, lineHeight: 18, marginTop: 6 },
-  featuredAuthor: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 'auto' },
-  featuredAvatar: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  featuredAvatarText: { fontSize: 13, fontWeight: Typography.semiBold },
-  featuredAuthorCopy: { flex: 1, minWidth: 0 },
-  featuredAuthorName: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
-  featuredAuthorMeta: { color: Colors.textSubtle, fontSize: 10, lineHeight: 14 },
-  featuredEngagement: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.divider, paddingTop: 8 },
-  featuredMetric: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  featuredMetricText: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 },
-  featuredEmpty: { height: 96, marginHorizontal: 16, borderRadius: 14, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  featuredEmptyText: { color: Colors.textMuted, fontSize: 12 },
-  exploreMore: { minHeight: 72, marginTop: 20, marginBottom: 4, borderRadius: 14, backgroundColor: Colors.surfaceSubtle, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  exploreMorePressed: { opacity: 0.8 },
-  exploreIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center' },
+  sectionSubtitle: { color: Colors.textMuted, fontSize: 12, lineHeight: 17, marginTop: 1 },
+  newProfileScroll: { marginTop: 2 },
+  newProfileRail: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
+  newProfileCard: { width: 100, height: 104, alignItems: 'center', justifyContent: 'flex-start', gap: 4, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.border, borderRadius: 12, backgroundColor: Colors.surface },
+  newProfileAvatarSlot: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' },
+  newProfileNameSlot: { width: '100%', height: 34, alignItems: 'center' },
+  newProfileName: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium, textAlign: 'center' },
+  newPeopleStatus: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingVertical: 16 },
+  newPeopleStatusButton: { alignSelf: 'flex-start' },
+  newPeopleError: { color: Colors.error, fontSize: 12, lineHeight: 17, paddingHorizontal: 16, paddingBottom: 8 },
   emptyState: { minHeight: 180, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24 },
   emptyTitle: { color: Colors.textSecondary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold, textAlign: 'center' },
   emptyAction: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: Colors.primarySubtle },
@@ -884,6 +865,17 @@ const styles = StyleSheet.create({
   modalScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   choiceSheet: { width: '100%', maxWidth: 560, maxHeight: '90%', alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24, backgroundColor: Colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   collaborationSheet: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 20, backgroundColor: Colors.surface, borderRadius: 16 },
+  shareSheet: { width: '100%', maxWidth: 560, maxHeight: '82%', alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24, backgroundColor: Colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  shareEveryone: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
+  shareEveryoneIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primarySubtle },
+  shareSectionTitle: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.semiBold, marginTop: 18, marginBottom: 6 },
+  shareRecipientList: { maxHeight: 300 },
+  shareRecipient: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
+  shareRecipientCopy: { flex: 1, minWidth: 0 },
+  shareRecipientName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.medium },
+  shareRecipientMeta: { color: Colors.textMuted, fontSize: 11, marginTop: 2 },
+  shareStatus: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, paddingVertical: 12 },
+  shareError: { color: Colors.error, fontSize: 13, lineHeight: 18, paddingVertical: 12 },
   collaborationInput: { minHeight: 104, maxHeight: 180, marginTop: 12, padding: 12, borderWidth: 1, borderColor: Colors.border, borderRadius: 8, color: Colors.textPrimary, fontSize: 14, lineHeight: 20, textAlignVertical: 'top' },
   sendRequest: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 12, borderRadius: 8, backgroundColor: Colors.primary },
   sendRequestText: { color: Colors.textOnPrimary, fontSize: 14, fontWeight: Typography.semiBold },

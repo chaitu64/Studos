@@ -2,6 +2,8 @@ import type { Tables } from '../../../types/v2Database.generated';
 import { formatStudentName } from '../../../utils/studentName';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
+import { v2ProfileDirectoryRepository } from '../profile/v2ProfileDirectoryRepository';
+import { resolveContentPhoto } from '../content/contentMediaService';
 import type { StudentIdea } from '../../ideasService';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
@@ -112,19 +114,22 @@ export const v2IdeaHubRepository = {
     const ids = contents.map((row) => row.id);
     const authorIds = [...new Set(contents.map((row) => row.author_id))];
     const [profiles, details, categoryRows, skillRows, tagRows, links, attachments, reactions, bookmarks, requests, collaborators] = await Promise.all([
-      v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch,study_year').in('auth_user_id', authorIds),
+      // Profile visibility is supplementary to public idea visibility. If
+      // the directory itself is denied by the active profile permissions,
+      // continue with anonymous author metadata for the published ideas.
+      v2ProfileDirectoryRepository.byAuthOrProfileIds(authorIds),
       v2.from('idea_details').select('*').in('content_id', ids),
       contents.some((row) => row.category_id) ? v2.from('categories').select('id,name').in('id', [...new Set(contents.map((row) => row.category_id).filter((value): value is string => Boolean(value)))]) : Promise.resolve({ data: [], error: null }),
       v2.from('content_skills').select('content_id,skill_id,relationship_type').in('content_id', ids),
       v2.from('content_tags').select('content_id,tag_id').in('content_id', ids),
       v2.from('content_links').select('content_id,url,link_type,position').in('content_id', ids).order('position'),
-      v2.from('attachments').select('content_id,external_url,position').in('content_id', ids).order('position'),
+      v2.from('attachments').select('content_id,external_url,storage_bucket,storage_path,mime_type,position').in('content_id', ids).order('position'),
       v2.from('reactions').select('content_id').eq('user_id', user.id).eq('content_type', 'idea').in('content_id', ids),
       v2.from('bookmarks').select('content_id').eq('user_id', user.id).in('content_id', ids),
       v2.from('collaboration_requests').select('content_id,status,created_at').eq('applicant_id', user.id).in('content_id', ids).order('created_at', { ascending: false }),
       v2.from('content_collaborators').select('content_id,user_id,role,joined_at').eq('user_id', user.id).in('content_id', ids),
     ]);
-    const named = { profiles, details, categories: categoryRows, skills: skillRows, tags: tagRows, links, attachments, reactions, bookmarks, requests, collaborators };
+    const named = { details, categories: categoryRows, skills: skillRows, tags: tagRows, links, attachments, reactions, bookmarks, requests, collaborators };
     for (const [name, result] of Object.entries(named)) if (result.error) throw new Error(`V2 Idea Hub ${name} read failed: ${result.error.message}`);
 
     const skillIds = [...new Set((skillRows.data || []).map((row) => row.skill_id))];
@@ -135,7 +140,12 @@ export const v2IdeaHubRepository = {
     ]);
     if (skillNames.error) throw skillNames.error;
     if (tagNames.error) throw tagNames.error;
-    const profilesById = new Map((profiles.data || []).map((row) => [row.auth_user_id, row]));
+    const attachmentUrls = new Map<string, string>();
+    await Promise.all((attachments.data || []).filter((row) => row.storage_path && row.mime_type?.startsWith('image/')).map(async (row) => {
+      const url = await resolveContentPhoto(row.storage_path!, row.storage_bucket || undefined);
+      if (url) attachmentUrls.set(`${row.content_id}:${row.position}`, url);
+    }));
+    const profilesById = profiles;
     const detailsById = new Map((details.data || []).map((row) => [row.content_id, row as IdeaDetail]));
     const categoriesById = new Map((categoryRows.data || []).map((row) => [row.id, row.name]));
     const skillsById = new Map((skillNames.data || []).map((row) => [row.id, row.name]));
@@ -147,25 +157,26 @@ export const v2IdeaHubRepository = {
     const names = (rows: { content_id: string; skill_id?: string; tag_id?: string }[], field: 'skill_id' | 'tag_id', map: Map<string, string>, contentId: string) => rows.filter((row) => row.content_id === contentId).map((row) => map.get(row[field] || '')).filter((value): value is string => Boolean(value));
     const items: StudentIdea[] = contents.map((content) => {
       const raw = profilesById.get(content.author_id);
-      if (!raw) throw new Error('V2 author profile is unavailable under current profile permissions.');
       const detail = detailsById.get(content.id);
-      const profile = raw as typeof raw & { first_name?: string; middle_name?: string | null; last_name?: string | null; avatar_url?: string | null; college?: string | null; branch?: string | null; study_year?: string | number | null };
       const latestStatus = requestByContent.get(content.id);
       const knownStatus: StudentIdea['requestStatus'] = latestStatus === 'pending' || latestStatus === 'accepted' || latestStatus === 'rejected' || latestStatus === 'withdrawn' ? latestStatus : null;
       const relatedSkills = (skillRows.data || []).filter((row) => row.content_id === content.id);
       const requiredSkills = relatedSkills.filter((row) => row.relationship_type === 'required').map((row) => skillsById.get(row.skill_id)).filter((value): value is string => Boolean(value));
       const externalLinks = (links.data || []).filter((row) => row.content_id === content.id).map((row) => row.url).filter(validHttpUrl);
-      const safeAttachments = (attachments.data || []).filter((row) => row.content_id === content.id).map((row) => row.external_url).filter((url): url is string => validHttpUrl(url));
-      const authorName = formatStudentName(profile);
+      const safeAttachments = (attachments.data || []).filter((row) => row.content_id === content.id).map((row) => row.external_url || attachmentUrls.get(`${row.content_id}:${row.position}`) || null).filter((url): url is string => validHttpUrl(url));
+      // Public content visibility is independent from profile-directory
+      // visibility. A profile may be hidden by RLS while the published idea
+      // remains readable, so do not fail the whole page for one missing row.
+      const authorName = raw ? formatStudentName(raw) : 'StudOS member';
       return {
         id: content.id, source: 'v2' as const, isOwn: content.author_id === user.id, visibility: content.visibility === 'private' ? 'private' : 'public',
-        author: { id: content.author_id, identity: { type: 'real', id: content.author_id }, name: authorName, avatarUrl: visibleString(profile.avatar_url), college: visibleString(profile.college), branch: visibleString(profile.branch), studyYear: profile.study_year == null ? null : String(profile.study_year) },
+        author: { id: raw?.auth_user_id || content.author_id, identity: { type: 'real', id: raw?.auth_user_id || content.author_id }, name: authorName, avatarUrl: raw ? visibleString(raw.avatar_url) : null, college: raw ? visibleString(raw.college) : null, branch: raw ? visibleString(raw.branch) : null, studyYear: raw?.study_year == null ? null : String(raw.study_year) },
         title: content.title, description: content.description, problemStatement: detail?.problem_statement || '', proposedSolution: detail?.proposed_solution || '', targetAudience: detail?.target_audience || '',
         category: content.category_id ? categoriesById.get(content.category_id) || null : null, ideaType: detail?.idea_type || null, stage: detail?.stage || null,
         tags: names(tagRows.data || [], 'tag_id', tagsById, content.id), skillsNeeded: requiredSkills, rolesNeeded: detail?.roles_needed || [], collaborationOpen: detail?.collaboration_open || false,
         githubUrl: (links.data || []).find((row) => row.content_id === content.id && row.link_type === 'github' && validHttpUrl(row.url))?.url || null,
         youtubeUrl: (links.data || []).find((row) => row.content_id === content.id && row.link_type === 'youtube' && validHttpUrl(row.url))?.url || null,
-        links: [...externalLinks, ...safeAttachments].filter((url, index, all) => all.indexOf(url) === index), createdAt: content.published_at || content.created_at,
+        links: externalLinks.filter((url, index, all) => all.indexOf(url) === index), images: safeAttachments.filter((url) => (attachments.data || []).some((row) => row.content_id === content.id && row.mime_type?.startsWith('image/') && (row.external_url === url || attachmentUrls.get(`${row.content_id}:${row.position}`) === url))), createdAt: content.published_at || content.created_at,
         sparkCount: null, commentCount: null, collaboratorCount: null, isSparkedByViewer: sparked.has(content.id), isSavedByViewer: saved.has(content.id), bookmarkAvailable: true, requestStatus: knownStatus,
       };
     });

@@ -34,6 +34,7 @@ export const v2ConnectionsService = {
       college: row.college,
       branch: row.branch,
       degree: row.degree,
+      study_year: null,
       avatar_url: row.avatar_url,
       onboarding_completed: true,
       isFollowing: row.is_following,

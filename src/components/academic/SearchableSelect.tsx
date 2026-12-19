@@ -43,7 +43,7 @@ export default function SearchableSelect({
     if (Platform.OS !== 'web' || typeof document === 'undefined' || document.querySelector('[data-studos-academic-scrollbar]')) return;
     const style = document.createElement('style');
     style.dataset.studosAcademicScrollbar = 'true';
-    style.textContent = '[data-testid="studos-academic-selector-list"]{scrollbar-color:#424957 #15181f;scrollbar-width:thin}[data-testid="studos-academic-selector-list"]::-webkit-scrollbar{width:8px}[data-testid="studos-academic-selector-list"]::-webkit-scrollbar-track{background:#15181f;border-radius:8px}[data-testid="studos-academic-selector-list"]::-webkit-scrollbar-thumb{background:#424957;border-radius:8px}';
+    style.textContent = '[data-testid="studos-academic-selector-list"]{scrollbar-color:#1A2C3E #040A10;scrollbar-width:thin}[data-testid="studos-academic-selector-list"]::-webkit-scrollbar{width:8px}[data-testid="studos-academic-selector-list"]::-webkit-scrollbar-track{background:#040A10;border-radius:8px}[data-testid="studos-academic-selector-list"]::-webkit-scrollbar-thumb{background:#1A2C3E;border-radius:8px}';
     document.head.appendChild(style);
     return () => style.remove();
   }, []);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -12,6 +12,7 @@ import { requireSupabase } from '@/services/shared/supabase';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { DetailColors } from '@/constants/detailTheme';
 import { formatInstitutionName } from '@/utils/institutionDisplay';
+import { appAlert } from '@/utils/appAlert';
 
 type ServiceDetailsLoadState = {
   key: string;
@@ -102,7 +103,7 @@ export default function StudentServiceDetailsScreen() {
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Please try again.';
-      Alert.alert('Could not save service', message);
+      appAlert('Could not save service', message);
     } finally {
       setBusyAction(null);
     }
@@ -120,7 +121,7 @@ export default function StudentServiceDetailsScreen() {
       setRequestOpen(true);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Please try again.';
-      Alert.alert('Could not contact provider', message);
+      appAlert('Could not contact provider', message);
     } finally {
       setBusyAction(null);
     }
@@ -133,25 +134,25 @@ export default function StudentServiceDetailsScreen() {
       setRequestOpen(false);
       setToastMessage('Interest request sent · pending provider response');
     } catch (cause) {
-      Alert.alert('Request not sent', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Request not sent', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setRequestBusy(false); }
   };
 
   const edit = () => {
-    if (item?.source !== 'v2') { Alert.alert('Editing unavailable', 'Historical services remain readable, but V2 edits require a canonical V2 service ID.'); return; }
+    if (item?.source !== 'v2') { appAlert('Editing unavailable', 'Historical services remain readable, but V2 edits require a canonical V2 service ID.'); return; }
     router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: item.id } } as never);
   };
   const remove = () => {
-    Alert.alert('Delete service?', 'This removes your service from Connect.', [
+    appAlert('Delete service?', 'This removes your service from Connect.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
         try { await studentServicesService.remove(String(id), item?.source || source); router.back(); }
-        catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); }
+        catch (cause) { appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); }
       } },
     ]);
   };
   const manage = () => {
-    Alert.alert('Manage service', undefined, [
+    appAlert('Manage service', undefined, [
       { text: 'Edit service', onPress: edit },
       { text: 'Delete service', style: 'destructive', onPress: remove },
       { text: 'Cancel', style: 'cancel' },
@@ -427,7 +428,7 @@ const styles = StyleSheet.create({
   evidenceCopy: { flex: 1, gap: Spacing.xs },
   evidenceTitle: { color: DetailColors.textPrimary, fontSize: Typography.subhead, fontWeight: '600' },
   detailSections: { gap: Spacing.md, marginTop: Spacing.xl },
-  requestScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' },
+  requestScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0,0.65)' },
   requestSheet: { gap: Spacing.lg, padding: Spacing.xxl, paddingBottom: Spacing.xxxl, borderTopLeftRadius: BorderRadius.lg, borderTopRightRadius: BorderRadius.lg, backgroundColor: DetailColors.surface },
   requestHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   requestInput: { minHeight: 120, maxHeight: 200, color: DetailColors.textPrimary, textAlignVertical: 'top', padding: Spacing.md, borderWidth: 1, borderColor: DetailColors.border, borderRadius: BorderRadius.md, backgroundColor: DetailColors.background },
@@ -467,7 +468,7 @@ const styles = StyleSheet.create({
   primaryButton: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.md, borderRadius: BorderRadius.sm, borderWidth: 1, borderColor: DetailColors.accent, backgroundColor: DetailColors.accent },
   desktopPrimaryButton: { flex: 0, minWidth: 176 },
   secondaryHovered: { backgroundColor: DetailColors.surfaceElevated },
-  primaryHovered: { backgroundColor: '#D56B65', borderColor: '#D56B65' },
+  primaryHovered: { backgroundColor: '#9A1019', borderColor: '#9A1019' },
   focusedControl: { borderColor: DetailColors.accent },
   pressed: { opacity: 0.82 },
   disabledButton: { opacity: 0.65 },

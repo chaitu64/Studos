@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
 import { v2TeamOpeningRepository } from '@/services/v2/content/v2TeamOpeningRepository';
 import { V2_TEAM_OPENING_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
 import { requireSupabase } from '@/services/shared/supabase';
+import { appAlert } from '@/utils/appAlert';
 
 type Opening = { id: string; author_id: string; visibility: 'public' | 'private'; event_name: string; role_title: string; description: string; skills_needed: string[] | null; openings: number; status: string; created_at: string };
 
@@ -61,12 +62,12 @@ export default function TeamOpeningDetailsScreen() {
   };
   const closeOpening = () => {
     if (!opening || busy) return;
-    Alert.alert('Close teammate role?', 'This stops new applications to this opening.', [
+    appAlert('Close teammate role?', 'This stops new applications to this opening.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Close role', style: 'destructive', onPress: async () => {
         setBusy(true);
         try { await v2TeamOpeningRepository.close(opening.id); setReload((value) => value + 1); }
-        catch (cause) { Alert.alert('Could not close role', cause instanceof Error ? cause.message : 'Please try again.'); }
+        catch (cause) { appAlert('Could not close role', cause instanceof Error ? cause.message : 'Please try again.'); }
         finally { setBusy(false); }
       } },
     ]);
