@@ -5,7 +5,7 @@ import { V2_COLLABORATION_DATABASE_WRITES_APPROVED } from './v2CollaborationFlag
 
 type RequestRow = Tables<{ schema: 'studos_v2' }, 'collaboration_requests'>;
 type ContentRow = Tables<{ schema: 'studos_v2' }, 'contents'>;
-export type CollaborationTargetType = 'idea' | 'project' | 'team_opening';
+export type CollaborationTargetType = 'idea' | 'project' | 'problem' | 'team_opening';
 export type CollaborationTarget = { source: 'v2'; id: string; contentType: CollaborationTargetType };
 export type CollaborationRequest = Pick<RequestRow, 'id' | 'content_id' | 'content_type' | 'applicant_id' | 'requested_role' | 'message' | 'status' | 'created_at' | 'responded_at' | 'reviewed_by' | 'availability_confirmed' | 'terms_acknowledged' | 'applicant_evidence_url'>;
 export type CollaborationAvailability = {
@@ -108,7 +108,19 @@ export const v2CollaborationRepository = {
       reason = open ? 'open' : 'not_open';
       const names = await skillNames(skills.data?.map((row) => row.skill_id) || []);
       return { content, open, reason, teamTitle, roleTitle, roles, requiredSkills: names, deadline, positions };
-    } else {
+    } else if (target.contentType === 'problem') {
+      const detail = await v2.from('problem_details').select('resolution_status,bounty_status,selected_solver_id,required_skills,deadline_at').eq('content_id', id).maybeSingle();
+      if (detail.error) throw detail.error;
+      if (!detail.data) return { content, open: false, reason: 'content_unavailable', teamTitle, roleTitle, roles, requiredSkills: [], deadline, positions };
+      roles = [];
+      deadline = detail.data.deadline_at;
+      const eligible = detail.data.resolution_status === 'open'
+        && ['open', 'reviewing'].includes(detail.data.bounty_status)
+        && !detail.data.selected_solver_id;
+      if (eligible && deadline && Date.parse(deadline) <= Date.now()) reason = 'deadline_passed';
+      else { open = eligible; reason = eligible ? 'open' : 'not_open'; }
+      return { content, open, reason, teamTitle, roleTitle, roles, requiredSkills: detail.data.required_skills || [], deadline, positions };
+    } else if (target.contentType === 'team_opening') {
       const detail = await v2.from('team_opening_details').select('team_id,role_title,positions_available,application_deadline,opening_status').eq('content_id', id).maybeSingle();
       if (detail.error) throw detail.error;
       if (detail.data?.team_id) {

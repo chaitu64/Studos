@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/Avatar';
 
 type Cursor = { publishedAt: string; id: string };
 const pageSize = 8;
+const DEFAULT_COLLABORATION_MESSAGE = 'I would like to collaborate on your idea.';
 
 function normalizePreview(value: string) {
   return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -87,10 +88,6 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     if (remaining.length <= 3 && hasMore) void loadMore();
   };
 
-  const openContribution = (idea: StudentIdea) => {
-    if (!idea.collaborationOpen || idea.requestStatus === 'pending' || idea.requestStatus === 'accepted') return;
-    setActive(idea); setRole(''); setMessage(''); setRequestError('');
-  };
   const submitContribution = async () => {
     if (!active || submitting || !message.trim()) return;
     setSubmitting(true); setRequestError('');
@@ -104,6 +101,23 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
       setActive(null);
     } catch (cause) { setRequestError(cause instanceof Error ? cause.message : 'Your contribution request could not be sent.'); }
     finally { setSubmitting(false); }
+  };
+  const quickCollaborate = async (target: StudentIdea) => {
+    if (submitting || target.isOwn) return;
+    setSubmitting(true); setRequestError('');
+    try {
+      const availability = await v2CollaborationRepository.availability({ source: 'v2', id: target.id, contentType: 'idea' });
+      if (!availability?.open) throw new Error('This idea is no longer accepting contribution requests.');
+      const status = await v2CollaborationRepository.status({ source: 'v2', id: target.id, contentType: 'idea' });
+      if (status?.status === 'pending' || status?.status === 'accepted') throw new Error(`Your request is already ${status.status}.`);
+      await v2CollaborationRepository.submit({ source: 'v2', id: target.id, contentType: 'idea' }, null, DEFAULT_COLLABORATION_MESSAGE);
+      const saved = await v2CollaborationRepository.status({ source: 'v2', id: target.id, contentType: 'idea' });
+      if (!saved || saved.status !== 'pending') throw new Error('The request could not be verified. Refresh to check its status.');
+      setIdeas(rows => rows.map(idea => idea.id === target.id ? { ...idea, requestStatus: 'pending' } : idea));
+    } catch (cause) {
+      setActive(target); setRole(''); setMessage(DEFAULT_COLLABORATION_MESSAGE);
+      setRequestError(cause instanceof Error ? cause.message : 'Your request could not be sent. Please retry.');
+    } finally { setSubmitting(false); }
   };
 
   const idea = remaining[0];
@@ -121,7 +135,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   return <View style={styles.root}>
     <View style={styles.progressRow}><View style={styles.progressTrack}><View style={[styles.progressFill, total != null && total > 0 ? { width: `${Math.min(100, (passed.size / total) * 100)}%` } : styles.progressIndeterminate]}/></View><Text style={styles.progressText}>{progress}</Text></View>
     <View style={styles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => openContribution(idea)} onView={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
+      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
         <ScrollView style={styles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 20 : 24 }]} showsVerticalScrollIndicator={false}>
           <View style={styles.metaTop}>
             {idea.isOwn ? <Text style={[styles.category, { color: '#F4B4B7', backgroundColor: '#512B32' }]}>Your Idea</Text> : null}

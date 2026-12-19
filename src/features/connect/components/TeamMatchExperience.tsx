@@ -16,7 +16,7 @@ import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
 
 type Member = { id: string; name: string; role: string; avatar: string | null; college: string | null; degree: string | null; branch: string | null };
 type DetailTab = 'Project' | 'People' | 'Commitment';
-const DEFAULT_MESSAGE = "I'm interested in joining your team for this role. I'd love to discuss the project and how I can contribute.";
+const DEFAULT_MESSAGE = 'I am interested in joining your team.';
 const text = (value?: string | null) => value?.trim() || '';
 const dateRange = (start?: string | null, end?: string | null) => [start, end].filter(Boolean).map((value) => new Date(value!).toLocaleDateString()).join(' – ');
 

@@ -206,10 +206,16 @@ export interface NotificationItem {
   type: 'match' | 'team_application' | 'team_invite' | 'message' | 'idea_collab' | 'content_reaction' | 'content_comment' | 'comment_reaction' | 'collaboration_request' | 'deadline' | 'achievement' | 'general';
   title: string;
   message: string;
+  relatedTitle?: string;
   timestamp: string;
   read: boolean;
   actionUrl?: string;
   avatar?: string;
+  actorId?: string;
+  eventType?: string;
+  entityType?: string;
+  entityId?: string;
+  contentId?: string;
   isDemo?: boolean;
 }
 
