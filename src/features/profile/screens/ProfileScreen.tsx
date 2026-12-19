@@ -45,6 +45,8 @@ import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity'
 import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
+import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate, limitProfileBioInput, profileBioLength } from '@/utils/profileBio';
+import { ProfileBio } from '@/components/profile/ProfileBio';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
@@ -68,8 +70,7 @@ export default function ProfileScreen() {
   useScrollToTop(scrollRef); // tapping the Profile tab while on Profile scrolls back to the top
   const [section, setSection] = useState<ProfileSection>('portfolio');
   const [mountedProfileTabs, setMountedProfileTabs] = useState<Set<'portfolio' | 'experience'>>(() => new Set(['portfolio']));
-  const [showAllSkills, setShowAllSkills] = useState(false);
-  const [showAllInterests, setShowAllInterests] = useState(false);
+  const [bioLimitNotice, setBioLimitNotice] = useState('');
   const [editing, setEditing] = useState(false);
   const [workLoading, setWorkLoading] = useState(false);
   const [activityError, setActivityError] = useState('');
@@ -109,6 +110,19 @@ export default function ProfileScreen() {
   const [linkedin, setLinkedin] = useState(user.linkedinUrl || '');
   const [portfolio, setPortfolio] = useState(user.portfolioUrl || '');
   const authenticatedId = session?.user.id;
+  const bioLength = profileBioLength(bio);
+  const bioUnchanged = bio.trim() === user.shortBio.trim();
+  const bioInvalid = !isProfileBioValidForUpdate(bio, user.shortBio);
+  const updateBio = (value: string) => {
+    const maxInputLength = Math.max(PROFILE_BIO_MAX_LENGTH, profileBioLength(user.shortBio));
+    if (profileBioLength(value) > maxInputLength) {
+      setBio(limitProfileBioInput(value, maxInputLength));
+      setBioLimitNotice(`Bio length is limited to ${PROFILE_BIO_MAX_LENGTH} characters. Extra pasted text was removed.`);
+    } else {
+      setBio(value);
+      setBioLimitNotice('');
+    }
+  };
   useFocusEffect(useCallback(() => {
     if (!authenticatedId) { setFollowState(null); setPostCount(null); return; }
     let active = true;
@@ -318,6 +332,7 @@ export default function ProfileScreen() {
 
   const save = async () => {
     if (profileSaving) return;
+    if (bioInvalid) return;
     if (!validProfileUrl('github', github)) { appAlert('Check GitHub URL', 'Enter a valid GitHub profile URL using https://github.com/username.'); return; }
     if (!validProfileUrl('linkedin', linkedin)) { appAlert('Check LinkedIn URL', 'Enter a valid LinkedIn profile URL.'); return; }
     if (!validProfileUrl('portfolio', portfolio) || (avatarUrl.trim() && !validHttps(avatarUrl))) { appAlert('Check your links', 'Portfolio and image links must use HTTPS.'); return; }
@@ -330,7 +345,7 @@ export default function ProfileScreen() {
       const refreshed = await updateProfile({
         name: [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' '),
         givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
-        shortBio: bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
+        shortBio: bioUnchanged ? user.shortBio : bio.trim(), college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, skills: normalizeSelections(skills.split(',')), interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
       });
       // Rehydrate all shared profile consumers after the owner profile write;
       // otherwise AppContext can replace the edited local state with its
@@ -349,7 +364,7 @@ export default function ProfileScreen() {
   const openEditor = () => {
     if (!session) { router.push('/login' as never); return; }
     const nameParts = profileNameParts(user.name);
-    setFirstName(user.givenName ?? nameParts[0] ?? ''); setMiddleName(user.middleName || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')); setLastName(user.familyName ?? (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')); setBio(user.shortBio); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
+    setFirstName(user.givenName ?? nameParts[0] ?? ''); setMiddleName(user.middleName || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')); setLastName(user.familyName ?? (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')); setBio(user.shortBio); setBioLimitNotice(''); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
     setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setProgramDuration(''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setSkills(user.skills.join(', ')); setInterests(user.interests.join(', '));
     setGithub(user.githubUrl || ''); setLinkedin(user.linkedinUrl || ''); setPortfolio(user.portfolioUrl || ''); setEditing(true);
   };
@@ -404,8 +419,8 @@ export default function ProfileScreen() {
           <ScalePressable accessibilityRole="button" accessibilityLabel={`${followState?.followerCount ?? 'Followers'} followers`} onPress={() => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'followers' } } as never)} style={styles.stat}><Text style={styles.statNumber}>{followState?.followerCount ?? '—'}</Text><Text style={styles.statLabel}>Followers</Text></ScalePressable>
           <ScalePressable accessibilityRole="button" accessibilityLabel={`${followState?.followingCount ?? 'Following'} following`} onPress={() => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'following' } } as never)} style={styles.stat}><Text style={styles.statNumber}>{followState?.followingCount ?? '—'}</Text><Text style={styles.statLabel}>Following</Text></ScalePressable>
         </View>
-        {user.shortBio?.trim() ? <Text style={styles.bio}>{user.shortBio.trim()}</Text> : null}
-        {(user.skills.length > 0 || user.interests.length > 0) ? <View style={styles.aboutDetails}>{user.skills.length ? <View><Text style={styles.minorHeading}>Skills</Text><View style={styles.skills}>{user.skills.slice(0, showAllSkills ? undefined : 6).map((skill) => <View key={skill} style={styles.skill}><Text style={styles.skillText}>{skill}</Text></View>)}</View>{user.skills.length > 6 ? <ScalePressable accessibilityRole="button" accessibilityState={{ expanded: showAllSkills }} onPress={() => setShowAllSkills(value => !value)} style={styles.aboutToggle}><Text style={styles.aboutToggleText}>{showAllSkills ? 'Show less' : `Show ${user.skills.length - 6} more`}</Text></ScalePressable> : null}</View> : null}{user.interests.length ? <View><Text style={styles.minorHeading}>Interests</Text><View style={styles.skills}>{user.interests.slice(0, showAllInterests ? undefined : 6).map((interest) => <View key={interest} style={styles.interest}><Text style={styles.skillText}>{interest}</Text></View>)}</View>{user.interests.length > 6 ? <ScalePressable accessibilityRole="button" accessibilityState={{ expanded: showAllInterests }} onPress={() => setShowAllInterests(value => !value)} style={styles.aboutToggle}><Text style={styles.aboutToggleText}>{showAllInterests ? 'Show less' : `Show ${user.interests.length - 6} more`}</Text></ScalePressable> : null}</View> : null}</View> : null}
+        {user.shortBio?.trim() ? <ProfileBio text={user.shortBio.trim()} style={styles.bio}/> : null}
+        {(user.skills.length > 0 || user.interests.length > 0) ? <View style={styles.aboutDetails}>{user.skills.length ? <View><Text style={styles.minorHeading}>Skills</Text><View style={styles.skills}>{user.skills.slice(0, 3).map((skill) => <View key={skill} style={styles.skill}><Text style={styles.skillText}>{skill}</Text></View>)}</View>{user.skills.length > 3 ? <Text style={styles.aboutToggleText}>+{user.skills.length - 3}</Text> : null}</View> : null}{user.interests.length ? <View><Text style={styles.minorHeading}>Interests</Text><View style={styles.skills}>{user.interests.slice(0, 3).map((interest) => <View key={interest} style={styles.interest}><Text style={styles.skillText}>{interest}</Text></View>)}</View>{user.interests.length > 3 ? <Text style={styles.aboutToggleText}>+{user.interests.length - 3}</Text> : null}</View> : null}</View> : null}
         <View style={styles.profileActions}><ScalePressable accessibilityRole="button" onPress={openEditor} style={styles.editButton}><Ionicons name="create-outline" size={15} color={Colors.textOnPrimary}/><Text numberOfLines={1} style={styles.editText}>Edit Profile</Text></ScalePressable><ScalePressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} style={styles.shareButton}><Ionicons name="share-outline" size={16} color={Colors.textPrimary}/><Text numberOfLines={1} style={styles.shareText}>Share Profile</Text></ScalePressable></View>
       </FadeInSlide>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs} accessibilityLabel="Profile sections">{(['portfolio', 'experience', 'contributions', 'saved'] as const).map((tab) => <ScalePressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => { setSection(tab); if (tab === 'portfolio' || tab === 'experience') setMountedProfileTabs(previous => new Set(previous).add(tab)); }} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'document-text-outline' : tab === 'experience' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : 'bookmark-outline'} size={15} color={section === tab ? Colors.textPrimary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : tab === 'contributions' ? 'Contributions' : 'Saved'}</Text></ScalePressable>)}</ScrollView>
@@ -451,14 +466,15 @@ export default function ProfileScreen() {
           <Input label="Last name" value={lastName} onChangeText={setLastName}/>
           <AcademicIdentityFields college={college} degree={degree} branch={branch} studyYear={year} graduationYear={gradYear} programDuration={programDuration} onChange={updateAcademicField}/>
           <Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/>
-          <Input label="Short bio" value={bio} onChangeText={setBio} multiline/>
+          <Input label="Short bio" value={bio} onChangeText={updateBio} multiline error={bioInvalid ? `Shorten this bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving. Your existing bio remains unchanged until then.` : undefined} helperText={undefined}/>
+          <Text accessibilityLiveRegion="polite" style={{ color: bioInvalid ? Colors.error : Colors.textMuted, fontSize: Typography.caption, marginTop: -12, marginBottom: 14 }}>{bioLength} / {PROFILE_BIO_MAX_LENGTH}{bioLimitNotice ? ` · ${bioLimitNotice}` : bioLength > PROFILE_BIO_MAX_LENGTH ? ' · Shorten this bio before changing it.' : ''}</Text>
           <SearchableMultiSelect label="Skills" values={normalizeSelections(skills.split(','))} suggestions={skillSuggestions} onChange={(values) => setSkills(values.join(', '))}/>
           <SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/>
           <Input label="GitHub URL" value={github} onChangeText={setGithub} autoCapitalize="none"/>
           <Pressable accessibilityRole="link" accessibilityLabel="Open my GitHub profile" disabled={profileSaving} onPress={() => { if (validProfileUrl('github', github)) openLink('github', github); else appAlert('Check GitHub URL', 'Enter a valid GitHub profile URL first.'); }} style={{ minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 10, borderRadius: 9, backgroundColor: Colors.primarySubtle }}><Ionicons name="logo-github" size={16} color={Colors.primary}/><Text style={{ color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }}>Open my GitHub profile</Text><Ionicons name="open-outline" size={15} color={Colors.primary}/></Pressable>
           <Input label="LinkedIn URL" value={linkedin} onChangeText={setLinkedin} autoCapitalize="none"/>
           <Input label="Portfolio URL" value={portfolio} onChangeText={setPortfolio} autoCapitalize="none"/>
-          <Pressable accessibilityRole="button" disabled={profileSaving} onPress={() => void save()} style={[styles.saveButton, profileSaving && styles.saveButtonDisabled]}>
+          <Pressable accessibilityRole="button" disabled={profileSaving || bioInvalid} onPress={() => void save()} style={[styles.saveButton, (profileSaving || bioInvalid) && styles.saveButtonDisabled]}>
             {profileSaving ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.editText}>Save Profile</Text>}
           </Pressable>
         </ScrollView>

@@ -6,6 +6,7 @@ import { resolveProfileAvatar } from './profileMediaService';
 import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
 import { profilePrivateLookupId } from './profilePrivateIdentity.mjs';
+import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate } from '../../../utils/profileBio';
 
 export const authIdentityProfile = (user: User): UserProfile => {
   const metadata = user.user_metadata || {};
@@ -134,6 +135,10 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   const { data: { user }, error } = await db.auth.getUser();
   if (error) throw error;
   if (!user || user.id !== id) throw new Error('Your session changed. Sign in again to edit this profile.');
+  const nextBio = updated.shortBio ?? current.shortBio;
+  if (!isProfileBioValidForUpdate(nextBio, current.shortBio)) {
+    throw new Error(`Shorten your bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving it.`);
+  }
   if (!validProfileUrl('github', updated.githubUrl ?? current.githubUrl ?? '')) throw new Error('Enter a valid GitHub profile URL.');
   if (!validProfileUrl('linkedin', updated.linkedinUrl ?? current.linkedinUrl ?? '')) throw new Error('Enter a valid LinkedIn profile URL.');
   if (!validProfileUrl('portfolio', updated.portfolioUrl ?? current.portfolioUrl ?? '')) throw new Error('Enter a valid HTTPS portfolio URL.');
