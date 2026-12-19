@@ -47,6 +47,7 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
 import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate, limitProfileBioInput, profileBioLength } from '@/utils/profileBio';
 import { ProfileBio } from '@/components/profile/ProfileBio';
+import { formatBranchForDisplay } from '@/utils/academicDisplay';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
@@ -304,7 +305,7 @@ export default function ProfileScreen() {
   }), [section, loadPortfolio, loadSaved]);
   useEffect(() => subscribeV2InteractionInvalidations((event) => { if (section === 'saved' && event.action === 'bookmark') void loadSaved(); }), [section, loadSaved]);
 
-  const academicDetails = [user.branch, formatInstitutionName(user.college), [user.degree, user.studyYear ? `Year ${user.studyYear}` : '', user.gradYear ? `Class of ${user.gradYear}` : ''].filter(Boolean).join(' · ')].filter(Boolean);
+  const academicDetails = [formatBranchForDisplay(user.branch), formatInstitutionName(user.college), [user.degree, user.studyYear ? `Year ${user.studyYear}` : '', user.gradYear ? `Class of ${user.gradYear}` : ''].filter(Boolean).join(' · ')].filter(Boolean);
   const allActivity = useMemo(() => [...new Map(Object.values(portfolioData?.activity || {}).flat().map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')), [portfolioData]);
   const visibleActivity = activeFilter === 'All' ? allActivity : allActivity.filter((item) => {
     const kindMap: Record<string, string[]> = { Ideas: ['idea'], Stories: ['post'], Achievements: ['achievement'], Projects: ['post'], Problems: ['problem', 'problem_solution'], 'Help Requests': ['help'], Services: ['service'], 'My PDFs': ['resource'], Polls: ['post'], 'Team Openings': ['team'], Teams: ['team'], Collaborations: ['collaboration'], Contributions: ['problem_solution'] };
