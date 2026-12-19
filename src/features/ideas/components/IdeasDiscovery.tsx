@@ -126,6 +126,19 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   const rolePreview = idea?.rolesNeeded.slice(0, 4) || [];
   const hiddenRoles = Math.max(0, (idea?.rolesNeeded.length || 0) - rolePreview.length);
   const progress = total != null && total > 0 ? `${passed.size + 1} of ${total} ideas` : 'Discovering ideas';
+  const openDiscussion = (target: StudentIdea) => {
+    if (target.isOwn) {
+      router.push({ pathname: '/v2-content/[id]', params: { id: target.id } } as never);
+      return;
+    }
+    router.push({
+      pathname: '/messages',
+      params: {
+        recipient: target.author.id,
+        intro: `Hi, I saw your idea "${target.title}" and would like to discuss it with you.`,
+      },
+    } as never);
+  };
   if (loading) return <State title="Finding ideas" message="Loading public ideas that are open for discovery." busy/>;
   if (error && !ideas.length) return <State title="Ideas could not be loaded" message={error} action="Retry" onAction={() => void loadFirst()}/>;
   if (!idea && !ideas.length) return <State title={search || category !== 'All' ? 'No ideas match your search' : 'No ideas to discover yet'} message="Explore again later or share an idea of your own." action="Post Idea" onAction={onOpenCreate}/>;
@@ -135,7 +148,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   return <View style={styles.root}>
     <View style={styles.progressRow}><View style={styles.progressTrack}><View style={[styles.progressFill, total != null && total > 0 ? { width: `${Math.min(100, (passed.size / total) * 100)}%` } : styles.progressIndeterminate]}/></View><Text style={styles.progressText}>{progress}</Text></View>
     <View style={styles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
+      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => openDiscussion(idea)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
         <ScrollView style={styles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 20 : 24 }]} showsVerticalScrollIndicator={false}>
           <View style={styles.metaTop}>
             {idea.isOwn ? <Text style={[styles.category, { color: '#F4B4B7', backgroundColor: '#512B32' }]}>Your Idea</Text> : null}
