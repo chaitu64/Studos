@@ -115,7 +115,7 @@ export const authService = {
     return exchange;
   },
   signOut: async () => {
-    const result = await requireSupabase().auth.signOut();
+    const result = await requireSupabase().auth.signOut({ scope: 'local' });
     logAuthError('signOut', result.error);
     return result;
   },

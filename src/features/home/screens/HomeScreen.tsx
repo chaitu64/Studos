@@ -574,7 +574,7 @@ export default function HomeScreen() {
           ? { context: draft.context || null, expected_outcome: draft.expectedSolution || null }
           : { help_type: draft.helpType || 'general' },
         tags: draft.tags, skills: draft.skillsNeeded,
-        skillRelationship: 'required', links: draft.attachments,
+        skillRelationship: 'required', links: draft.attachments, mediaAssets: draft.mediaAssets,
       });
       return;
     }
@@ -603,6 +603,7 @@ export default function HomeScreen() {
         categoryId: draft.category?.trim() || '',
         priceFrom: parseServicePrice(priceText),
         visibility: draft.visibility || 'public',
+        mediaAssets: draft.mediaAssets,
       });
       if (created.visibility === 'public') setServices((rows) => mergeUnique(rows, [created], false));
       return;
@@ -628,7 +629,7 @@ export default function HomeScreen() {
         details, tags: draft.tags,
         skills: draft.skills,
         skillRelationship: kind === 'idea' || kind === 'project' ? 'required' : 'used',
-        links: draft.links,
+        links: draft.links, mediaAssets: draft.mediaAssets,
       });
       return;
     }
@@ -645,7 +646,7 @@ export default function HomeScreen() {
         rolesNeeded: draft.rolesNeeded,
         links: draft.links,
         collaborationOpen: true,
-        visibility: draft.visibility || 'public',
+        visibility: draft.visibility || 'public', mediaAssets: draft.mediaAssets,
       });
       if (created.visibility === 'public') setIdeas((rows) => mergeUnique(rows, [created], false));
       return;

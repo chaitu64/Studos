@@ -48,12 +48,12 @@ export const postService = {
   },
   async getById(id: string) { requireId(id); const item = await v2FeedRepository.detail(id); if (!item) throw new Error('Content unavailable.'); return post(item); },
   async byIds(ids: string[]) { ids.forEach(requireId); return (await v2FeedRepository.byIds(ids)).map(post); },
-  async create(input: { title: string; content: string; type: CommunityPostType; category?: string; tags?: string[]; visibility?: 'public' | 'private'; links?: string[]; attachments?: string[]; metadata?: Record<string, unknown> }) {
+  async create(input: { title: string; content: string; type: CommunityPostType; category?: string; tags?: string[]; visibility?: 'public' | 'private'; links?: string[]; attachments?: string[]; mediaAssets?: import('expo-image-picker').ImagePickerAsset[]; metadata?: Record<string, unknown> }) {
     if (!['story', 'achievement', 'project'].includes(input.type)) throw new Error('Use the dedicated V2 composer for this content type.');
-    if (input.attachments?.length) throw new Error('Uploaded media requires an approved V2 storage contract. Use an HTTPS external link.');
+    if (input.attachments?.length) throw new Error('Use links for document attachments; photos are uploaded from the photo picker.');
     const metadata = input.metadata || {};
     const details = input.type === 'project' ? { github_url: typeof metadata.githubUrl === 'string' ? metadata.githubUrl : null, demo_url: typeof metadata.demoUrl === 'string' ? metadata.demoUrl : null } : {};
-    const id = await draft.submit({ kind: input.type as V2CreateInput['kind'], title: input.title, description: input.content, visibility: input.visibility || 'public', details, tags: input.tags, links: input.links });
+    const id = await draft.submit({ kind: input.type as V2CreateInput['kind'], title: input.title, description: input.content, visibility: input.visibility || 'public', details, tags: input.tags, links: input.links, mediaAssets: input.mediaAssets });
     return this.getById(id);
   },
   async update(id: string, patch: { title?: string; content?: string; type?: CommunityPostType; category?: string | null; tags?: string[]; visibility?: 'public' | 'private'; links?: string[]; attachments?: string[]; metadata?: Record<string, unknown> }) {

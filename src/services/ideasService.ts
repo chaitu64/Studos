@@ -43,6 +43,7 @@ export type StudentIdea = {
   githubUrl: string | null;
   youtubeUrl: string | null;
   links: string[];
+  images: string[];
   createdAt: string;
   sparkCount: number | null;
   commentCount: number | null;
@@ -101,6 +102,7 @@ type NewStudentIdea = {
   tags?: string[]; skillsNeeded?: string[]; collaborationOpen?: boolean; githubUrl?: string;
   youtubeUrl?: string; problemStatement?: string; proposedSolution?: string;
   targetAudience?: string; rolesNeeded?: string[]; links?: string[]; visibility?: 'public' | 'private';
+  mediaAssets?: import('expo-image-picker').ImagePickerAsset[];
 };
 
 export const toAppIdea = (idea: StudentIdea): Idea => ({
@@ -133,6 +135,7 @@ export const toAppIdea = (idea: StudentIdea): Idea => ({
     ...(validWebUrl(idea.youtubeUrl) ? [{ label: 'YouTube video', url: idea.youtubeUrl! }] : []),
     ...idea.links.filter(validWebUrl).map((url) => ({ label: 'Related link', url })),
   ],
+  images: idea.images,
   creator: {
     id: idea.author.id,
     name: idea.author.name,
@@ -163,7 +166,7 @@ export async function getIdeaById(id: string, _source?: 'legacy' | 'v2'): Promis
 export async function createStudentIdea(input: NewStudentIdea): Promise<StudentIdea> {
   const id = await ideaDraft.submit({ kind: 'idea', title: input.title, description: input.description, visibility: input.visibility || 'public',
     details: { problem_statement: input.problemStatement || null, proposed_solution: input.proposedSolution || null, target_audience: input.targetAudience || null, stage: input.stage || 'concept', collaboration_open: input.collaborationOpen ?? true },
-    tags: input.tags, skills: input.skillsNeeded, skillRelationship: 'required', links: input.links });
+    tags: input.tags, skills: input.skillsNeeded, skillRelationship: 'required', links: input.links, mediaAssets: input.mediaAssets });
   const created = await v2IdeaHubRepository.detail(id);
   if (!created) throw new Error('Idea publication was confirmed, but the V2 detail is not visible. Refresh before retrying.');
   return created;

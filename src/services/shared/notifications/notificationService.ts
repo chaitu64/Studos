@@ -4,7 +4,7 @@ import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { V2_NOTIFICATION_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
 
 const typeFor = (value: string): NotificationItem['type'] => {
-  const supported: NotificationItem['type'][] = ['match', 'team_application', 'team_invite', 'message', 'idea_collab', 'deadline', 'achievement'];
+  const supported: NotificationItem['type'][] = ['match', 'team_application', 'team_invite', 'message', 'idea_collab', 'content_reaction', 'content_comment', 'comment_reaction', 'collaboration_request', 'deadline', 'achievement'];
   return supported.includes(value as NotificationItem['type']) ? value as NotificationItem['type'] : 'general';
 };
 

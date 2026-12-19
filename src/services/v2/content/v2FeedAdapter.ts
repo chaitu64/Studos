@@ -12,7 +12,8 @@ const postType = {
 export function toV2HomeEntry(item: V2FeedItem): HomeFeedEntry {
   const { content, author } = item;
   if (content.content_type === 'resource') throw new Error('Academic resources are shown in Study Hub, not Home.');
-  const externalAttachments = item.attachments.map((row) => row.external_url).filter((url): url is string => Boolean(url));
+  const externalAttachments = item.attachments.filter((row) => !row.mime_type?.startsWith('image/')).map((row) => row.external_url).filter((url): url is string => Boolean(url));
+  const images = item.attachments.filter((row) => row.mime_type?.startsWith('image/')).map((row) => row.external_url).filter((url): url is string => Boolean(url));
   const links = [...item.links];
   const post: CommunityPost = {
     id: content.id,
@@ -23,7 +24,7 @@ export function toV2HomeEntry(item: V2FeedItem): HomeFeedEntry {
     author: { id: author.id, identity: { type: 'real', id: author.id }, name: author.name, avatar: author.avatar, college: author.college, role: author.branch },
     createdAt: content.published_at || content.created_at,
     createdAtTimestamp: Date.parse(content.published_at || content.created_at),
-    tags: item.tags, skills: item.skills, links, attachments: externalAttachments,
+    tags: item.tags, skills: item.skills, links, attachments: externalAttachments, images,
     githubUrl: item.project?.github_url || undefined,
     demoUrl: item.project?.demo_url || undefined,
     technologies: content.content_type === 'project' ? item.skills : undefined,

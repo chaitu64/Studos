@@ -29,6 +29,9 @@ export default function SettingsScreen() {
   const [allowChatRequests, setAllowChatRequests] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const [emailOpen, setEmailOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [emailSaving, setEmailSaving] = useState(false);
@@ -87,10 +90,19 @@ export default function SettingsScreen() {
     finally { setEmailSaving(false); }
   };
   const signOut = async () => {
-    Alert.alert('Log out?', 'You will need to sign in again to use StudOS.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Log Out', style: 'destructive', onPress: () => { void authService.signOut().then(({ error }) => { if (error) throw error; router.replace('/login'); }).catch(cause => Alert.alert('Log out failed', cause instanceof Error ? cause.message : 'Please try again.')); } },
-    ]);
+    if (signOutBusy) return;
+    setSignOutBusy(true);
+    setSignOutError('');
+    try {
+      const { error } = await authService.signOut();
+      if (error) throw error;
+      setSignOutOpen(false);
+      router.replace('/login');
+    } catch (cause) {
+      setSignOutError(cause instanceof Error ? cause.message : 'Please try again.');
+    } finally {
+      setSignOutBusy(false);
+    }
   };
   const signOutOthers = async () => {
     setBusy('sessions');
@@ -200,9 +212,23 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title="ACCOUNT MANAGEMENT">
-        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => void signOut()}/>
+        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => { setSignOutError(''); setSignOutOpen(true); }}/>
       </Section>
     </ScrollView>
+
+    <Modal visible={signOutOpen} transparent animationType="fade" onRequestClose={() => { if (!signOutBusy) setSignOutOpen(false); }}>
+      <View style={styles.scrim}><View style={styles.emailSheet}>
+        <Text style={styles.modalTitle}>Log out?</Text>
+        <Text style={styles.detail}>You will need to sign in again to use StudOS.</Text>
+        {signOutError ? <Text accessibilityRole="alert" style={styles.error}>{signOutError}</Text> : null}
+        <View style={styles.modalActions}>
+          <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => setSignOutOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={signOutBusy} onPress={() => void signOut()} style={[styles.confirm, styles.destructiveConfirm, signOutBusy && styles.disabled]}>
+            {signOutBusy ? <ActivityIndicator size="small" color={Colors.textOnPrimary}/> : <Text style={styles.confirmText}>Log Out</Text>}
+          </Pressable>
+        </View>
+      </View></View>
+    </Modal>
 
     <Modal visible={emailOpen} transparent animationType="fade" onRequestClose={() => setEmailOpen(false)}>
       <View style={styles.scrim}><View style={styles.emailSheet}><Text style={styles.modalTitle}>Change email</Text><Text style={styles.detail}>Supabase will ask you to verify the new address.</Text><TextInput accessibilityLabel="New email address" value={newEmail} onChangeText={setNewEmail} autoCapitalize="none" keyboardType="email-address" placeholder="name@example.com" placeholderTextColor={Colors.textMuted} style={styles.input}/><View style={styles.modalActions}><Pressable accessibilityRole="button" onPress={() => setEmailOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={emailSaving} onPress={() => void changeEmail()} style={styles.confirm}><Text style={styles.confirmText}>{emailSaving ? 'Sending…' : 'Continue'}</Text></Pressable></View></View></View>
@@ -223,5 +249,5 @@ function IconBox({ icon }: { icon: React.ComponentProps<typeof Ionicons>['name']
 function SettingsRow({ icon, label, detail, onPress, destructive = false }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; detail: string; onPress: () => void; destructive?: boolean }) { return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]}><IconBox icon={icon}/><View style={styles.copy}><Text style={[styles.rowLabel, destructive && { color: Colors.error }]}>{label}</Text><Text style={styles.detail}>{detail}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textSubtle}/></Pressable>; }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 10, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 10 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
+  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 18, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 10, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 10, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 10, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 10 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, destructiveConfirm: { backgroundColor: Colors.error, minWidth: 88 }, disabled: { opacity: 0.55 }, error: { color: Colors.error, fontSize: 12, lineHeight: 18 }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
 });

@@ -153,6 +153,7 @@ export type V2ServiceInput = {
   exclusions?: string | null;
   skills?: string[];
   evidenceIds?: string[];
+  mediaAssets?: import('expo-image-picker').ImagePickerAsset[];
 };
 
 type V2ServiceEvidenceOption = { id: string; title: string; contentType: 'project' | 'achievement'; createdAt: string };
@@ -377,7 +378,7 @@ export const v2StudentServicesRepository = {
     try {
       const id = await state.draft.submit({
         kind: 'service', title: payload.title, description: payload.description,
-        visibility: payload.visibility, categoryId: category.id, details: payload.details,
+        visibility: payload.visibility, categoryId: category.id, details: payload.details, mediaAssets: input.mediaAssets,
       }, 'service', undefined, input.evidenceIds?.length ? async (serviceId) => { await this.setPortfolioEvidence(serviceId, input.evidenceIds || []); } : undefined);
       state.publishedId = id;
       const saved = await this.getServiceById(id);

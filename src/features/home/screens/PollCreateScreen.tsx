@@ -25,6 +25,7 @@ import {
 import { PollCloseDateField } from '@/components/poll/PollCloseDateField';
 import { SuggestedChips, SUGGESTED_POLL_TAGS } from '@/components/ui/SuggestedChips';
 import { appendUniqueChips, normalizePostTag, splitChipInput } from '@/components/modals/postComposerUtils';
+import { PhotoAttachments, type PhotoAsset } from '@/components/ui/PhotoAttachments';
 
 const INITIAL_OPTIONS = ['', ''];
 const MAX_POLL_TAGS = 20;
@@ -44,6 +45,7 @@ export default function CreatePollScreen() {
   const [isPublishing, setIsPublishing] = useState(false);
   const [published, setPublished] = useState(false);
   const [error, setError] = useState('');
+  const [photoAssets, setPhotoAssets] = useState<PhotoAsset[]>([]);
 
   const hasExternalSurvey = externalSurveyUrl.trim().length > 0;
 
@@ -116,7 +118,7 @@ export default function CreatePollScreen() {
           visibility: visibility === 'private' ? 'private' : 'public',
           details: { poll_mode: trimmedSurveyUrl ? 'external' : 'native',
             external_url: trimmedSurveyUrl || null, closes_at: closesAt, results_visibility: 'always' },
-          options: trimmedSurveyUrl ? [] : choices, tags,
+          options: trimmedSurveyUrl ? [] : choices, tags, mediaAssets: photoAssets,
         });
         setPublished(true);
         router.replace({ pathname: '/v2-content/[id]', params: { id } } as never);
@@ -168,6 +170,8 @@ export default function CreatePollScreen() {
                   style={styles.questionInput}
                 />
               </View>
+
+              <PhotoAttachments assets={photoAssets} onChange={setPhotoAssets} />
 
               <View style={styles.field}>
                 <Pressable

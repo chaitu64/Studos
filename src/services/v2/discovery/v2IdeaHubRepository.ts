@@ -3,6 +3,7 @@ import { formatStudentName } from '../../../utils/studentName';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2ProfileDirectoryRepository } from '../profile/v2ProfileDirectoryRepository';
+import { resolveContentPhoto } from '../content/contentMediaService';
 import type { StudentIdea } from '../../ideasService';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
@@ -122,7 +123,7 @@ export const v2IdeaHubRepository = {
       v2.from('content_skills').select('content_id,skill_id,relationship_type').in('content_id', ids),
       v2.from('content_tags').select('content_id,tag_id').in('content_id', ids),
       v2.from('content_links').select('content_id,url,link_type,position').in('content_id', ids).order('position'),
-      v2.from('attachments').select('content_id,external_url,position').in('content_id', ids).order('position'),
+      v2.from('attachments').select('content_id,external_url,storage_bucket,storage_path,mime_type,position').in('content_id', ids).order('position'),
       v2.from('reactions').select('content_id').eq('user_id', user.id).eq('content_type', 'idea').in('content_id', ids),
       v2.from('bookmarks').select('content_id').eq('user_id', user.id).in('content_id', ids),
       v2.from('collaboration_requests').select('content_id,status,created_at').eq('applicant_id', user.id).in('content_id', ids).order('created_at', { ascending: false }),
@@ -139,6 +140,11 @@ export const v2IdeaHubRepository = {
     ]);
     if (skillNames.error) throw skillNames.error;
     if (tagNames.error) throw tagNames.error;
+    const attachmentUrls = new Map<string, string>();
+    await Promise.all((attachments.data || []).filter((row) => row.storage_path && row.mime_type?.startsWith('image/')).map(async (row) => {
+      const url = await resolveContentPhoto(row.storage_path!, row.storage_bucket || undefined);
+      if (url) attachmentUrls.set(`${row.content_id}:${row.position}`, url);
+    }));
     const profilesById = profiles;
     const detailsById = new Map((details.data || []).map((row) => [row.content_id, row as IdeaDetail]));
     const categoriesById = new Map((categoryRows.data || []).map((row) => [row.id, row.name]));
@@ -157,7 +163,7 @@ export const v2IdeaHubRepository = {
       const relatedSkills = (skillRows.data || []).filter((row) => row.content_id === content.id);
       const requiredSkills = relatedSkills.filter((row) => row.relationship_type === 'required').map((row) => skillsById.get(row.skill_id)).filter((value): value is string => Boolean(value));
       const externalLinks = (links.data || []).filter((row) => row.content_id === content.id).map((row) => row.url).filter(validHttpUrl);
-      const safeAttachments = (attachments.data || []).filter((row) => row.content_id === content.id).map((row) => row.external_url).filter((url): url is string => validHttpUrl(url));
+      const safeAttachments = (attachments.data || []).filter((row) => row.content_id === content.id).map((row) => row.external_url || attachmentUrls.get(`${row.content_id}:${row.position}`) || null).filter((url): url is string => validHttpUrl(url));
       // Public content visibility is independent from profile-directory
       // visibility. A profile may be hidden by RLS while the published idea
       // remains readable, so do not fail the whole page for one missing row.
@@ -170,7 +176,7 @@ export const v2IdeaHubRepository = {
         tags: names(tagRows.data || [], 'tag_id', tagsById, content.id), skillsNeeded: requiredSkills, rolesNeeded: detail?.roles_needed || [], collaborationOpen: detail?.collaboration_open || false,
         githubUrl: (links.data || []).find((row) => row.content_id === content.id && row.link_type === 'github' && validHttpUrl(row.url))?.url || null,
         youtubeUrl: (links.data || []).find((row) => row.content_id === content.id && row.link_type === 'youtube' && validHttpUrl(row.url))?.url || null,
-        links: [...externalLinks, ...safeAttachments].filter((url, index, all) => all.indexOf(url) === index), createdAt: content.published_at || content.created_at,
+        links: externalLinks.filter((url, index, all) => all.indexOf(url) === index), images: safeAttachments.filter((url) => (attachments.data || []).some((row) => row.content_id === content.id && row.mime_type?.startsWith('image/') && (row.external_url === url || attachmentUrls.get(`${row.content_id}:${row.position}`) === url))), createdAt: content.published_at || content.created_at,
         sparkCount: null, commentCount: null, collaboratorCount: null, isSparkedByViewer: sparked.has(content.id), isSavedByViewer: saved.has(content.id), bookmarkAvailable: true, requestStatus: knownStatus,
       };
     });

@@ -41,6 +41,7 @@ export default function NotificationsScreen() {
     if (!target || !target.startsWith('/') || target.startsWith('//') || target.includes('..')) return;
     const allowed = target === '/messages' || target === '/notifications' || target === '/search'
       || /^\/\(tabs\)\/(index|study|explore|swipe|profile)$/.test(target)
+      || /^\/v2-content\/[0-9a-f-]{8,}$/i.test(target)
       || /^\/(chat|ideahub|problem|help|teams|post|opportunities)\/[0-9a-f-]{8,}$/i.test(target)
       || /^\/community\/(problem|help)\/[0-9a-f-]{8,}$/i.test(target);
     if (allowed) router.push(target as never);
@@ -84,6 +85,13 @@ export default function NotificationsScreen() {
         return <Ionicons name="person-add-outline" size={20} color={Colors.accentCyan} />;
       case 'idea_collab':
         return <Ionicons name="bulb-outline" size={20} color={Colors.accentAmber} />;
+      case 'content_reaction':
+      case 'comment_reaction':
+        return <Ionicons name="heart-outline" size={20} color={Colors.primary} />;
+      case 'content_comment':
+        return <Ionicons name="chatbubble-outline" size={20} color={Colors.accentCyan} />;
+      case 'collaboration_request':
+        return <Ionicons name="people-outline" size={20} color={Colors.accentCyan} />;
       case 'deadline':
         return <Ionicons name="time-outline" size={20} color={Colors.accentAmber} />;
       case 'achievement':
