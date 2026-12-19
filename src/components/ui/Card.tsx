@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, StyleSheet, ViewStyle, StyleProp, TouchableOpacity, TouchableOpacityProps } from 'react-native';
+import { View, StyleSheet, ViewStyle, StyleProp, TouchableOpacityProps } from 'react-native';
 import { Colors, BorderRadius, Shadows } from '../../constants/theme';
+import { ScalePressable } from '../motion/MotionPrimitives';
 
 interface CardProps extends TouchableOpacityProps {
   children: React.ReactNode;
-  variant?: 'default' | 'elevated' | 'interactive' | 'outline';
+  variant?: 'default' | 'elevated' | 'interactive' | 'outline' | 'highlight';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -23,6 +24,12 @@ export const Card: React.FC<CardProps> = ({
           borderColor: Colors.borderLight,
           ...Shadows.subtle,
         };
+      case 'highlight':
+        return {
+          backgroundColor: Colors.card,
+          borderColor: Colors.primaryBorder,
+          ...Shadows.subtle,
+        };
       case 'outline':
         return {
           backgroundColor: 'transparent',
@@ -38,14 +45,16 @@ export const Card: React.FC<CardProps> = ({
 
   if (onPress) {
     return (
-      <TouchableOpacity
-        activeOpacity={0.88}
-        onPress={onPress}
+      <ScalePressable
+        onPress={onPress as any}
+        pressedScale={0.992}
+        pressedOpacity={0.92}
+        hoverStyle={styles.hover}
         style={[styles.base, getCardStyle(), style]}
-        {...rest}
+        {...(rest as any)}
       >
         {children}
-      </TouchableOpacity>
+      </ScalePressable>
     );
   }
 
@@ -57,5 +66,9 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
     padding: 18,
+  },
+  hover: {
+    borderColor: Colors.cardBorderHover,
+    backgroundColor: Colors.surfaceElevated,
   },
 });

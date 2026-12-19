@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
-  Alert,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, router } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
@@ -22,6 +21,7 @@ import { useApp } from '@/context/AppContext';
 import { chatService, chatRequestsEnabled } from '@/services/shared/messaging/chatService';
 import { StudentRole } from '@/types/index';
 import { v2TeamRepository, type V2TeamOpening } from '@/services/v2/teams/v2TeamRepository';
+import { appAlert } from '@/utils/appAlert';
 
 export default function TeamDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -71,11 +71,11 @@ export default function TeamDetailScreen() {
     try {
       const res = await applyToTeam(team.id, selectedRoleToApply, pitchNote);
       setShowApplyModal(false);
-      Alert.alert('Application Sent!', res.message, [
+      appAlert('Application Sent!', res.message, [
         { text: 'Great!', onPress: () => safeBack() },
       ]);
     } catch (cause) {
-      Alert.alert('Application failed', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Application failed', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -88,9 +88,9 @@ export default function TeamDetailScreen() {
       const conversationId = await chatService.existingConversation(team.lead.id);
       if (conversationId) router.push(`/chat/${conversationId}` as never);
       else if (chatRequestsEnabled) router.push({ pathname: '/messages', params: { recipient: team.lead.id } } as never);
-      else Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
+      else appAlert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
     } catch (cause) {
-      Alert.alert('Could not start a conversation', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not start a conversation', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       setMessagingLead(false);
     }
@@ -100,10 +100,10 @@ export default function TeamDetailScreen() {
     try {
       await respondToTeamApplication(team.id, applicantId, status);
       if (status === 'accepted') {
-        Alert.alert('Application accepted', 'The membership is saved. Team chat is not available in the current messaging schema.');
+        appAlert('Application accepted', 'The membership is saved. Team chat is not available in the current messaging schema.');
       }
     }
-    catch (cause) { Alert.alert('Could not update application', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not update application', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setManagingApplicant(''); }
   };
 
@@ -270,6 +270,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContainer: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     padding: Spacing.screenPadding,
     paddingBottom: 40,
   },
@@ -312,7 +315,7 @@ const styles = StyleSheet.create({
     marginLeft: 12,
   },
   leadTitle: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
     color: Colors.primary,
     letterSpacing: 0.8,
@@ -336,7 +339,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sectionTitle: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     color: Colors.textMuted,
     letterSpacing: 0.8,
@@ -391,7 +394,7 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   roleSkillsLabel: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
     color: Colors.textMuted,
     letterSpacing: 0.6,
@@ -418,6 +421,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   applyModalSheet: {
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
     backgroundColor: Colors.surfaceElevated,
     borderTopLeftRadius: BorderRadius.xl,
     borderTopRightRadius: BorderRadius.xl,

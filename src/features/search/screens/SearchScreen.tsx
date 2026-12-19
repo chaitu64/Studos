@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -96,7 +96,16 @@ export default function GlobalSearchScreen() {
     });
     return () => { active = false; };
   }, [reload]);
-  const [query, setQuery] = useState('');
+  const params = useLocalSearchParams<{ q?: string }>();
+  const paramQuery = Array.isArray(params.q) ? params.q[0] : params.q || '';
+  const initialParamRef = useRef(paramQuery);
+  const [query, setQuery] = useState(paramQuery);
+  useEffect(() => {
+    if (!paramQuery || paramQuery === initialParamRef.current) return;
+    initialParamRef.current = paramQuery;
+    const timer = setTimeout(() => setQuery(paramQuery), 0);
+    return () => clearTimeout(timer);
+  }, [paramQuery]);
   const [selectedTab, setSelectedTab] = useState('All');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [problems, setProblems] = useState<StudentProblem[]>([]);
@@ -107,6 +116,8 @@ export default function GlobalSearchScreen() {
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const [sourceErrorDetails, setSourceErrorDetails] = useState<Record<string, string>>({});
   const [searchingSources, setSearchingSources] = useState(false);
+  // These lists do not depend on the query, so one fetch serves every search until a reload.
+  const sharedSources = useRef<{ reload: number; lists: Promise<PromiseSettledResult<unknown>[]> } | null>(null);
 
   const q = query.trim().toLowerCase();
 
@@ -124,11 +135,19 @@ export default function GlobalSearchScreen() {
     if (!q) return () => { active = false; };
 
     const requestTimer = setTimeout(() => {
-      void Promise.allSettled([
-        studentCommunityService.problems(), studentCommunityService.helpRequests(), studentCommunityService.teamOpenings(),
-        studentServicesService.listDiscoverable(), listStudyResources({ search: q, limit: 30 }),
-      ]).then((results) => {
+      if (sharedSources.current?.reload !== reload) {
+        sharedSources.current = { reload, lists: Promise.allSettled([
+          studentCommunityService.problems(), studentCommunityService.helpRequests(), studentCommunityService.teamOpenings(),
+          studentServicesService.listDiscoverable(),
+        ]) };
+      }
+      void Promise.all([
+        sharedSources.current.lists, Promise.allSettled([listStudyResources({ search: q, limit: 30 })]),
+      ]).then(([lists, resourceResults]) => {
+        // Do not keep a failed load: the next search tries again.
+        if (lists.some((result) => result.status === 'rejected')) sharedSources.current = null;
         if (!active) return;
+        const results = [...lists, ...resourceResults];
         const names = ['Problems', 'Help requests', 'Team openings', 'Services', 'Study resources'];
         const errors: string[] = [];
         const details: Record<string, string> = {};

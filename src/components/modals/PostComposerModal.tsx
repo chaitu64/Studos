@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, BorderRadius } from '../../constants/theme';
@@ -22,6 +21,7 @@ import { PhotoAttachments, type PhotoAsset } from '../ui/PhotoAttachments';
 import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types/index';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 import { appendUniqueChips, isValidHttpsUrl, normalizePostTag, splitChipInput } from './postComposerUtils';
+import { appAlert } from '@/utils/appAlert';
 
 interface PostComposerModalProps {
   visible: boolean;
@@ -278,22 +278,22 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const handleSubmit = async () => {
     if (isSubmitting) return;
     if (!title.trim() && postType !== 'story') {
-      Alert.alert('Missing Field', `Please enter ${composerCopy.titleLabel.toLowerCase()}.`);
+      appAlert('Missing Field', `Please enter ${composerCopy.titleLabel.toLowerCase()}.`);
       return;
     }
     if (!content.trim()) {
-      Alert.alert('Missing Field', `Please add ${composerCopy.contentLabel.toLowerCase()}.`);
+      appAlert('Missing Field', `Please add ${composerCopy.contentLabel.toLowerCase()}.`);
       return;
     }
     if (postType === 'service') {
       if (!serviceCategory) {
-        Alert.alert('Missing Field', 'Choose a service category.');
+        appAlert('Missing Field', 'Choose a service category.');
         return;
       }
       try {
         parseServicePrice(servicePricing);
       } catch (cause) {
-        Alert.alert('Check pricing', cause instanceof Error ? cause.message : 'Enter a starting price.');
+        appAlert('Check pricing', cause instanceof Error ? cause.message : 'Enter a starting price.');
         return;
       }
     }
@@ -301,7 +301,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       for (const value of [demoUrl, githubUrl]) {
         if (!value.trim()) continue;
         try { const parsed = new URL(value.trim()); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
-        catch { Alert.alert('Check build links', 'Use complete http or https links.'); return; }
+        catch { appAlert('Check build links', 'Use complete http or https links.'); return; }
       }
     }
 
@@ -322,7 +322,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       );
       for (const link of links) {
         try { const parsed = new URL(link); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
-        catch { Alert.alert('Check your links', 'Use complete http or https links.'); return; }
+        catch { appAlert('Check your links', 'Use complete http or https links.'); return; }
       }
 
       await onSubmit({
@@ -357,7 +357,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
       resetForm();
       onClose();
     } catch (cause) {
-      Alert.alert('Unable to publish', cause instanceof Error ? cause.message : 'Please check your inputs and try again.');
+      appAlert('Unable to publish', cause instanceof Error ? cause.message : 'Please check your inputs and try again.');
     } finally {
       setIsSubmitting(false);
     }

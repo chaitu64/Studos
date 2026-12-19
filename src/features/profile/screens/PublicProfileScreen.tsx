@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
@@ -28,6 +28,7 @@ import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
 import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
+import { appAlert } from '@/utils/appAlert';
 
 const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
 const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -120,8 +121,8 @@ export default function StudentPortfolioScreen() {
       const conversationId = await chatService.existingConversation(data.profile.id);
       if (conversationId) router.push({ pathname: '/chat/[id]', params: { id: conversationId } } as never);
       else if (chatRequestsEnabled) router.push({ pathname: '/messages', params: { recipient: data.profile.id } } as never);
-      else Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
-    } catch (cause) { Alert.alert('Could not open chat', cause instanceof Error ? cause.message : 'Please try again.'); }
+      else appAlert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
+    } catch (cause) { appAlert('Could not open chat', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setMessaging(false); }
   };
 
@@ -132,7 +133,7 @@ export default function StudentPortfolioScreen() {
     try {
       const next = await v2FollowService.setFollowing(targetId, followState?.followStatus !== 'following' && followState?.followStatus !== 'requested');
       setFollowState(next); setFollowing(next.isFollowing);
-    } catch (cause) { Alert.alert('Could not update follow', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Could not update follow', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setFollowBusy(false); }
   };
 
@@ -140,16 +141,16 @@ export default function StudentPortfolioScreen() {
     if (!data) return;
     const url = typeof window !== 'undefined' ? `${window.location.origin}/student/real/${data.profile.authUserId}` : `studos://student/real/${data.profile.authUserId}`;
     try { await Share.share({ message: `${data.profile.name} on STUDOS: ${url}`, url }); }
-    catch (cause) { Alert.alert('Could not share profile', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not share profile', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
 
   const reportStudent = () => {
     if (!data || type !== 'real' || data.profile.authUserId === user.id) return;
-    Alert.alert('Report this student', 'Your report is sent privately to the StudOS moderation team.', [
+    appAlert('Report this student', 'Your report is sent privately to the StudOS moderation team.', [
       ...(['spam', 'harassment', 'impersonation', 'inappropriate', 'other'] as const).map(reason => ({ text: reason[0].toUpperCase() + reason.slice(1), onPress: () => {
         void (async () => {
-          try { const { error } = await v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'user', p_target_id: data.profile.authUserId, p_reason: reason }); if (error) throw error; Alert.alert('Report sent', 'Thank you for helping keep StudOS safe.'); }
-          catch (cause) { Alert.alert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.'); }
+          try { const { error } = await v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'user', p_target_id: data.profile.authUserId, p_reason: reason }); if (error) throw error; appAlert('Report sent', 'Thank you for helping keep StudOS safe.'); }
+          catch (cause) { appAlert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.'); }
         })();
       } })),
       { text: 'Cancel', style: 'cancel' },
@@ -158,12 +159,12 @@ export default function StudentPortfolioScreen() {
 
   const showStudentActions = () => {
     if (!data || type !== 'real' || data.profile.authUserId === user.id) return;
-    Alert.alert(data.profile.name, 'Choose an action for this student.', [
-      { text: muted ? 'Unmute' : 'Mute', onPress: () => { const next = !muted; setMuted(next); void v2ProfileManagementRepository.setMute(data.profile.authUserId, next).catch(cause => { setMuted(!next); Alert.alert('Mute setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }); } },
+    appAlert(data.profile.name, 'Choose an action for this student.', [
+      { text: muted ? 'Unmute' : 'Mute', onPress: () => { const next = !muted; setMuted(next); void v2ProfileManagementRepository.setMute(data.profile.authUserId, next).catch(cause => { setMuted(!next); appAlert('Mute setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }); } },
       { text: 'Report', onPress: reportStudent },
-      { text: 'Block', style: 'destructive', onPress: () => Alert.alert('Block this student?', 'They will be blocked from interacting with you where supported.', [
+      { text: 'Block', style: 'destructive', onPress: () => appAlert('Block this student?', 'They will be blocked from interacting with you where supported.', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(data.profile.authUserId).then(() => { Alert.alert('Student blocked', 'This student has been blocked.'); safeBack(); }).catch(cause => Alert.alert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
+        { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(data.profile.authUserId).then(() => { appAlert('Student blocked', 'This student has been blocked.'); safeBack(); }).catch(cause => appAlert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
       ]) },
       { text: 'Cancel', style: 'cancel' },
     ]);
@@ -332,17 +333,17 @@ export default function StudentPortfolioScreen() {
 function PublicActivityItem({ item, viewerId, onOpen, onRefresh }: { item: StudentActivityItem; viewerId: string; onOpen: () => void; onRefresh: () => Promise<void> }) {
   const act = async (action: () => Promise<unknown>) => {
     try { await action(); await onRefresh(); }
-    catch (cause) { Alert.alert('Could not update activity', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not update activity', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
   const contact = async () => {
     if (item.kind !== 'service' || item.data.provider.id === viewerId) return;
     try { router.push({ pathname: '/messages', params: { recipient: item.data.provider.id, intro: `Hi, I’m interested in your service: ${item.title}.` } }); }
-    catch (cause) { Alert.alert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { appAlert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
   const offerHelp = async () => {
     if (item.kind !== 'help' || item.data.authorId === viewerId) return;
-    try { await chatService.createRequest(item.data.authorId, `Hi, I can help with your request: ${item.title}.`); Alert.alert('Offer sent', 'Your message request is pending.'); }
-    catch (cause) { Alert.alert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.'); }
+    try { await chatService.createRequest(item.data.authorId, `Hi, I can help with your request: ${item.title}.`); appAlert('Offer sent', 'Your message request is pending.'); }
+    catch (cause) { appAlert('Could not offer help', cause instanceof Error ? cause.message : 'Please try again.'); }
   };
   if (item.kind === 'resource' && item.resource) return <ResourceCard resource={item.resource} compact onOpen={onOpen} onBookmark={() => void act(() => saveResource(item.resource!.id, !item.resource!.isBookmarked, item.resource!.source === 'v2' ? 'v2' : 'legacy'))}/>;
   if (item.data && ['idea', 'post', 'problem', 'help', 'service'].includes(item.kind)) {
@@ -365,10 +366,10 @@ function PublicActivityItem({ item, viewerId, onOpen, onRefresh }: { item: Stude
       onSaveService={item.kind === 'service' ? () => void act(() => studentServicesService.toggleSaved(item.id, item.data.source || 'legacy')) : undefined}
       onContactService={chatRequestsEnabled && item.kind === 'service' && !owner ? () => void contact() : undefined}
       onServiceDetails={item.kind === 'service' ? onOpen : undefined}
-      onManageService={owner ? () => Alert.alert('Manage service', item.title, [
+      onManageService={owner ? () => appAlert('Manage service', item.title, [
         { text: 'Edit', onPress: () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: item.id } } as never) },
-        { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete service?', 'This removes your service from Connect.', [
-          { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(item.id, item.data.source || 'legacy'); await onRefresh(); } catch (cause) { Alert.alert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
+        { text: 'Delete', style: 'destructive', onPress: () => appAlert('Delete service?', 'This removes your service from Connect.', [
+          { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(item.id, item.data.source || 'legacy'); await onRefresh(); } catch (cause) { appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } },
         ]) }, { text: 'Cancel', style: 'cancel' },
       ]) : undefined}
       isServiceOwner={owner}
@@ -390,9 +391,9 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding, paddingTop: 8, paddingBottom: 30, gap: 12 },
   topBar: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, backButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 3 }, backText: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.semiBold }, brandActions: { flexDirection: 'row', alignItems: 'center', gap: 12 }, brand: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.bold, letterSpacing: 1.1 },
   editButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, editText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
-  hero: { flexDirection: 'row', alignItems: 'flex-start', gap: 13, padding: 14, borderRadius: BorderRadius.lg, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border }, identity: { flex: 1, minWidth: 0, gap: 5 }, name: { color: Colors.textPrimary, fontSize: 19, lineHeight: 23, fontWeight: Typography.bold }, academic: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 }, teamBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: Colors.primarySubtle }, teamBadgeText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold }, messageButton: { minHeight: 34, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, paddingHorizontal: 10, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border }, messageText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
-  statsGrid: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', gap: 6 }, statCard: { flex: 1, minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 7, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surface }, statIcon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: Colors.primarySubtle }, statCopy: { flex: 1, gap: 2, minWidth: 0 }, statValue: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.bold, fontVariant: ['tabular-nums'] }, statLabel: { color: Colors.textMuted, fontSize: 9, lineHeight: 13 },
+  hero: { flexDirection: 'row', alignItems: 'flex-start', gap: 13, padding: 14, borderRadius: BorderRadius.lg, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border }, identity: { flex: 1, minWidth: 0, gap: 5 }, name: { color: Colors.textPrimary, fontSize: 19, lineHeight: 23, fontWeight: Typography.bold }, academic: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 }, teamBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: Colors.primarySubtle }, teamBadgeText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold }, messageButton: { minHeight: 34, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, paddingHorizontal: 10, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border }, messageText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
+  statsGrid: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', gap: 6 }, statCard: { flex: 1, minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 7, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.surface }, statIcon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: Colors.primarySubtle }, statCopy: { flex: 1, gap: 2, minWidth: 0 }, statValue: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.bold, fontVariant: ['tabular-nums'] }, statLabel: { color: Colors.textMuted, fontSize: 11, lineHeight: 13 },
   bio: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 }, profileSection: { gap: 6 }, sectionHeading: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.semiBold }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, skillChip: { overflow: 'hidden', color: Colors.textSecondary, backgroundColor: Colors.surface, borderColor: Colors.border, borderWidth: 1, borderRadius: 30, paddingHorizontal: 9, paddingVertical: 5, fontSize: 11 }, interestChip: { overflow: 'hidden', color: Colors.primary, backgroundColor: Colors.primarySubtle, borderRadius: 30, paddingHorizontal: 9, paddingVertical: 5, fontSize: 11 },
-  socials: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, social: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, socialText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, sectionTabs: { flexDirection: 'row', gap: 22, borderBottomWidth: 1, borderBottomColor: Colors.border }, sectionTab: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 2, borderBottomColor: 'transparent', paddingHorizontal: 2 }, sectionTabActive: { borderBottomColor: Colors.primary }, sectionTabText: { color: Colors.textMuted, fontSize: 12, fontWeight: Typography.medium }, sectionTabTextActive: { color: Colors.textPrimary, fontWeight: Typography.semiBold }, activityHead: { marginTop: 3 }, activityTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.bold }, tabs: { gap: 7, paddingRight: 8 }, tab: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, backgroundColor: Colors.surface }, activeTab: { backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primary }, tabText: { color: Colors.textMuted, fontSize: 12, fontWeight: Typography.semiBold }, activeTabText: { color: Colors.primary }, workHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, repoMeta: { color: Colors.textMuted, fontSize: 10, marginTop: 6 }, repoLink: { color: Colors.primary, fontSize: 11, marginTop: 4 }, loadMore: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
-  activityList: { gap: 8 }, activityCard: { position: 'relative', gap: 5, padding: 12, paddingRight: 34, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.card }, cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, cardKind: { color: Colors.primary, fontSize: 10, fontWeight: Typography.semiBold, textTransform: 'capitalize' }, cardDate: { color: Colors.textMuted, fontSize: 10 }, cardTitle: { color: Colors.textPrimary, fontSize: 14, lineHeight: 18, fontWeight: Typography.semiBold }, cardDescription: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 }, cardArrow: { position: 'absolute', right: 12, top: '50%' }, empty: { minHeight: 68, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, emptyText: { color: Colors.textMuted, fontSize: 12 }, inlineError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 11, paddingVertical: 9, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, inlineErrorText: { flex: 1, color: Colors.warning, fontSize: 11 }, retry: { alignSelf: 'flex-start', marginTop: 12, paddingVertical: 8, paddingHorizontal: 12 }, retryText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, errorBox: { margin: 20, padding: 18, backgroundColor: Colors.card, borderRadius: BorderRadius.lg }, errorTitle: { color: Colors.textPrimary, fontWeight: Typography.bold, fontSize: 17, marginBottom: 5 }, body: { color: Colors.textMuted, fontSize: 13, lineHeight: 19 }, pressed: { opacity: 0.78 },
+  socials: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, social: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, socialText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, sectionTabs: { flexDirection: 'row', gap: 22, borderBottomWidth: 1, borderBottomColor: Colors.border }, sectionTab: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: 2, borderBottomColor: 'transparent', paddingHorizontal: 2 }, sectionTabActive: { borderBottomColor: Colors.primary }, sectionTabText: { color: Colors.textMuted, fontSize: 12, fontWeight: Typography.medium }, sectionTabTextActive: { color: Colors.textPrimary, fontWeight: Typography.semiBold }, activityHead: { marginTop: 3 }, activityTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.bold }, tabs: { gap: 7, paddingRight: 8 }, tab: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, backgroundColor: Colors.surface }, activeTab: { backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primary }, tabText: { color: Colors.textMuted, fontSize: 12, fontWeight: Typography.semiBold }, activeTabText: { color: Colors.primary }, workHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, repoMeta: { color: Colors.textMuted, fontSize: 11, marginTop: 6 }, repoLink: { color: Colors.primary, fontSize: 11, marginTop: 4 }, loadMore: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  activityList: { gap: 8 }, activityCard: { position: 'relative', gap: 5, padding: 12, paddingRight: 34, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.card }, cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, cardKind: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold, textTransform: 'capitalize' }, cardDate: { color: Colors.textMuted, fontSize: 11 }, cardTitle: { color: Colors.textPrimary, fontSize: 14, lineHeight: 18, fontWeight: Typography.semiBold }, cardDescription: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 }, cardArrow: { position: 'absolute', right: 12, top: '50%' }, empty: { minHeight: 68, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, emptyText: { color: Colors.textMuted, fontSize: 12 }, inlineError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 11, paddingVertical: 9, borderRadius: BorderRadius.md, backgroundColor: Colors.surface }, inlineErrorText: { flex: 1, color: Colors.warning, fontSize: 11 }, retry: { alignSelf: 'flex-start', marginTop: 12, paddingVertical: 8, paddingHorizontal: 12 }, retryText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, errorBox: { margin: 20, padding: 18, backgroundColor: Colors.card, borderRadius: BorderRadius.lg }, errorTitle: { color: Colors.textPrimary, fontWeight: Typography.bold, fontSize: 17, marginBottom: 5 }, body: { color: Colors.textMuted, fontSize: 13, lineHeight: 19 }, pressed: { opacity: 0.78 },
 });

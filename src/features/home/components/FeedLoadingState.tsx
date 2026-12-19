@@ -54,21 +54,21 @@ function ShimmerBlock({ progress, reduceMotion, phase, style }: { progress: Shar
     const distanceToHighlight = Math.min(position, 1 - position);
     const highlight = Math.max(0, 1 - distanceToHighlight / 0.18);
     return { opacity: 0.62 + highlight * 0.2 };
-  }, [phase, reduceMotion]);
+  });
 
   return <Animated.View pointerEvents="none" style={[styles.placeholder, style, shimmerStyle]} />;
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 840, alignSelf: 'center' },
-  postSkeleton: { width: '100%', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.divider },
-  authorRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  container: { width: '100%', maxWidth: 680, alignSelf: 'center', gap: 12 },
+  postSkeleton: { width: '100%', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 14, borderRadius: 16, borderWidth: 1, borderColor: Colors.cardBorder, backgroundColor: Colors.card },
+  authorRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 10 },
   authorDetails: { flex: 1, minWidth: 0, gap: 6 },
   placeholder: { backgroundColor: Colors.skeleton },
-  avatar: { width: 40, height: 40, flexShrink: 0, borderRadius: 20 },
+  avatar: { width: 42, height: 42, flexShrink: 0, borderRadius: 21 },
   nameLine: { width: 118, maxWidth: '44%', height: 10, borderRadius: 5 },
   metaLine: { width: 176, maxWidth: '62%', height: 8, borderRadius: 4 },
-  category: { width: 28, height: 28, flexShrink: 0, borderRadius: 8 },
+  category: { width: 54, height: 22, flexShrink: 0, borderRadius: 6 },
   titleSlot: { height: 21, justifyContent: 'center', marginTop: 3 },
   titleLine: { width: '56%', height: 11, borderRadius: 5 },
   contentSlot: { height: 19, justifyContent: 'center' },

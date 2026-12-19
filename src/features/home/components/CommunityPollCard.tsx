@@ -70,15 +70,17 @@ export function CommunityPollCard({ pollId, duplicateDescription, onInteraction,
       const resultMap = new Map((v2Results || []).map((row) => [row.option_id, row.vote_count]));
       const hasResults = v2Results !== null;
       const total = hasResults ? v2Results.reduce((sum, row) => sum + row.vote_count, 0) : 0;
+      const topCount = hasResults ? Math.max(0, ...(v2Results || []).map((row) => row.vote_count)) : 0;
       const closed = Boolean(v2PollClosesAt && Date.parse(v2PollClosesAt) <= currentTime);
       const canVote = v2PollMode === 'native' && !v2Vote && !closed && isV2Enabled('V2_INTERACTIONS');
       return <View style={[styles.card, isDetail && styles.detailCard]}>
         {v2Loading ? <ActivityIndicator size="small" color={isDetail ? DetailColors.accent : Colors.primary}/> : v2Options.map((option) => {
           const count = resultMap.get(option.id);
           const percent = total && count != null ? Math.round(count / total * 100) : 0;
-          const optionContent = <>{hasResults && count != null ? <View style={[styles.resultBar, { width: `${percent}%` }]} /> : null}<Text style={[styles.optionText, isDetail && styles.detailOptionText]}>{option.text}</Text>{hasResults && count != null ? <Text style={[styles.percent, isDetail && styles.detailPercent]}>{percent}% · {count}</Text> : null}</>;
-          return canVote ? <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`Vote for ${option.text}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={(event) => { onInteraction?.(event); void vote(option.id); }} style={[styles.option, isDetail && styles.detailOption]}>{optionContent}</Pressable>
-            : <View key={option.id} style={[styles.option, isDetail && styles.detailOption]}>{optionContent}</View>;
+          const isHighlight = Boolean(hasResults && (v2Vote === option.id || (topCount > 0 && count === topCount)));
+          const optionContent = <>{hasResults && count != null ? <PollResultBar percent={percent} highlight={isHighlight} isDetail={isDetail} /> : null}<Text style={[styles.optionText, isDetail && styles.detailOptionText, isHighlight && styles.optionTextHighlight]}>{option.text}</Text>{hasResults && count != null ? <Text style={[styles.percent, isDetail && styles.detailPercent, isHighlight && styles.percentHighlight]}>{percent}% · {count}</Text> : null}</>;
+          return canVote ? <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`Vote for ${option.text}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={(event) => { onInteraction?.(event); void vote(option.id); }} style={[styles.option, isDetail && styles.detailOption, isHighlight && styles.optionHighlight]}>{optionContent}</Pressable>
+            : <View key={option.id} style={[styles.option, isDetail && styles.detailOption, isHighlight && styles.optionHighlight]}>{optionContent}</View>;
         })}
         {hasResults ? <Text style={[styles.meta, isDetail && styles.detailMeta]}>{total} {total === 1 ? 'vote' : 'votes'}</Text> : null}
         {v2Vote && !hasResults ? <Text style={[styles.meta, isDetail && styles.detailMeta]}>Your vote is recorded. Results are restricted.</Text> : null}
@@ -88,25 +90,29 @@ export function CommunityPollCard({ pollId, duplicateDescription, onInteraction,
     }
     const hasResults = v2Options.every((option) => typeof option.votes === 'number');
     const total = hasResults ? v2Options.reduce((sum, option) => sum + (option.votes || 0), 0) : 0;
+    const topVotes = hasResults ? Math.max(0, ...v2Options.map((option) => option.votes || 0)) : 0;
     return <View style={[styles.card, isDetail && styles.detailCard]}>{v2Options.map((option) => {
       const percent = total ? Math.round((option.votes || 0) / total * 100) : 0;
-      return <View key={option.id} style={[styles.option, isDetail && styles.detailOption]}>{hasResults ? <View style={[styles.resultBar, { width: `${percent}%` }]} /> : null}<Text style={[styles.optionText, isDetail && styles.detailOptionText]}>{option.text}</Text>{hasResults ? <Text style={[styles.percent, isDetail && styles.detailPercent]}>{percent}% · {option.votes}</Text> : null}</View>;
+      const isHighlight = Boolean(hasResults && topVotes > 0 && (option.votes || 0) === topVotes);
+      return <View key={option.id} style={[styles.option, isDetail && styles.detailOption, isHighlight && styles.optionHighlight]}>{hasResults ? <PollResultBar percent={percent} highlight={isHighlight} isDetail={isDetail} /> : null}<Text style={[styles.optionText, isDetail && styles.detailOptionText, isHighlight && styles.optionTextHighlight]}>{option.text}</Text>{hasResults ? <Text style={[styles.percent, isDetail && styles.detailPercent, isHighlight && styles.percentHighlight]}>{percent}% · {option.votes}</Text> : null}</View>;
     })}{hasResults ? <Text style={[styles.meta, isDetail && styles.detailMeta]}>{total} {total === 1 ? 'vote' : 'votes'}</Text> : null}{v2ResultError ? <Text accessibilityRole="alert" style={[styles.error, isDetail && styles.detailError]}>{v2ResultError}</Text> : null}</View>;
   }
   if (loading) return <View style={[styles.state, isDetail && styles.detailState]}><ActivityIndicator size="small" color={isDetail ? DetailColors.accent : Colors.primary}/></View>;
   if (error && !poll) return <View style={[styles.state, isDetail && styles.detailState]}><Text accessibilityRole="alert" style={[styles.error, isDetail && styles.detailError]}>Poll could not be loaded.</Text><Pressable accessibilityRole="button" onPress={(event) => { onInteraction?.(event); setError(''); setLoading(true); setRetryKey((value) => value + 1); }}><Text style={[styles.retry, isDetail && styles.detailRetry]}>Retry</Text></Pressable></View>;
   if (!poll) return null;
   const totalVotes = poll.options.reduce((sum, option) => sum + option.votes, 0);
+  const topOptionVotes = Math.max(0, ...poll.options.map((option) => option.votes));
   const showResults = !poll.resultsRestricted && (poll.has_voted || poll.closed);
   return <View style={[styles.card, isDetail && styles.detailCard]}>
     {poll.description && poll.description.trim() !== duplicateDescription?.trim() ? <Text style={[styles.description, isDetail && styles.detailDescription]}>{poll.description}</Text> : null}
     {isDetail && poll.tags.length ? <View style={styles.tags}>{poll.tags.map((tag) => <Text key={tag} style={styles.tag}>#{tag.replace(/^#/, '')}</Text>)}</View> : null}
     {poll.external_url ? <Pressable accessibilityRole="link" onPress={(event) => { onInteraction?.(event); void Linking.openURL(poll.external_url!); }} style={[styles.external, isDetail && styles.detailExternal]}><Text style={[styles.externalText, isDetail && styles.detailExternalText]}>Open survey</Text></Pressable> : poll.options.map((option) => {
       const percent = totalVotes ? Math.round(option.votes / totalVotes * 100) : 0;
-      return <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`${option.text}${showResults ? `, ${percent} percent, ${option.votes} votes` : ''}`} accessibilityState={{ disabled: busy || showResults || poll.has_voted || poll.closed }} disabled={busy || showResults || poll.has_voted || poll.closed} onPress={(event) => { onInteraction?.(event); void vote(option.id); }} style={({ pressed }) => [styles.option, isDetail && styles.detailOption, pressed && !showResults && styles.optionPressed]}>
-        {showResults ? isDetail ? <PollResultBar percent={percent}/> : <View style={[styles.resultBar, { width: `${percent}%` }]} /> : null}
-        <Text style={[styles.optionText, isDetail && styles.detailOptionText]}>{option.text}</Text>
-        {showResults ? <Text style={[styles.percent, isDetail && styles.detailPercent]}>{percent}% · {option.votes}</Text> : null}
+      const isHighlight = Boolean(showResults && topOptionVotes > 0 && option.votes === topOptionVotes);
+      return <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={`${option.text}${showResults ? `, ${percent} percent, ${option.votes} votes` : ''}`} accessibilityState={{ disabled: busy || showResults || poll.has_voted || poll.closed }} disabled={busy || showResults || poll.has_voted || poll.closed} onPress={(event) => { onInteraction?.(event); void vote(option.id); }} style={({ pressed }) => [styles.option, isDetail && styles.detailOption, isHighlight && styles.optionHighlight, pressed && !showResults && styles.optionPressed]}>
+        {showResults ? <PollResultBar percent={percent} highlight={isHighlight} isDetail={isDetail}/> : null}
+        <Text style={[styles.optionText, isDetail && styles.detailOptionText, isHighlight && styles.optionTextHighlight]}>{option.text}</Text>
+        {showResults ? <Text style={[styles.percent, isDetail && styles.detailPercent, isHighlight && styles.percentHighlight]}>{percent}% · {option.votes}</Text> : null}
       </Pressable>;
     })}
     <Text style={[styles.meta, isDetail && styles.detailMeta]}>{showResults ? `${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}` : ''}{poll.closed ? ' · Closed' : poll.closes_at ? ` · Closes ${new Date(poll.closes_at).toLocaleDateString()}` : ''}</Text>
@@ -115,40 +121,45 @@ export function CommunityPollCard({ pollId, duplicateDescription, onInteraction,
   </View>;
 }
 
-function PollResultBar({ percent }: { percent: number }) {
+function PollResultBar({ percent, highlight = true, isDetail = false }: { percent: number; highlight?: boolean; isDetail?: boolean }) {
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
   const animatedStyle = useAnimatedStyle(() => ({ width: `${progress.value}%` }));
 
   useEffect(() => {
-    progress.value = reduceMotion ? percent : withTiming(percent, { duration: 260 });
+    progress.value = reduceMotion ? percent : withTiming(percent, { duration: 280 });
   }, [percent, progress, reduceMotion]);
 
-  return <Animated.View style={[styles.detailResultBar, animatedStyle]} />;
+  return <Animated.View style={[isDetail ? styles.detailResultBar : styles.resultBar, highlight ? styles.resultBarHighlight : styles.resultBarMuted, animatedStyle]} />;
 }
 
 const styles = StyleSheet.create({
-  card: { gap: 5, padding: 7, borderWidth: 0, borderRadius: BorderRadius.md, backgroundColor: Colors.surface, marginTop: 5 },
+  card: { gap: 7, padding: 10, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceSubtle, marginTop: 8 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 4 },
   tag: { color: Colors.primary, fontSize: Typography.caption, lineHeight: 18 },
   description: { color: Colors.textSecondary, fontSize: Typography.footnote, lineHeight: 19 },
-  option: { minHeight: 44, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 10, borderRadius: 7, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
-  resultBar: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: Colors.primarySubtle },
-  optionPressed: { opacity: 0.78 },
-  optionText: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: Typography.medium },
-  percent: { position: 'absolute', right: 9, color: Colors.textMuted, fontSize: Typography.caption },
+  option: { minHeight: 44, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface },
+  optionHighlight: { borderColor: Colors.primaryBorder },
+  resultBar: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+  resultBarHighlight: { backgroundColor: Colors.primarySubtle },
+  resultBarMuted: { backgroundColor: 'rgba(255, 255, 255, 0.06)' },
+  optionPressed: { opacity: 0.8 },
+  optionText: { paddingRight: 88, color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: Typography.medium },
+  optionTextHighlight: { fontWeight: '600' },
+  percent: { position: 'absolute', right: 11, color: Colors.textMuted, fontSize: Typography.caption, fontWeight: Typography.semiBold },
+  percentHighlight: { color: Colors.textPrimary, fontWeight: '700' },
   external: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: Colors.primarySubtle },
   externalText: { color: Colors.primary, fontSize: Typography.footnote, fontWeight: Typography.bold },
-  meta: { color: Colors.textMuted, fontSize: Typography.caption },
+  meta: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: 2 },
   state: { minHeight: 50, justifyContent: 'center' },
   error: { color: Colors.error, fontSize: Typography.caption },
   retry: { color: Colors.primary, fontSize: Typography.footnote, paddingVertical: 10 },
-  detailCard: { gap: 10, marginTop: 3, padding: 0, backgroundColor: 'transparent' },
+  detailCard: { gap: 10, marginTop: 3, padding: 0, borderWidth: 0, backgroundColor: 'transparent' },
   detailDescription: { color: DetailColors.textSecondary, fontSize: 14, lineHeight: 22 },
   detailOption: { minHeight: 54, paddingHorizontal: 14, borderRadius: 12, borderColor: DetailColors.border, backgroundColor: DetailColors.surfaceSecondary },
-  detailResultBar: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: 'rgba(228, 119, 112, 0.16)' },
+  detailResultBar: { position: 'absolute', left: 0, top: 0, bottom: 0 },
   detailOptionText: { paddingRight: 104, color: DetailColors.textPrimary, fontSize: 14, lineHeight: 20 },
-  detailPercent: { right: 12, color: DetailColors.textSecondary, fontSize: 12, fontWeight: '500' },
+  detailPercent: { right: 12, color: DetailColors.textSecondary, fontSize: 12, fontWeight: '600' },
   detailMeta: { color: DetailColors.textMuted, fontSize: 12, lineHeight: 18, marginTop: 1 },
   detailExternal: { minHeight: 48, borderRadius: 12, backgroundColor: DetailColors.accentSubtle },
   detailExternalText: { color: DetailColors.accent, fontSize: 14, fontWeight: '600' },

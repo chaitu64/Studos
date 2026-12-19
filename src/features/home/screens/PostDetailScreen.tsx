@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import { useAuth } from '@/context/AuthContext';
 import { postService } from '@/services/postService';
 import type { CommunityPost, CommunityPostComment } from '@/types/index';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
+import { appAlert } from '@/utils/appAlert';
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -153,7 +154,7 @@ export default function PostDetailScreen() {
       setPost((current) => current ? { ...current, commentsCount: (current.commentsCount || 0) + 1 } : current);
       setCommentText('');
       setCommentSuccess('Comment added.');
-    } catch (cause) { Alert.alert('Comment not sent', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Comment not sent', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setCommentBusy(false); }
   };
   const saveCommentEdit = async () => {
@@ -164,10 +165,10 @@ export default function PostDetailScreen() {
       const updated = await postService.updateComment(editingCommentId, value);
       setComments((current) => current.map((comment) => comment.id === updated.id ? updated : comment));
       setEditingCommentId(null); setEditingCommentText('');
-    } catch (cause) { Alert.alert('Could not edit comment', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Could not edit comment', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setCommentActionBusy(false); }
   };
-  const deleteComment = (commentId: string) => Alert.alert('Delete your comment?', 'This cannot be undone.', [
+  const deleteComment = (commentId: string) => appAlert('Delete your comment?', 'This cannot be undone.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: async () => {
       if (commentActionBusy) return;
@@ -176,7 +177,7 @@ export default function PostDetailScreen() {
         await postService.deleteComment(commentId);
         setComments((current) => current.filter((comment) => comment.id !== commentId));
         setPost((current) => current ? { ...current, commentsCount: Math.max(0, (current.commentsCount || 0) - 1) } : current);
-      } catch (cause) { Alert.alert('Could not delete comment', cause instanceof Error ? cause.message : 'Please try again.'); }
+      } catch (cause) { appAlert('Could not delete comment', cause instanceof Error ? cause.message : 'Please try again.'); }
       finally { setCommentActionBusy(false); }
     } },
   ]);
@@ -242,7 +243,7 @@ export default function PostDetailScreen() {
               <Text style={styles.authorDate}>{formatDate(post.createdAt)}</Text>
             </View>
           </TouchableOpacity>
-          <Text style={styles.typeBadge}>{post.type === 'project' ? 'BUILD' : post.type === 'poll' ? 'POLL' : post.type === 'question' ? 'PROBLEM' : post.type === 'event_collab' ? 'HELP NEEDED' : 'POST'}</Text>
+          <View style={styles.typeBadgeWrap}><Text style={styles.typeBadge}>{post.type === 'project' ? 'BUILD' : post.type === 'poll' ? 'POLL' : post.type === 'question' ? 'PROBLEM' : post.type === 'event_collab' ? 'HELP NEEDED' : 'POST'}</Text></View>
         </View>
         <Text style={styles.postTitle}>{post.title}</Text>
         <Text style={styles.postBody}>{post.content}</Text>
@@ -253,8 +254,8 @@ export default function PostDetailScreen() {
         {post.type === 'poll' && typeof post.metadata?.pollId === 'string' ? <CommunityPollCard pollId={post.metadata.pollId} variant="detail"/> : null}
         {post.technologies?.length ? <View style={styles.technologyNote}><Ionicons name="code-slash-outline" size={15} color={DetailColors.accent}/><Text style={styles.technologyText}>Built with {post.technologies.join(' · ')}</Text></View> : null}
         <View style={styles.actions}>
-          {post.likesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`${post.isLiked ? 'Unlike' : 'Like'} post, ${post.likesCount ?? 0} likes`} accessibilityState={{ selected: Boolean(post.isLiked), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('like')} onBlur={() => setFocusedAction(null)} onPress={() => void handleLike()} style={[styles.action, focusedAction === 'like' && styles.actionFocused]}><Ionicons name={post.isLiked ? 'heart' : 'heart-outline'} size={19} color={post.isLiked ? DetailColors.accent : DetailColors.textSecondary} /><Text style={[styles.actionCount, post.isLiked && styles.actionActive]}>{post.likesCount ?? 0}</Text></TouchableOpacity> : <Text style={styles.actionUnavailable}>Likes unavailable</Text>}
-          {post.savesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={post.isSaved ? 'Remove from saved posts' : 'Save post'} accessibilityState={{ selected: Boolean(post.isSaved), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('save')} onBlur={() => setFocusedAction(null)} onPress={() => void handleSave()} style={[styles.action, focusedAction === 'save' && styles.actionFocused]}><Ionicons name={post.isSaved ? 'bookmark' : 'bookmark-outline'} size={19} color={post.isSaved ? DetailColors.accent : DetailColors.textSecondary} /></TouchableOpacity> : null}
+          {post.likesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`${post.isLiked ? 'Unlike' : 'Like'} post, ${post.likesCount ?? 0} likes`} accessibilityState={{ selected: Boolean(post.isLiked), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('like')} onBlur={() => setFocusedAction(null)} onPress={() => void handleLike()} style={[styles.action, post.isLiked && styles.actionSelected, focusedAction === 'like' && styles.actionFocused]}><Ionicons name={post.type === 'project' ? (post.isLiked ? 'flash' : 'flash-outline') : (post.isLiked ? 'heart' : 'heart-outline')} size={17} color={post.isLiked ? DetailColors.accent : DetailColors.textSecondary} /><Text style={[styles.actionCount, post.isLiked && styles.actionActive]}>{post.likesCount ?? 0}</Text></TouchableOpacity> : <Text style={styles.actionUnavailable}>Likes unavailable</Text>}
+          {post.savesAvailable !== false ? <TouchableOpacity activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={post.isSaved ? 'Remove from saved posts' : 'Save post'} accessibilityState={{ selected: Boolean(post.isSaved), disabled: busy }} disabled={busy} onFocus={() => setFocusedAction('save')} onBlur={() => setFocusedAction(null)} onPress={() => void handleSave()} style={[styles.action, styles.saveAction, post.isSaved && styles.actionSelected, focusedAction === 'save' && styles.actionFocused]}><Ionicons name={post.isSaved ? 'bookmark' : 'bookmark-outline'} size={17} color={post.isSaved ? DetailColors.accent : DetailColors.textSecondary} /><Text style={[styles.actionCount, post.isSaved && styles.actionActive]}>{post.isSaved ? 'Saved' : 'Save'}</Text></TouchableOpacity> : null}
         </View>
         {interactionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{interactionError}</Text> : null}
       </View>
@@ -459,24 +460,27 @@ const styles = StyleSheet.create({
   authorName: { color: DetailColors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: '600' },
   authorDate: { color: DetailColors.textMuted, fontSize: 12, lineHeight: 17 },
   meta: { color: DetailColors.textSecondary, fontSize: 13, lineHeight: 18 },
-  typeBadge: { maxWidth: 112, color: DetailColors.accent, fontSize: 11, lineHeight: 16, fontWeight: '600', letterSpacing: 0.6, textAlign: 'right' },
-  postTitle: { color: DetailColors.textPrimary, fontSize: 26, lineHeight: 34, fontWeight: '600', marginTop: 3 },
-  postBody: { color: DetailColors.textSecondary, fontSize: 16, lineHeight: 26 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 6 },
-  tagText: { color: DetailColors.accent, fontSize: 13, lineHeight: 19, fontWeight: '500' },
-  image: { width: '100%', height: 250, resizeMode: 'cover', borderRadius: 12, backgroundColor: DetailColors.surfaceElevated },
+  typeBadgeWrap: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, backgroundColor: DetailColors.surfaceElevated, borderWidth: 1, borderColor: DetailColors.border },
+  typeBadge: { maxWidth: 112, color: DetailColors.textPrimary, fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.7, textAlign: 'center' },
+  postTitle: { color: DetailColors.textPrimary, fontSize: 24, lineHeight: 32, fontWeight: '700', marginTop: 3 },
+  postBody: { color: DetailColors.textSecondary, fontSize: 15, lineHeight: 24 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 6 },
+  tagText: { color: DetailColors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: '500' },
+  image: { width: '100%', aspectRatio: 16 / 10, maxHeight: 360, resizeMode: 'cover', borderRadius: 12, borderWidth: 1, borderColor: DetailColors.border, backgroundColor: DetailColors.surfaceElevated },
   resourceLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border },
   resourceLinkText: { flex: 1, minWidth: 0, color: DetailColors.information, fontSize: 13, lineHeight: 18 },
   technologyNote: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
   technologyText: { flex: 1, minWidth: 0, color: DetailColors.textSecondary, fontSize: 13, lineHeight: 19 },
-  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', columnGap: 8, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: DetailColors.border, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border },
-  action: { minWidth: 48, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 8, borderWidth: 1, borderColor: 'transparent', borderRadius: 8 },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, paddingVertical: 12, borderTopWidth: 1, borderTopColor: DetailColors.border, borderBottomWidth: 1, borderBottomColor: DetailColors.border },
+  action: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 11, borderWidth: 1, borderColor: DetailColors.border, backgroundColor: DetailColors.surfaceElevated, borderRadius: 8 },
+  saveAction: { marginLeft: 'auto' },
+  actionSelected: { backgroundColor: DetailColors.accentSubtle, borderColor: DetailColors.accent },
   actionFocused: { borderColor: DetailColors.accent },
-  actionCount: { color: DetailColors.textMuted, fontSize: 12, fontVariant: ['tabular-nums'] },
+  actionCount: { color: DetailColors.textSecondary, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   actionUnavailable: { minHeight: 44, minWidth: 88, textAlign: 'center', textAlignVertical: 'center', color: DetailColors.textMuted, fontSize: 12 },
-  actionActive: { color: DetailColors.accent },
+  actionActive: { color: DetailColors.accent, fontWeight: '700' },
   commentsHeader: { minHeight: 40, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2, marginTop: 2 },
-  sectionTitle: { color: DetailColors.textPrimary, fontSize: 19, lineHeight: 26, fontWeight: '600' },
+  sectionTitle: { color: DetailColors.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: '600' },
   commentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: DetailColors.border },
   commentCopy: { flex: 1, minWidth: 0 },
   commentMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
@@ -508,8 +512,8 @@ const styles = StyleSheet.create({
   state: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 13 },
   stateIcon: { width: 56, height: 56, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: DetailColors.surfaceElevated },
   stateTitle: { color: DetailColors.textPrimary, fontSize: 20, fontWeight: '600' },
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
-  editOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(4, 6, 10, 0.78)' },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.78)' },
+  editOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.78)' },
   editOverlayWide: { justifyContent: 'center', alignItems: 'center', padding: 16 },
   actionMenu: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 10, paddingBottom: 26, backgroundColor: DetailColors.surfaceSecondary, borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 4 },
   menuItem: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },

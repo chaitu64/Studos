@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -30,6 +29,7 @@ import {
   inferIssueReportScreen,
   validateIssueReportDraft,
 } from '../../utils/issueReportUtils';
+import { appAlert } from '@/utils/appAlert';
 
 type Props = {
   visible: boolean;
@@ -111,7 +111,7 @@ export function ReportIssueModal({ visible, onClose }: Props) {
       setSubmissionError('');
       setLocationExpanded(false);
       onClose();
-      Alert.alert('Report submitted', 'Thank you for helping improve STUDOS.');
+      appAlert('Report submitted', 'Thank you for helping improve STUDOS.');
     } catch (cause) {
       setSubmissionError(cause instanceof Error ? cause.message : 'We could not submit your report. Please try again.');
     } finally {

@@ -6,6 +6,7 @@ import { requireSupabase, supabaseConfigured, supabaseConfigurationError } from 
 import { processAuthCallbackUrl } from '../services/shared/auth/authService';
 import type { AuthCallbackOutcome } from '../services/shared/auth/authService';
 import { authIdentityProfile, getStudentProfile } from '../services/shared/profiles/profileService';
+import { Colors } from '../constants/theme';
 import type { UserProfile } from '../types/index';
 import { getAuthSessionTransition, isCurrentProfileRequest, shouldBlockAuthenticatedTree } from './authLifecycle';
 
@@ -250,9 +251,16 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     authCallback,
     processAuthCallback,
   }), [session, profile, profileError, loading, profileRouteState, refreshProfileRouteState, authError, authCallback, processAuthCallback]);
-  if (shouldBlockAuthenticatedTree(loading, session?.user.id ?? null, profileResolvedUserId)) return <View style={styles.loading}><ActivityIndicator color="#FF3B30" /><Text style={styles.text}>Restoring your STUDOS profile…</Text></View>;
+  if (shouldBlockAuthenticatedTree(loading, session?.user.id ?? null, profileResolvedUserId)) return <View style={styles.loading}><ActivityIndicator color={Colors.primary} /><Text style={styles.text}>Restoring your STUDOS profile…</Text></View>;
+  if (session && profileRouteState === 'error') return <View style={styles.loading}>
+    <Text style={styles.title}>We couldn’t load your profile</Text>
+    <Text accessibilityRole="alert" style={styles.text}>{profileError || 'Check your connection and retry. Your profile was not marked incomplete.'}</Text>
+    <Pressable accessibilityRole="button" onPress={() => void refreshProfileRouteState()} style={styles.retry}>
+      <Text style={styles.retryText}>Retry</Text>
+    </Pressable>
+  </View>;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);
-const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: '#090B0F', alignItems: 'center', justifyContent: 'center', gap: 12 }, text: { color: '#A5ACBA', fontSize: 14 } });
+const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: Colors.background, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }, title: { color: Colors.textPrimary, fontSize: 20, fontWeight: '700', textAlign: 'center' }, text: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center', maxWidth: 440 }, retry: { minHeight: 44, minWidth: 120, backgroundColor: Colors.primary, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 }, retryText: { color: Colors.textOnPrimary, fontWeight: '700' } });

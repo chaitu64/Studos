@@ -4,6 +4,7 @@ import { Link, router, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { authErrorMessage, authService, getAuthCallbackUrl } from '../services/shared/auth/authService';
 import { useAuth } from '../context/AuthContext';
+import { Colors } from '@/constants/theme';
 
 const callbackKeys = ['code', 'access_token', 'refresh_token', 'token_hash', 'type', 'error', 'error_code', 'error_description', 'error_message', 'email'] as const;
 
@@ -77,11 +78,11 @@ export default function AuthCallbackRoute() {
         : 'Completing your sign-in…';
 
   return <View style={styles.container}>
-    {!succeeded && !failed ? <ActivityIndicator color="#FF3B30" /> : null}
+    {!succeeded && !failed ? <ActivityIndicator color={Colors.primary} /> : null}
     <Text accessibilityRole={failed ? 'alert' : undefined} style={[styles.text, failed && styles.error]}>{statusMessage}</Text>
     {succeeded ? <TouchableOpacity accessibilityRole="button" onPress={() => router.replace(session ? '/(tabs)' : '/login')} style={styles.button}><Text style={styles.buttonText}>{session ? 'Continue to STUDOS' : 'Log in to STUDOS'}</Text></TouchableOpacity> : null}
     {failed ? <>
-      <TextInput accessibilityLabel="Email address for a new confirmation link" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#7A8291" style={styles.input} />
+      <TextInput accessibilityLabel="Email address for a new confirmation link" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor={Colors.textMuted} style={styles.input} />
       <TouchableOpacity accessibilityRole="button" disabled={resending} onPress={() => void resend()} style={styles.button}><Text style={styles.buttonText}>{resending ? 'Requesting email…' : 'Resend verification email'}</Text></TouchableOpacity>
       {resendMessage ? <Text accessibilityRole="alert" style={styles.text}>{resendMessage}</Text> : null}
       <Link href="/login" style={styles.link}>Return to login</Link>
@@ -90,11 +91,11 @@ export default function AuthCallbackRoute() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, backgroundColor: '#090B0F' },
-  text: { color: '#A5ACBA', fontSize: 14, textAlign: 'center' },
-  error: { color: '#FF8C86' },
-  input: { width: '100%', maxWidth: 360, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: '#303642', paddingHorizontal: 13, color: '#F5F6F8' },
-  button: { minHeight: 46, minWidth: 220, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#FF3B30', paddingHorizontal: 18 },
-  buttonText: { color: '#FFF', fontWeight: '700' },
-  link: { color: '#FF7770', fontWeight: '700', paddingVertical: 8 },
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, backgroundColor: Colors.background },
+  text: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center' },
+  error: { color: Colors.error },
+  input: { width: '100%', maxWidth: 360, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.card, paddingHorizontal: 13, color: Colors.textPrimary },
+  button: { minHeight: 46, minWidth: 220, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: Colors.primary, paddingHorizontal: 18 },
+  buttonText: { color: Colors.textOnPrimary, fontWeight: '700' },
+  link: { color: Colors.primary, fontWeight: '700', paddingVertical: 8 },
 });

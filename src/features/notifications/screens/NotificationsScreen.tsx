@@ -1,5 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,6 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { useApp } from '@/context/AppContext';
 import type { NotificationItem } from '@/types/index';
 import { formatNotificationTimestamp } from '@/utils/notificationTime';
+import { appAlert } from '@/utils/appAlert';
 
 type Filter = 'all' | 'unread';
 
@@ -90,10 +98,20 @@ export default function NotificationsScreen() {
     })).filter(group => group.rows.length > 0);
   }, [visible]);
 
-  useEffect(() => {
-    if (filter !== 'unread' || visible.length || !hasMoreNotifications || notificationsLoading) return;
-    void loadMoreNotifications();
-  }, [filter, hasMoreNotifications, loadMoreNotifications, notificationsLoading, visible.length]);
+  const openAllowedTarget = (target?: string) => {
+    if (!target || !target.startsWith('/') || target.startsWith('//') || target.includes('..')) return;
+    const normalized = target === '/(tabs)/index' ? '/(tabs)' : target.replace(/^\/\(tabs\)\/index(?=$|\?)/, '/(tabs)');
+    const allowed = normalized === '/messages' || normalized === '/notifications' || normalized === '/search' || normalized === '/(tabs)'
+      || normalized === '/open-to-teams' || normalized === '/chat-rooms' || normalized === '/teams/mine'
+      || normalized === '/profile/connections' || normalized === '/profile/follow-requests'
+      || /^\/\(tabs\)\/(study|explore|swipe|profile|toolkit)$/.test(normalized)
+      || /^\/(chat|ideahub|problem|help|teams|post|opportunities|service|team-opening|v2-content|toolkit|academic-library|resource)\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
+      || /^\/community\/(problem|help)\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
+      || /^\/student\/(real|demo)\/[0-9a-zA-Z_-]{2,}$/i.test(normalized)
+      || /^\/chat\/room\/[0-9a-zA-Z_-]{4,}$/i.test(normalized)
+      || /^\/academic-library\/viewer\/[0-9a-zA-Z_-]{4,}$/i.test(normalized);
+    if (allowed) router.push(normalized as never);
+  };
 
   const open = async (item: NotificationItem) => {
     setActionError('');
@@ -106,7 +124,7 @@ export default function NotificationsScreen() {
       }
       router.push(target as never);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not open notification. Please try again.');
+      appAlert('Could not update notification', cause instanceof Error ? cause.message : 'Please try again.');
     }
   };
 
@@ -125,15 +143,24 @@ export default function NotificationsScreen() {
     }
   };
 
-  const loadMore = async () => {
-    if (loadingMoreRef.current || !hasMoreNotifications || notificationsLoading) return;
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    try {
-      await loadMoreNotifications();
-    } finally {
-      loadingMoreRef.current = false;
-      setLoadingMore(false);
+  const getIconForType = (type: NotificationItem['type']) => {
+    switch (type) {
+      case 'message':
+        return <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.textPrimary} />;
+      case 'match':
+        return <Ionicons name="flash-outline" size={20} color={Colors.primary} />;
+      case 'team_application':
+        return <Ionicons name="people-outline" size={20} color={Colors.textPrimary} />;
+      case 'team_invite':
+        return <Ionicons name="person-add-outline" size={20} color={Colors.textPrimary} />;
+      case 'idea_collab':
+        return <Ionicons name="bulb-outline" size={20} color={Colors.primary} />;
+      case 'deadline':
+        return <Ionicons name="time-outline" size={20} color={Colors.textSecondary} />;
+      case 'achievement':
+        return <Ionicons name="trophy-outline" size={20} color={Colors.textPrimary} />;
+      default:
+        return <Ionicons name="notifications-outline" size={20} color={Colors.textSecondary} />;
     }
   };
 

@@ -85,6 +85,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContainer: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     padding: Spacing.screenPadding,
     paddingBottom: 40,
   },
@@ -153,7 +156,7 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   activeText: {
-    fontSize: 10,
+    fontSize: 11,
     color: Colors.textSecondary,
     fontWeight: Typography.medium,
   },

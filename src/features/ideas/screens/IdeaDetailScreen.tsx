@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Share,
+  ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Share,
   ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +27,7 @@ import {
 import type { Idea, IdeaComment } from '@/types/index';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
 import { parseIdeaContent, type IdeaContentBlock, type IdeaContentRun } from '@/utils/ideaContent';
+import { appAlert } from '@/utils/appAlert';
 
 function relativeTime(value: string) {
   const date = new Date(value);
@@ -222,12 +223,12 @@ export default function IdeaDetailScreen() {
         await navigator.share({ title: idea.title, text: idea.tagline || idea.problemStatement, url: shareUrl });
       } else if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        Alert.alert('Link copied', 'The idea link is ready to share.');
+        appAlert('Link copied', 'The idea link is ready to share.');
       } else {
         await Share.share({ title: idea.title, message });
       }
     }
-    catch { Alert.alert('Could not share idea', 'Please try again.'); }
+    catch { appAlert('Could not share idea', 'Please try again.'); }
   };
 
   const toggleSpark = async () => {
@@ -245,7 +246,7 @@ export default function IdeaDetailScreen() {
     }
     catch (cause) {
       setEngagement(prior);
-      Alert.alert('Spark not updated', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Spark not updated', cause instanceof Error ? cause.message : 'Please try again.');
     }
     finally { setActionBusy(''); }
   };
@@ -266,7 +267,7 @@ export default function IdeaDetailScreen() {
     }
     catch (cause) {
       setEngagement(prior);
-      Alert.alert('Idea not saved', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Idea not saved', cause instanceof Error ? cause.message : 'Please try again.');
     }
     finally { setActionBusy(''); }
   };
@@ -293,9 +294,9 @@ export default function IdeaDetailScreen() {
       setRequestStatus('pending');
       setCollabModalVisible(false);
       setCollabMessage('');
-      Alert.alert('Request Sent', 'Your request to collaborate has been submitted.');
+      appAlert('Request Sent', 'Your request to collaborate has been submitted.');
     } catch (cause) {
-      Alert.alert('Could not submit request', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not submit request', cause instanceof Error ? cause.message : 'Please try again.');
     } finally {
       setActionBusy('');
     }
@@ -303,11 +304,11 @@ export default function IdeaDetailScreen() {
 
   const reportIdea = () => {
     if (!idea || actionBusy) return;
-    Alert.alert('Report this idea', 'Choose the closest reason. Your report is sent privately to the STUDOS moderation team.', [
+    appAlert('Report this idea', 'Choose the closest reason. Your report is sent privately to the STUDOS moderation team.', [
       { text: 'Cancel', style: 'cancel' },
       ...(['Spam', 'Misleading', 'Inappropriate'] as const).map((reason) => ({ text: reason, onPress: () => {
         setActionBusy('report');
-        void sharedContentService.reportIdea(idea.id, reason.toLowerCase()).then(() => Alert.alert('Report sent', 'Thank you for helping keep STUDOS useful.')).catch((cause) => Alert.alert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.')).finally(() => setActionBusy(''));
+        void sharedContentService.reportIdea(idea.id, reason.toLowerCase()).then(() => appAlert('Report sent', 'Thank you for helping keep STUDOS useful.')).catch((cause) => appAlert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.')).finally(() => setActionBusy(''));
       } })),
     ]);
   };
@@ -320,9 +321,9 @@ export default function IdeaDetailScreen() {
       const conversationId = await chatService.existingConversation(author.id);
       if (conversationId) router.push({ pathname: '/chat/[id]', params: { id: conversationId } } as never);
       else if (chatRequestsEnabled) router.push({ pathname: '/messages', params: { recipient: author.id } } as never);
-      else Alert.alert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
+      else appAlert('Messages unavailable', 'Starting new conversations is temporarily unavailable.');
     } catch (cause) {
-      Alert.alert('Could not open chat', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not open chat', cause instanceof Error ? cause.message : 'Please try again.');
     }
   };
 
@@ -360,7 +361,7 @@ export default function IdeaDetailScreen() {
       setMoreActionsVisible(false);
       await refreshAll();
     } catch (cause) {
-      Alert.alert('Could not change visibility', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not change visibility', cause instanceof Error ? cause.message : 'Please try again.');
     } finally { setVisibilityBusy(false); }
   };
 
@@ -449,7 +450,7 @@ export default function IdeaDetailScreen() {
 
           {resources.length ? <View style={styles.section}>
             <Text style={styles.sectionTitle}>PROJECT LINKS</Text>
-            {resources.map((resource) => <TouchableOpacity key={`${resource.label}-${resource.url}`} accessibilityRole="link" accessibilityLabel={`Open ${resource.label}`} style={styles.resourceRow} onPress={() => { void Linking.openURL(resource.url).catch(() => Alert.alert('Link unavailable', 'This link could not be opened.')); }}><Ionicons name="open-outline" size={17} color={Colors.primary} /><Text style={styles.resourceLabel}>{resource.label}</Text><Ionicons name="arrow-up-right-box" size={15} color={Colors.textMuted} /></TouchableOpacity>)}
+            {resources.map((resource) => <TouchableOpacity key={`${resource.label}-${resource.url}`} accessibilityRole="link" accessibilityLabel={`Open ${resource.label}`} style={styles.resourceRow} onPress={() => { void Linking.openURL(resource.url).catch(() => appAlert('Link unavailable', 'This link could not be opened.')); }}><Ionicons name="open-outline" size={17} color={Colors.primary} /><Text style={styles.resourceLabel}>{resource.label}</Text><Ionicons name="arrow-up-right-box" size={15} color={Colors.textMuted} /></TouchableOpacity>)}
           </View> : null}
 
           <View style={styles.engagementCard}>
@@ -530,7 +531,7 @@ export default function IdeaDetailScreen() {
                   </View>
                   <Text selectable style={styles.commentText}>{comment.content}</Text>
                 </View>
-                {comment.userId === user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete your comment" style={styles.deleteComment} onPress={() => Alert.alert('Delete comment?', 'This removes your comment from the discussion.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deleteIdeaComment(comment.id).then(() => { setComments((rows) => rows.filter((row) => row.id !== comment.id)); void loadEngagement(); }).catch((cause) => Alert.alert('Comment not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted} /></TouchableOpacity> : null}
+                {comment.userId === user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete your comment" style={styles.deleteComment} onPress={() => appAlert('Delete comment?', 'This removes your comment from the discussion.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deleteIdeaComment(comment.id).then(() => { setComments((rows) => rows.filter((row) => row.id !== comment.id)); void loadEngagement(); }).catch((cause) => appAlert('Comment not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted} /></TouchableOpacity> : null}
               </View>;
             }) : <Text style={styles.emptyComments}>Be the first to share a useful question or suggestion.</Text>}
 
@@ -612,8 +613,8 @@ const styles = StyleSheet.create({
   titleHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   profileAvatar: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   titleCopy: { flex: 1, minWidth: 0 },
-  classifications: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginTop: 16, marginBottom: 12 }, ideaMark: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, backgroundColor: Colors.primarySubtle, paddingHorizontal: 9, paddingVertical: 6 }, ideaMarkText: { color: Colors.primary, fontSize: 10, fontWeight: Typography.bold, letterSpacing: .5 }, metaChip: { borderWidth: 1, borderColor: Colors.border, borderRadius: 999, backgroundColor: Colors.surface, paddingHorizontal: 9, paddingVertical: 5 }, metaChipText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
-  title: { fontSize: 25, lineHeight: 32, fontWeight: Typography.bold, color: Colors.textPrimary, marginBottom: 8 }, tagline: { fontSize: Typography.headline, lineHeight: 25, color: Colors.textSecondary },
+  classifications: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7, marginTop: 16, marginBottom: 12 }, ideaMark: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, backgroundColor: Colors.primarySubtle, paddingHorizontal: 9, paddingVertical: 6 }, ideaMarkText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.bold, letterSpacing: .5 }, metaChip: { borderWidth: 1, borderColor: Colors.border, borderRadius: 999, backgroundColor: Colors.surface, paddingHorizontal: 9, paddingVertical: 5 }, metaChipText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.medium },
+  title: { fontSize: 24, lineHeight: 32, fontWeight: Typography.bold, color: Colors.textPrimary, marginBottom: 8 }, tagline: { fontSize: Typography.headline, lineHeight: 25, color: Colors.textSecondary },
   section: { paddingVertical: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   editorialHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginBottom: 15 },
   editorialNumber: { minWidth: 22, color: Colors.primary, fontSize: Typography.caption, lineHeight: 18, fontWeight: Typography.bold },
@@ -649,7 +650,7 @@ const styles = StyleSheet.create({
   discussion: { marginTop: 24 }, discussionHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 }, discussionCount: { color: Colors.textMuted, fontSize: Typography.footnote }, commentLoading: { padding: 18 }, emptyComments: { paddingVertical: 12, color: Colors.textMuted, fontSize: Typography.footnote, lineHeight: 20 },
   commentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 18 }, commentContent: { flex: 1, minWidth: 0 }, commentHeader: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8, marginBottom: 4 }, commentName: { color: Colors.textPrimary, fontSize: Typography.footnote, fontWeight: Typography.bold }, commentTime: { color: Colors.textMuted, fontSize: Typography.caption }, commentText: { color: Colors.textSecondary, fontSize: Typography.body, lineHeight: 22 }, deleteComment: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, commentInput: { flex: 1, maxHeight: 130, minHeight: 44, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface, borderRadius: 20, paddingHorizontal: 14, paddingTop: 11, paddingBottom: 10, color: Colors.textPrimary, fontSize: Typography.body, lineHeight: 21 }, sendButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary, borderRadius: 22 }, sendButtonDisabled: { opacity: .45 }, errorState: { gap: 8, paddingVertical: 10 }, errorText: { color: Colors.error, fontSize: Typography.footnote, lineHeight: 20 }, retryText: { color: Colors.primary, fontSize: Typography.footnote, fontWeight: Typography.bold }, signInHint: { color: Colors.textMuted, fontSize: Typography.caption, marginTop: 8 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   modalContent: { width: '100%', maxWidth: 440, backgroundColor: Colors.surface, borderRadius: BorderRadius.xl, borderWidth: 1, borderColor: Colors.border, padding: 20 },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   modalTitle: { fontSize: Typography.title3, fontWeight: Typography.bold, color: Colors.textPrimary },
