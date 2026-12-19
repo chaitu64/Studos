@@ -26,7 +26,7 @@ import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2FeedRepository, type V2FeedCursor, type V2FeedItem } from '@/services/v2/content/v2FeedRepository';
 import { toV2HomeEntry } from '@/services/v2/content/v2FeedAdapter';
 import { runV2Diagnostics } from '@/services/v2/core/v2Diagnostics';
-import { v2ProfileDirectoryRepository, type V2RecentDirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
+import { v2ProfileDirectoryRepository, type V2RecommendedDirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
 import { appAlert } from '@/utils/appAlert';
@@ -74,7 +74,7 @@ export default function HomeScreen() {
   const [v2HasMore, setV2HasMore] = useState(true);
   const v2Cursor = useRef<V2FeedCursor | null>(null);
   const filter: FeedFilter = 'All';
-  const [newProfiles, setNewProfiles] = useState<V2RecentDirectoryProfile[]>([]);
+  const [newProfiles, setNewProfiles] = useState<V2RecommendedDirectoryProfile[]>([]);
   const [newProfilesLoading, setNewProfilesLoading] = useState(true);
   const [newProfilesError, setNewProfilesError] = useState('');
   const [sourceErrors, setSourceErrors] = useState<Partial<Record<FeedSource, string>>>({});
@@ -250,13 +250,13 @@ export default function HomeScreen() {
     if (!accountId) return;
     const version = ++newProfilesRequestVersion.current;
     try {
-      const recent = await v2ProfileDirectoryRepository.recent(8, accountId);
+      const recommended = await v2ProfileDirectoryRepository.recommended(8, accountId);
       if (version !== newProfilesRequestVersion.current) return;
-      setNewProfiles(recent);
+      setNewProfiles(recommended);
       setNewProfilesError('');
     } catch (cause) {
       if (version === newProfilesRequestVersion.current) {
-        setNewProfilesError(cause instanceof Error ? cause.message : 'New profiles could not be loaded.');
+        setNewProfilesError(cause instanceof Error ? cause.message : 'Suggested profiles could not be loaded.');
       }
     } finally {
       if (version === newProfilesRequestVersion.current) setNewProfilesLoading(false);
@@ -583,8 +583,8 @@ export default function HomeScreen() {
     <View style={styles.newPeopleSection}>
       <View style={styles.newPeopleHeading}>
         <View style={styles.newPeopleHeadingCopy}>
-          <Text style={styles.sectionTitle}>New on Studos</Text>
-          <Text style={styles.sectionSubtitle}>Discover people joining your community</Text>
+          <Text style={styles.sectionTitle}>Suggested for you</Text>
+          {/* <Text style={styles.sectionSubtitle}>Based on your skills, interests and activity</Text> */}
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/search' as never)} style={styles.seeAllButton}>
@@ -593,7 +593,7 @@ export default function HomeScreen() {
         </View>
       </View>
       {!accountId ? <Text style={styles.newPeopleStatus}>Sign in to discover students.</Text>
-        : newProfilesLoading && !newProfiles.length ? <Text style={styles.newPeopleStatus}>Finding new students…</Text>
+        : newProfilesLoading && !newProfiles.length ? <Text style={styles.newPeopleStatus}>Finding people for you…</Text>
           : newProfiles.length ? <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.newProfileRail} style={styles.newProfileScroll}>
               {newProfiles.map((profile) => {
@@ -614,9 +614,9 @@ export default function HomeScreen() {
                 </Pressable>;
               })}
             </ScrollView>
-            {newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles}><Text style={styles.newPeopleError}>Could not refresh new profiles · Tap to retry</Text></TouchableOpacity> : null}
-          </> : newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles} style={styles.newPeopleStatusButton}><Text style={styles.newPeopleError}>Could not load new profiles · Tap to retry</Text></TouchableOpacity>
-            : <Text style={styles.newPeopleStatus}>No new profiles to show yet.</Text>}
+            {newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles}><Text style={styles.newPeopleError}>Could not refresh suggestions · Tap to retry</Text></TouchableOpacity> : null}
+          </> : newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles} style={styles.newPeopleStatusButton}><Text style={styles.newPeopleError}>Could not load suggestions · Tap to retry</Text></TouchableOpacity>
+            : <Text style={styles.newPeopleStatus}>No matching profiles to show yet.</Text>}
     </View>
   </View>;
 
