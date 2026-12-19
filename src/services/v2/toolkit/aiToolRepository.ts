@@ -224,9 +224,9 @@ export const aiToolRepository = {
     const offers = (data || []) as { id: string; tool_id: string; title: string; description: string | null; eligibility: string | null; redemption_url: string | null; expires_at: string | null }[];
     const ids = [...new Set(offers.map((row) => row.tool_id))];
     if (!ids.length) return [];
-    const { data: tools, error: toolsError } = await v2().from('tools').select('id,name').in('id', ids);
+    const { data: tools, error: toolsError } = await v2().from('tools').select('id,name,website_url,logo_url').in('id', ids);
     if (toolsError) throw toolsError;
-    const names = new Map(((tools || []) as { id: string; name: string }[]).map((row) => [row.id, row.name]));
-    return offers.flatMap((row) => { const toolName = names.get(row.tool_id); return toolName ? [{ id: row.id, toolId: row.tool_id, toolName, title: row.title, description: row.description, eligibility: row.eligibility, redemptionUrl: row.redemption_url, expiresAt: row.expires_at }] : []; });
+    const providers = new Map(((tools || []) as { id: string; name: string; website_url: string; logo_url: string | null }[]).map((row) => [row.id, row]));
+    return offers.flatMap((row) => { const provider = providers.get(row.tool_id); return provider ? [{ id: row.id, toolId: row.tool_id, toolName: provider.name, providerWebsiteUrl: provider.website_url, providerLogoUrl: provider.logo_url, title: row.title, description: row.description, eligibility: row.eligibility, redemptionUrl: row.redemption_url, expiresAt: row.expires_at }] : []; });
   },
 };
