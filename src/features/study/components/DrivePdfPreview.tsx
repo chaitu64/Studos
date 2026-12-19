@@ -36,7 +36,7 @@ export function DrivePdfPreview({ url, height = 460, readerMode = false, onOpenE
       // the PDF render state cross-origin, so the reader keeps an external-open fallback.
       onLoad: () => setStatus('frame-ready'),
       onError: () => setStatus('error'),
-      style: { width: '100%', height: frameHeight, border: 0, backgroundColor: '#171A21', display: 'block' },
+      style: { width: '100%', height: frameHeight, border: 0, backgroundColor: Colors.background, display: 'block' },
     }) : <WebView
       source={{ uri: previewUrl }}
       originWhitelist={['https://*']}
@@ -69,9 +69,9 @@ export function DrivePdfPreview({ url, height = 460, readerMode = false, onOpenE
 const styles = StyleSheet.create({
   frame: { overflow: 'hidden', borderRadius: 16, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, marginVertical: 14 },
   readerRoot: { flex: 1, width: '100%' },
-  readerFrame: { flex: 1, marginVertical: 0, borderRadius: 0, borderWidth: 0, backgroundColor: '#10131A' },
+  readerFrame: { flex: 1, marginVertical: 0, borderRadius: 0, borderWidth: 0, backgroundColor: Colors.background },
   webView: { flex: 1, backgroundColor: Colors.surface },
-  readerWebView: { flex: 1, width: '100%', backgroundColor: '#10131A' },
+  readerWebView: { flex: 1, width: '100%', backgroundColor: Colors.background },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 14 },
   action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: Colors.primarySubtle },
   actionText: { color: Colors.primary, fontWeight: '700', fontSize: 13 },
@@ -86,6 +86,6 @@ const styles = StyleSheet.create({
   closeButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
   retryAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: Colors.primarySubtle },
   errorActions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' },
-  readerError: { flex: 1, width: '100%', marginVertical: 0, borderWidth: 0, borderRadius: 0, backgroundColor: '#10131A' },
+  readerError: { flex: 1, width: '100%', marginVertical: 0, borderWidth: 0, borderRadius: 0, backgroundColor: Colors.background },
   message: { color: Colors.textMuted, textAlign: 'center', fontSize: 13, lineHeight: 20, paddingHorizontal: 16 },
 });

@@ -20,8 +20,8 @@ export default function MyTeamsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  header: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: Spacing.screenPadding },
+  header: { width: '100%', maxWidth: 760, alignSelf: 'center', minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: Spacing.screenPadding },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { color: Colors.textPrimary, fontSize: 20, fontWeight: Typography.bold },
-  content: { flex: 1, minHeight: 0, paddingHorizontal: Spacing.screenPadding },
+  content: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: Spacing.screenPadding },
 });

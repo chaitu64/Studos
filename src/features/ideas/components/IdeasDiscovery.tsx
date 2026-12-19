@@ -120,42 +120,88 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     } finally { setSubmitting(false); }
   };
 
+  const widePitch = width >= 560;
   const idea = remaining[0];
   const canContribute = Boolean(idea && !idea.isOwn && idea.collaborationOpen && idea.requestStatus !== 'pending' && idea.requestStatus !== 'accepted');
   const descriptionIsRedundant = Boolean(idea && idea.problemStatement && overlaps(idea.description, idea.problemStatement));
   const rolePreview = idea?.rolesNeeded.slice(0, 4) || [];
   const hiddenRoles = Math.max(0, (idea?.rolesNeeded.length || 0) - rolePreview.length);
-  const progress = total != null && total > 0 ? `${passed.size + 1} of ${total} ideas` : 'Discovering ideas';
+  const progress = total != null && total > 0 ? `${passed.size + 1} of ${total}` : 'Discovering';
   if (loading) return <State title="Finding ideas" message="Loading public ideas that are open for discovery." busy/>;
   if (error && !ideas.length) return <State title="Ideas could not be loaded" message={error} action="Retry" onAction={() => void loadFirst()}/>;
   if (!idea && !ideas.length) return <State title={search || category !== 'All' ? 'No ideas match your search' : 'No ideas to discover yet'} message="Explore again later or share an idea of your own." action="Post Idea" onAction={onOpenCreate}/>;
   if (!idea && hasMore) return <State title="Loading more ideas" message="Looking for more public ideas." busy/>;
   if (!idea) return <State title="You’ve explored these ideas" message="There are no more loaded ideas in this discovery session." action={hasMore ? 'Load more' : 'Refresh'} onAction={() => hasMore ? void loadMore() : void loadFirst(true)} busy={refreshing || loadingMore}/>;
 
+  const badgeLabel = (idea.category || idea.ideaType || 'IDEA').toUpperCase();
+  const secondaryStage = idea.stage || (idea.ideaType && idea.category ? idea.ideaType : '');
+
   return <View style={styles.root}>
     <View style={styles.progressRow}><View style={styles.progressTrack}><View style={[styles.progressFill, total != null && total > 0 ? { width: `${Math.min(100, (passed.size / total) * 100)}%` } : styles.progressIndeterminate]}/></View><Text style={styles.progressText}>{progress}</Text></View>
     <View style={styles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
-        <ScrollView style={styles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 20 : 24 }]} showsVerticalScrollIndicator={false}>
-          <View style={styles.metaTop}>
-            {idea.isOwn ? <Text style={[styles.category, { color: '#F4B4B7', backgroundColor: '#512B32' }]}>Your Idea</Text> : null}
-            {idea.category ? <Text style={styles.category}>{idea.category}</Text> : null}
-            {idea.ideaType ? <Text style={styles.meta}>{idea.ideaType}</Text> : null}
-            {idea.stage ? <Text style={styles.meta}>{idea.stage}</Text> : null}
+      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => openContribution(idea)} onView={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={styles.frame}>
+        <ScrollView style={styles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false}>
+          <View style={styles.headerRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`View ${idea.author.name}'s profile`} onPress={() => router.push(`/student/real/${idea.author.id}` as never)} style={styles.owner}>
+              <Avatar uri={idea.author.avatarUrl || undefined} name={idea.author.name} size={42}/>
+              <View style={styles.ownerCopy}>
+                <Text style={styles.ownerName} numberOfLines={1}>{idea.author.name}</Text>
+                <Text numberOfLines={1} style={styles.ownerInstitution}>{[idea.author.college, secondaryStage].filter(Boolean).join(' · ') || 'Campus innovator'}</Text>
+              </View>
+            </Pressable>
+            <View style={styles.metaTop}>
+              {idea.isOwn ? <View style={styles.ownBadge}><Text style={styles.ownBadgeText}>YOURS</Text></View> : null}
+              <View style={styles.categoryBadge}><Text style={styles.categoryText} numberOfLines={1}>{badgeLabel}</Text></View>
+            </View>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={`View ${idea.author.name}'s profile`} onPress={() => router.push(`/student/real/${idea.author.id}` as never)} style={styles.owner}>
-            <Avatar uri={idea.author.avatarUrl || undefined} name={idea.author.name} size={40}/>
-            <View style={styles.ownerCopy}><Text style={styles.ownerName}>{idea.author.name}</Text>{idea.author.college ? <Text numberOfLines={1} style={styles.ownerInstitution}>{idea.author.college}</Text> : null}</View>
-          </Pressable>
-          <Text accessibilityRole="header" style={styles.title} numberOfLines={3}>{idea.title}</Text>
-          {idea.description && !descriptionIsRedundant ? <Text numberOfLines={3} style={styles.description}>{idea.description}</Text> : null}
-          {idea.problemStatement ? <View style={[styles.section, styles.problemSection]}><Text style={styles.highlightLabel}>THE PROBLEM</Text><Text numberOfLines={3} style={styles.highlightBody}>{idea.problemStatement}</Text></View> : null}
-          {idea.proposedSolution ? <View style={[styles.section, styles.approachSection]}><Text style={styles.highlightLabel}>PROPOSED APPROACH</Text><Text numberOfLines={3} style={styles.highlightBody}>{idea.proposedSolution}</Text></View> : null}
-          {rolePreview.length ? <View style={styles.section}><Text style={styles.label}>LOOKING FOR</Text><View style={styles.roleRows}>
-            <View style={styles.roleRow}>{rolePreview.slice(0, 2).map((item) => <Text key={item} numberOfLines={1} style={[styles.chip, styles.roleChip]}>{item}</Text>)}</View>
-            {rolePreview.length > 2 || hiddenRoles > 0 ? <View style={styles.roleRow}>{rolePreview.slice(2, 4).map((item) => <Text key={item} numberOfLines={1} style={[styles.chip, styles.roleChip, hiddenRoles > 0 && styles.roleChipCompact]}>{item}</Text>)}{hiddenRoles > 0 ? <Text style={[styles.chip, styles.moreChip]}>+{hiddenRoles} more</Text> : null}</View> : null}
-          </View></View> : null}
-          <View style={styles.footer}><View style={styles.collaborationStatus}><View style={[styles.statusDot, !idea.collaborationOpen && styles.statusClosed]}/><Text style={styles.collabText}>{idea.collaborationOpen ? 'Open to collaboration' : 'Collaboration closed'}</Text></View>{idea.isOwn ? <Pressable accessibilityRole="button" accessibilityLabel="View idea" onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={styles.readMore}><Text numberOfLines={1} style={styles.readMoreText}>View Idea</Text><Ionicons name="arrow-forward-outline" size={14} color="#F07B80"/></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Read full idea" onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={styles.readMore}><Text numberOfLines={1} style={styles.readMoreText}>Read full idea</Text><Ionicons name="arrow-forward-outline" size={14} color="#F07B80"/></Pressable>}</View>
+
+          <View style={styles.headlineBlock}>
+            <Text accessibilityRole="header" style={[styles.title, widePitch && styles.titleWide]} numberOfLines={3}>{idea.title}</Text>
+            {idea.description && !descriptionIsRedundant ? <Text numberOfLines={3} style={styles.description}>{idea.description}</Text> : null}
+          </View>
+
+          {(idea.problemStatement || idea.proposedSolution) ? (
+            <View style={[styles.pitchGrid, widePitch && styles.pitchGridRow]}>
+              {idea.problemStatement ? (
+                <View style={styles.pitchBox}>
+                  <View style={styles.pitchEyebrowRow}><View style={styles.pitchDotMuted}/><Text style={styles.pitchEyebrowMuted}>THE PROBLEM</Text></View>
+                  <Text numberOfLines={4} style={styles.highlightBody}>{idea.problemStatement}</Text>
+                </View>
+              ) : null}
+              {idea.proposedSolution ? (
+                <View style={styles.pitchBox}>
+                  <View style={styles.pitchEyebrowRow}><View style={styles.pitchDotCrimson}/><Text style={styles.pitchEyebrow}>PROPOSED APPROACH</Text></View>
+                  <Text numberOfLines={4} style={styles.highlightBody}>{idea.proposedSolution}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {rolePreview.length ? (
+            <View style={styles.section}>
+              <Text style={styles.label}>LOOKING FOR</Text>
+              <View style={styles.roleWrap}>
+                {rolePreview.map((item) => (
+                  <View key={item} style={styles.roleBadge}>
+                    <Ionicons name="person-add-outline" size={12} color={Colors.textMuted}/>
+                    <Text numberOfLines={1} style={styles.roleBadgeText}>{item}</Text>
+                  </View>
+                ))}
+                {hiddenRoles > 0 ? <View style={styles.moreBadge}><Text style={styles.moreBadgeText}>+{hiddenRoles} more</Text></View> : null}
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.footer}>
+            <View style={styles.statusPill}>
+              <View style={[styles.statusDot, !idea.collaborationOpen && styles.statusClosed]}/>
+              <Text style={styles.collabText}>{idea.collaborationOpen ? 'Open to collaborators' : 'Collaboration closed'}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={idea.isOwn ? 'View idea' : 'Read full idea'} onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={({ pressed }) => [styles.readMore, pressed && styles.readMorePressed]}>
+              <Text numberOfLines={1} style={styles.readMoreText}>{idea.isOwn ? 'View idea' : 'Full pitch'}</Text>
+              <Ionicons name="arrow-forward-outline" size={14} color={Colors.textPrimary}/>
+            </Pressable>
+          </View>
         </ScrollView>
       </SwipeCardDeck>
     </View>
@@ -163,8 +209,8 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     <Modal visible={Boolean(active)} transparent animationType="slide" onRequestClose={() => setActive(null)}>
       <View style={styles.scrim}><Pressable accessibilityRole="button" accessibilityLabel="Close contribution request" onPress={() => setActive(null)} style={StyleSheet.absoluteFill}/><View style={styles.sheet}>
         <View style={styles.sheetHead}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>CONTRIBUTE TO</Text><Text numberOfLines={2} style={styles.sheetTitle}>{active?.title}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setActive(null)} style={styles.close}><Ionicons name="close" size={20} color="#FFFFFF"/></Pressable></View>
-        {active?.rolesNeeded.length ? <><Text style={styles.label}>AVAILABLE ROLE</Text><View style={styles.roleChoices}><Pressable accessibilityRole="radio" accessibilityState={{ checked: !role }} onPress={() => setRole('')} style={[styles.roleChoice, !role && styles.roleChoiceActive]}><Text style={styles.roleText}>General</Text></Pressable>{active.rolesNeeded.map((item) => <Pressable key={item} accessibilityRole="radio" accessibilityState={{ checked: role === item }} onPress={() => setRole(item)} style={[styles.roleChoice, role === item && styles.roleChoiceActive]}><Text style={styles.roleText}>{item}</Text></Pressable>)}</View></> : null}
-        <Text style={styles.label}>HOW WOULD YOU CONTRIBUTE?</Text><TextInput accessibilityLabel="Contribution message" value={message} onChangeText={setMessage} multiline maxLength={2000} placeholder="Share your relevant experience and what you could contribute…" placeholderTextColor="#858A98" style={styles.message}/>
+        {active?.rolesNeeded.length ? <><Text style={styles.label}>AVAILABLE ROLE</Text><View style={styles.roleChoices}><Pressable accessibilityRole="radio" accessibilityState={{ checked: !role }} onPress={() => setRole('')} style={[styles.roleChoice, !role && styles.roleChoiceActive]}><Text style={[styles.roleText, !role && styles.roleTextActive]}>General</Text></Pressable>{active.rolesNeeded.map((item) => <Pressable key={item} accessibilityRole="radio" accessibilityState={{ checked: role === item }} onPress={() => setRole(item)} style={[styles.roleChoice, role === item && styles.roleChoiceActive]}><Text style={[styles.roleText, role === item && styles.roleTextActive]}>{item}</Text></Pressable>)}</View></> : null}
+        <Text style={styles.label}>HOW WOULD YOU CONTRIBUTE?</Text><TextInput accessibilityLabel="Contribution message" value={message} onChangeText={setMessage} multiline maxLength={2000} placeholder="Share your relevant experience and what you could contribute…" placeholderTextColor={Colors.textMuted} style={styles.message}/>
         {requestError ? <Text accessibilityRole="alert" style={styles.requestError}>{requestError}</Text> : null}
         <Pressable accessibilityRole="button" disabled={submitting || !message.trim()} onPress={() => void submitContribution()} style={[styles.submit, (submitting || !message.trim()) && styles.disabled]}>{submitting ? <ActivityIndicator color="#FFFFFF"/> : <Text style={styles.submitText}>Send contribution request</Text>}</Pressable>
         <Text style={styles.helper}>The idea owner reviews your request. You are not added as a collaborator automatically.</Text>
@@ -174,12 +220,58 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
 }
 
 function State({ title, message, action, onAction, busy }: { title: string; message: string; action?: string; onAction?: () => void; busy?: boolean }) {
-  return <View style={styles.state}><View style={styles.stateIcon}>{busy ? <ActivityIndicator color="#E65B61"/> : <Ionicons name="bulb-outline" size={23} color="#E65B61"/>}</View><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text>{action && onAction ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAction} style={styles.stateAction}><Text style={styles.stateActionText}>{action}</Text></Pressable> : null}</View>;
+  return <View style={styles.state}><View style={styles.stateIcon}>{busy ? <ActivityIndicator color={Colors.primary}/> : <Ionicons name="bulb-outline" size={23} color={Colors.textPrimary}/>}</View><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text>{action && onAction ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAction} style={styles.stateAction}><Text style={styles.stateActionText}>{action}</Text></Pressable> : null}</View>;
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 0 }, progressRow: { width: '100%', maxWidth: 760, minHeight: 26, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 2 }, progressTrack: { flex: 1, height: 3, overflow: 'hidden', borderRadius: 2, backgroundColor: '#292C38' }, progressFill: { height: 3, borderRadius: 2, backgroundColor: '#E65B61' }, progressIndeterminate: { width: '28%' }, progressText: { color: '#A4A9B6', fontSize: 11, minWidth: 94, textAlign: 'right' }, deck: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center' }, frame: { flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 20, backgroundColor: '#191B25', borderColor: '#292C38' },
-  cardScroll: { flex: 1, minHeight: 0 }, card: { paddingTop: 17, gap: 12, paddingBottom: 14 }, metaTop: { minHeight: 26, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }, category: { color: '#F07B80', fontSize: 10, fontWeight: Typography.semiBold, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8, backgroundColor: '#38262B', overflow: 'hidden' }, meta: { color: '#A4A9B6', fontSize: 10, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, backgroundColor: '#252833', overflow: 'hidden' }, owner: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }, ownerCopy: { flex: 1, minWidth: 0, gap: 2 }, ownerName: { color: '#FFFFFF', fontSize: 13, lineHeight: 17, fontWeight: Typography.semiBold }, ownerInstitution: { color: '#9EA3B1', fontSize: 11, lineHeight: 15 }, title: { color: '#FFFFFF', fontSize: 24, lineHeight: 30, fontWeight: Typography.bold }, description: { color: '#B7BBC6', fontSize: 13, lineHeight: 19 }, section: { gap: 5 }, problemSection: { paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: Colors.primary }, approachSection: { paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: Colors.primaryBorder }, highlightLabel: { color: Colors.primary, fontSize: 10, lineHeight: 14, letterSpacing: 0.8, fontWeight: Typography.bold }, highlightBody: { color: '#F2F3F6', fontSize: 14, lineHeight: 21 }, label: { color: '#9FA4B2', fontSize: 9, lineHeight: 13, letterSpacing: 0.9, fontWeight: Typography.semiBold }, body: { color: '#D2D4DC', fontSize: 13, lineHeight: 19 }, collabText: { color: '#C8CBD4', fontSize: 11, fontWeight: Typography.medium }, roleRows: { gap: 5 }, roleRow: { flexDirection: 'row', gap: 6 }, chip: { color: '#E1E2E8', fontSize: 11, lineHeight: 15, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: '#292C38', overflow: 'hidden' }, roleChip: { flex: 1, maxWidth: '49%' }, roleChipCompact: { maxWidth: '32%' }, moreChip: { flexShrink: 0, color: '#F1A0A4', backgroundColor: '#38262B' }, footer: { minHeight: 42, marginTop: 1, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#30333E', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, collaborationStatus: { minHeight: 30, flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 }, statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#E65B61' }, statusClosed: { backgroundColor: '#757B89' }, readMore: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 6 }, readMoreText: { color: '#F07B80', fontSize: 11, fontWeight: Typography.semiBold },
-  state: { flex: 1, minHeight: 190, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, stateIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#27242D' }, stateTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: Typography.semiBold, textAlign: 'center' }, stateText: { color: '#A4A9B6', fontSize: 14, lineHeight: 20, textAlign: 'center', maxWidth: 380 }, stateAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 17, borderRadius: 12, backgroundColor: '#6D292E' }, stateActionText: { color: '#FFFFFF', fontSize: 13, fontWeight: Typography.semiBold }, inlineError: { minHeight: 40, justifyContent: 'center', alignItems: 'center' }, inlineErrorText: { color: '#F18A8F', fontSize: 12 },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.62)' }, sheet: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 20, paddingBottom: 28, gap: 12, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: '#191B25' }, sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12 }, sheetEyebrow: { color: '#E65B61', fontSize: 10, letterSpacing: 1, fontWeight: Typography.semiBold }, sheetTitle: { color: '#FFFFFF', fontSize: 19, lineHeight: 25, fontWeight: Typography.semiBold, marginTop: 4 }, close: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#292C38' }, roleChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, roleChoice: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#292C38' }, roleChoiceActive: { backgroundColor: '#6D292E' }, roleText: { color: '#FFFFFF', fontSize: 12 }, message: { minHeight: 110, maxHeight: 180, padding: 12, color: '#FFFFFF', fontSize: 14, lineHeight: 20, textAlignVertical: 'top', borderRadius: 12, backgroundColor: '#10121A' }, requestError: { color: '#F18A8F', fontSize: 13, lineHeight: 18 }, submit: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#E65B61' }, disabled: { opacity: 0.55 }, submitText: { color: '#FFFFFF', fontSize: 14, fontWeight: Typography.semiBold }, helper: { color: '#A4A9B6', fontSize: 12, lineHeight: 17, textAlign: 'center' },
+  root: { flex: 1, minHeight: 0 },
+  progressRow: { width: '100%', maxWidth: 760, minHeight: 24, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 2, marginBottom: 4 },
+  progressTrack: { flex: 1, height: 3, overflow: 'hidden', borderRadius: 2, backgroundColor: Colors.surfaceElevated },
+  progressFill: { height: 3, borderRadius: 2, backgroundColor: Colors.primary },
+  progressIndeterminate: { width: '28%' },
+  progressText: { color: Colors.textMuted, fontSize: 11, fontVariant: ['tabular-nums'], textAlign: 'right' },
+  deck: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  frame: { flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 18, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
+  cardScroll: { flex: 1, minHeight: 0 },
+  card: { paddingTop: 18, gap: 14, paddingBottom: 16 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  owner: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  ownerCopy: { flex: 1, minWidth: 0, gap: 2 },
+  ownerName: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.bold },
+  ownerInstitution: { color: Colors.textMuted, fontSize: 12, lineHeight: 16 },
+  metaTop: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  ownBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primaryBorder },
+  ownBadgeText: { color: Colors.primary, fontSize: 11, fontWeight: '700', letterSpacing: 0.7 },
+  categoryBadge: { maxWidth: 132, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.borderLight },
+  categoryText: { color: Colors.textPrimary, fontSize: 11, fontWeight: '700', letterSpacing: 0.7 },
+  headlineBlock: { gap: 6 },
+  title: { color: Colors.textPrimary, fontSize: 20, lineHeight: 27, fontWeight: Typography.bold, letterSpacing: -0.3 },
+  titleWide: { fontSize: 24, lineHeight: 30 },
+  description: { color: Colors.textSecondary, fontSize: 14, lineHeight: 21 },
+  pitchGrid: { gap: 10 },
+  pitchGridRow: { flexDirection: 'row' },
+  pitchBox: { flex: 1, padding: 13, borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border, gap: 6 },
+  pitchEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pitchDotMuted: { width: 5, height: 5, borderRadius: 3, backgroundColor: Colors.textMuted },
+  pitchDotCrimson: { width: 5, height: 5, borderRadius: 3, backgroundColor: Colors.primary },
+  pitchEyebrowMuted: { color: Colors.textMuted, fontSize: 11, lineHeight: 14, letterSpacing: 0.9, fontWeight: '700' },
+  pitchEyebrow: { color: Colors.textPrimary, fontSize: 11, lineHeight: 14, letterSpacing: 0.9, fontWeight: '700' },
+  highlightBody: { color: Colors.textSecondary, fontSize: 13.5, lineHeight: 20 },
+  section: { gap: 7 },
+  label: { color: Colors.textMuted, fontSize: 11, lineHeight: 14, letterSpacing: 0.9, fontWeight: '700' },
+  roleWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  roleBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.borderLight },
+  roleBadgeText: { color: Colors.textPrimary, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
+  moreBadge: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  moreBadgeText: { color: Colors.textMuted, fontSize: 12, lineHeight: 16, fontWeight: Typography.medium },
+  footer: { minHeight: 42, marginTop: 2, paddingTop: 12, borderTopWidth: 1, borderTopColor: Colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  statusPill: { flexShrink: 1, minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.accentGreen },
+  statusClosed: { backgroundColor: Colors.textMuted },
+  collabText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold },
+  readMore: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, borderRadius: 8, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.borderLight },
+  readMorePressed: { opacity: 0.8 },
+  readMoreText: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold },
+  state: { flex: 1, minHeight: 190, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, stateIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border }, stateTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.semiBold, textAlign: 'center' }, stateText: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20, textAlign: 'center', maxWidth: 380 }, stateAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 17, borderRadius: 12, backgroundColor: Colors.white }, stateActionText: { color: Colors.textOnWhite, fontSize: 13, fontWeight: Typography.semiBold }, inlineError: { minHeight: 40, justifyContent: 'center', alignItems: 'center' }, inlineErrorText: { color: Colors.error, fontSize: 12 },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, sheet: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 20, paddingBottom: 28, gap: 12, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surface, borderTopWidth: 1, borderColor: Colors.border }, sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12 }, sheetEyebrow: { color: Colors.primary, fontSize: 11, letterSpacing: 1, fontWeight: Typography.semiBold }, sheetTitle: { color: Colors.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: Typography.semiBold, marginTop: 4 }, close: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border }, roleChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, roleChoice: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border }, roleChoiceActive: { backgroundColor: Colors.white, borderColor: Colors.white }, roleText: { color: Colors.textPrimary, fontSize: 12 }, roleTextActive: { color: Colors.textOnWhite, fontWeight: Typography.semiBold }, message: { minHeight: 110, maxHeight: 180, padding: 12, color: Colors.textPrimary, fontSize: 14, lineHeight: 20, textAlignVertical: 'top', borderRadius: 12, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border }, requestError: { color: Colors.error, fontSize: 13, lineHeight: 18 }, submit: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary }, disabled: { opacity: 0.55 }, submitText: { color: Colors.textOnPrimary, fontSize: 14, fontWeight: Typography.semiBold }, helper: { color: Colors.textMuted, fontSize: 12, lineHeight: 17, textAlign: 'center' },
 });

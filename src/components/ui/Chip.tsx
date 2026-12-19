@@ -1,7 +1,7 @@
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, ViewStyle, TextStyle } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { Text, StyleSheet, ViewStyle, TextStyle } from 'react-native';
 import { Colors, BorderRadius, Typography } from '../../constants/theme';
+import { ScalePressable } from '../motion/MotionPrimitives';
 
 interface ChipProps {
   label: string;
@@ -25,22 +25,17 @@ export const Chip: React.FC<ChipProps> = ({
   accessibilityLabel,
 }) => {
   const handlePress = () => {
-    try {
-      Haptics.selectionAsync();
-    } catch {
-      // Haptics optional on web
-    }
     if (onPress) onPress();
   };
 
   return (
-    <TouchableOpacity
+    <ScalePressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || `${label}${typeof count === 'number' ? `, ${count}` : ''}`}
       accessibilityState={{ selected, disabled: !onPress }}
       disabled={!onPress}
-      activeOpacity={0.8}
       onPress={handlePress}
+      pressedScale={0.95}
       style={[
         styles.chip,
         selected ? styles.chipSelected : styles.chipUnselected,
@@ -68,7 +63,7 @@ export const Chip: React.FC<ChipProps> = ({
           {count}
         </Text>
       ) : null}
-    </TouchableOpacity>
+    </ScalePressable>
   );
 };
 
@@ -78,18 +73,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 36,
     paddingVertical: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderRadius: BorderRadius.full,
     marginRight: 8,
     borderWidth: 1,
   },
   chipUnselected: {
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: Colors.surface,
     borderColor: Colors.border,
   },
   chipSelected: {
-    backgroundColor: Colors.primarySubtle,
-    borderColor: Colors.primary,
+    backgroundColor: Colors.white,
+    borderColor: Colors.white,
   },
   text: {
     fontSize: Typography.caption,
@@ -99,8 +94,8 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   textSelected: {
-    color: Colors.primary,
-    fontWeight: Typography.semiBold,
+    color: Colors.textOnWhite,
+    fontWeight: Typography.bold,
   },
   countText: {
     fontSize: Typography.caption,
@@ -115,8 +110,8 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
   },
   countSelected: {
-    backgroundColor: Colors.primary,
-    color: '#FFF',
+    backgroundColor: 'rgba(0, 0, 0, 0.14)',
+    color: Colors.textOnWhite,
     fontWeight: Typography.bold,
   },
 });

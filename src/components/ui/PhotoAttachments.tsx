@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography } from '@/constants/theme';
+import { appAlert } from '@/utils/appAlert';
 
 export type PhotoAsset = ImagePicker.ImagePickerAsset;
 
@@ -23,7 +24,7 @@ export function PhotoAttachments({ assets, onChange, max = 5 }: Props) {
       });
       if (!result.canceled) onChange([...assets, ...result.assets].slice(0, max));
     } catch (cause) {
-      Alert.alert('Could not add photos', cause instanceof Error ? cause.message : 'Please try again.');
+      appAlert('Could not add photos', cause instanceof Error ? cause.message : 'Please try again.');
     }
   };
 

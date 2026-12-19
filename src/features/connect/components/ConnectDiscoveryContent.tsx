@@ -1,8 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { SearchField } from '@/components/ui/SearchField';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui/Avatar';
+import { CardSkeleton } from '@/components/ui/Skeleton';
+import { ScalePressable } from '@/components/motion/MotionPrimitives';
 import { Colors, Typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import type { StudentService } from '@/services/homeDiscoveryData';
@@ -13,6 +17,7 @@ import { FindTalentExperience } from '@/features/connect/components/FindTalentEx
 import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
 import { IdeasDiscovery } from '@/features/ideas/components/IdeasDiscovery';
 import { ProblemSwipeExperience } from '@/features/connect/components/ProblemSwipeExperience';
+import { appAlert } from '@/utils/appAlert';
 
 type Tab = 'ideas' | 'problems' | 'roles' | 'talent' | 'find' | 'mine' | 'requests';
 type Direction = 'received' | 'sent';
@@ -68,6 +73,7 @@ const priceLabel = (service: StudentService) => {
 
 export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSearch = '', requestedIds = [], requestPending = false, services, savedIds, onAdd, onEdit, onDelete, onToggleAvailability, onToggleSave, onInterest, onRefresh, loading, error, onRetry }: Props) {
   const { user } = useApp();
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>(initialCategory);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState(initialSearch);
@@ -145,7 +151,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     if (busyId) return;
     setBusyId(request.id);
     try { await studentServicesService.respondToRequest(request.id, status); await loadRequests(); }
-    catch (cause) { Alert.alert('Could not update request', cause instanceof Error ? cause.message : 'Refresh and retry.'); }
+    catch (cause) { appAlert('Could not update request', cause instanceof Error ? cause.message : 'Refresh and retry.'); }
     finally { setBusyId(null); }
   };
   const openChat = async (request: V2ServiceRequest) => {
@@ -153,7 +159,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     try {
       const id = await studentServicesService.openAcceptedConversation(request.id);
       router.push({ pathname: '/chat/[id]', params: { id } } as never);
-    } catch (cause) { Alert.alert('Could not open conversation', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { appAlert('Could not open conversation', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyId(null); }
   };
   const openWork = (service: StudentService) => {
@@ -175,14 +181,14 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     try { await onRefresh(); }
     finally { setRefreshing(false); }
   };
-  return <View style={styles.root}>
+  return <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 10) + 74 }]}>
     <View style={styles.toolbar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs} accessibilityLabel="Service sections">
-        {([['ideas', 'Ideas'], ['problems', 'Problems'], ['roles', 'Open Roles'], ['talent', 'Find Talent'], ['find', 'Services']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></Pressable>)}
+        {([['ideas', 'Ideas'], ['problems', 'Problems'], ['roles', 'Open Roles'], ['talent', 'Find Talent'], ['find', 'Services']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></ScalePressable>)}
       </ScrollView>
       <View style={styles.toolbarActions}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : 'services'}`} onPress={() => setSearchOpen(true)} style={styles.toolbarIcon}><Ionicons name="search-outline" size={20} color={Colors.textSecondary}/></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Create" onPress={() => setCreateMenuOpen(true)} style={[styles.toolbarIcon, styles.addIcon]}><Ionicons name="add" size={23} color={Colors.textOnPrimary}/></Pressable>
+        <ScalePressable accessibilityRole="button" accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : 'services'}`} onPress={() => setSearchOpen(true)} style={styles.toolbarIcon}><Ionicons name="search-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
+        <ScalePressable accessibilityRole="button" accessibilityLabel="Create" onPress={() => setCreateMenuOpen(true)} style={[styles.toolbarIcon, styles.addIcon]}><Ionicons name="add" size={23} color={Colors.textOnPrimary}/></ScalePressable>
       </View>
     </View>
 
@@ -205,23 +211,23 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     <View style={[styles.categoryDeck, tab !== 'talent' && styles.hidden]}><FindTalentExperience searchTerm={search}/></View>
 
     {tab === 'mine' ? <ScrollView testID="my-services-list" style={styles.pageScroll} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={Colors.primary}/>}>
-      {myLoading && !myServices.length ? <LoadingPanel/> : myError && !myServices.length ? <EmptyPanel title="Your services could not be loaded" message={myError} actionLabel="Retry" onAction={() => void loadMine()}/> : rows.length ? rows.map((service) => <ServiceCard key={service.id} service={service} owner saved={savedIds.has(service.id)} onSave={() => onToggleSave(service)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: service.id, source: service.source || 'v2' } } as never)} onWork={() => openWork(service)} onEdit={() => onEdit(service)} onDelete={() => onDelete(service)} onRequests={() => { setDirection('received'); setTab('requests'); }} onToggleAvailability={() => { void onToggleAvailability(service).then(loadMine).catch((cause) => Alert.alert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.')); }}/>) : <EmptyPanel title="No services of your own yet" message="Add a service to share what you can offer with other students." actionLabel="Add Service" onAction={onAdd}/>}
+      {myLoading && !myServices.length ? <LoadingPanel/> : myError && !myServices.length ? <EmptyPanel title="Your services could not be loaded" message={myError} actionLabel="Retry" onAction={() => void loadMine()}/> : rows.length ? rows.map((service) => <ServiceCard key={service.id} service={service} owner saved={savedIds.has(service.id)} onSave={() => onToggleSave(service)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: service.id, source: service.source || 'v2' } } as never)} onWork={() => openWork(service)} onEdit={() => onEdit(service)} onDelete={() => onDelete(service)} onRequests={() => { setDirection('received'); setTab('requests'); }} onToggleAvailability={() => { void onToggleAvailability(service).then(loadMine).catch((cause) => appAlert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.')); }}/>) : <EmptyPanel title="No services of your own yet" message="Add a service to share what you can offer with other students." actionLabel="Add Service" onAction={onAdd}/>}
     </ScrollView> : null}
 
     {tab === 'requests' ? <View style={styles.requestPane}>
-      <View style={styles.requestTabs}>{([['received', 'Received'], ['sent', 'Sent']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: direction === value }} onPress={() => setDirection(value)} style={[styles.requestTab, direction === value && styles.requestTabActive]}><Text style={[styles.requestTabText, direction === value && styles.requestTabTextActive]}>{label}</Text></Pressable>)}</View>
+      <View style={styles.requestTabs}>{([['received', 'Received'], ['sent', 'Sent']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: direction === value }} onPress={() => setDirection(value)} style={[styles.requestTab, direction === value && styles.requestTabActive]}><Text style={[styles.requestTabText, direction === value && styles.requestTabTextActive]}>{label}</Text></ScalePressable>)}</View>
       {requestsLoading && !requests.length ? <LoadingPanel/> : requestsError && !requests.length ? <EmptyPanel title="Requests could not be loaded" message={requestsError} actionLabel="Retry" onAction={() => void loadRequests()}/> : <ScrollView testID="service-requests-list" style={styles.pageScroll} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={Colors.primary}/>}>{filteredRequests.length ? filteredRequests.map((request) => <RequestCard key={request.id} request={request} direction={direction} busy={busyId === request.id} onAccept={() => void transitionRequest(request, 'accepted')} onDecline={() => void transitionRequest(request, 'declined')} onCancel={() => void transitionRequest(request, 'cancelled')} onOpenChat={() => void openChat(request)}/>) : <EmptyPanel title={direction === 'received' ? 'No service inquiries yet' : 'No requests sent'} message={direction === 'received' ? 'New inquiries from students will appear here.' : 'Your sent interest requests will appear here.'} actionLabel="Find Services" onAction={() => setTab('find')}/>}</ScrollView>}
     </View> : null}
 
     <Modal visible={searchOpen} transparent animationType="fade" onRequestClose={() => setSearchOpen(false)}>
       <View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.searchSheet}>
-        <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Search {tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close search" onPress={() => setSearchOpen(false)} style={styles.toolbarIcon}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
-        <View style={styles.searchInput}><Ionicons name="search-outline" size={18} color={Colors.textMuted}/><TextInput autoFocus accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} value={search} onChangeText={setSearch} placeholder={tab === 'roles' ? 'Team, project, role, skill...' : tab === 'talent' ? 'Student, role, or skill...' : tab === 'ideas' ? 'Title or idea description...' : tab === 'problems' ? 'Problem, domain, or skill...' : 'Title, skill, provider...'} placeholderTextColor={Colors.textMuted} returnKeyType="search" style={styles.input}/>{search ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clear}><Ionicons name="close-circle" size={18} color={Colors.textMuted}/></Pressable> : null}</View>
-        {tab === 'ideas' ? <><Text style={styles.filterLabel}>Idea category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{['All', ...ideaCategories].map((item) => <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: ideaCategory === item }} onPress={() => setIdeaCategory(item)} style={[styles.categoryPill, ideaCategory === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, ideaCategory === item && styles.categoryTextSelected]}>{item}</Text></Pressable>)}</ScrollView></> : null}
-        {tab === 'find' ? <><Text style={styles.filterLabel}>Category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{categories.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: category === item }} onPress={() => setCategory(item)} style={[styles.categoryPill, category === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, category === item && styles.categoryTextSelected]}>{item}</Text></Pressable>)}</ScrollView><Pressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }} onPress={() => setAdvancedOpen((value) => !value)} style={styles.advancedToggle}><Text style={styles.advancedText}>Price range</Text><Ionicons name={advancedOpen ? 'chevron-up' : 'chevron-down'} size={16} color={Colors.textMuted}/></Pressable>{advancedOpen ? <View style={styles.priceRow}><TextInput accessibilityLabel="Minimum price" keyboardType="numeric" value={minPrice} onChangeText={setMinPrice} placeholder="Min" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/><Text style={styles.toText}>to</Text><TextInput accessibilityLabel="Maximum price" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} placeholder="Max" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/></View> : null}</> : null}
-        {tab === 'find' ? <View style={styles.managementLinks}><Pressable accessibilityRole="button" onPress={() => { setSearchOpen(false); setTab('mine'); }} style={styles.profileLink}><Ionicons name="briefcase-outline" size={18} color="#A4A9B6"/><Text style={styles.profileLinkText}>Manage my services</Text></Pressable><Pressable accessibilityRole="button" onPress={() => { setSearchOpen(false); setDirection('received'); setTab('requests'); }} style={styles.profileLink}><Ionicons name="mail-outline" size={18} color="#A4A9B6"/><Text style={styles.profileLinkText}>Manage service requests</Text></Pressable></View> : null}
-        {tab === 'talent' ? <Pressable accessibilityRole="button" onPress={() => { setSearchOpen(false); router.push('/open-to-teams' as never); }} style={styles.profileLink}><Ionicons name="person-circle-outline" size={18} color="#A4A9B6"/><Text style={styles.profileLinkText}>Manage my Open to Teams profile</Text></Pressable> : null}
-        <Pressable accessibilityRole="button" onPress={() => setSearchOpen(false)} style={styles.doneButton}><Text style={styles.doneText}>Done</Text></Pressable>
+        <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Search {tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Close search" onPress={() => setSearchOpen(false)} style={styles.toolbarIcon}><Ionicons name="close" size={21} color={Colors.textSecondary}/></ScalePressable></View>
+        <SearchField autoFocus accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} value={search} onChangeText={setSearch} placeholder={tab === 'roles' ? 'Team, project, role, skill...' : tab === 'talent' ? 'Student, role, or skill...' : tab === 'ideas' ? 'Title or idea description...' : tab === 'problems' ? 'Problem, domain, or skill...' : 'Title, skill, provider...'}/>
+        {tab === 'ideas' ? <><Text style={styles.filterLabel}>Idea category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{['All', ...ideaCategories].map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: ideaCategory === item }} onPress={() => setIdeaCategory(item)} style={[styles.categoryPill, ideaCategory === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, ideaCategory === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView></> : null}
+        {tab === 'find' ? <><Text style={styles.filterLabel}>Category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{categories.map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: category === item }} onPress={() => setCategory(item)} style={[styles.categoryPill, category === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, category === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView><ScalePressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }} onPress={() => setAdvancedOpen((value) => !value)} style={styles.advancedToggle}><Text style={styles.advancedText}>Price range</Text><Ionicons name={advancedOpen ? 'chevron-up' : 'chevron-down'} size={16} color={Colors.textMuted}/></ScalePressable>{advancedOpen ? <View style={styles.priceRow}><TextInput accessibilityLabel="Minimum price" keyboardType="numeric" value={minPrice} onChangeText={setMinPrice} placeholder="Min" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/><Text style={styles.toText}>to</Text><TextInput accessibilityLabel="Maximum price" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} placeholder="Max" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/></View> : null}</> : null}
+        {tab === 'find' ? <View style={styles.managementLinks}><ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); setTab('mine'); }} style={styles.profileLink}><Ionicons name="briefcase-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage my services</Text></ScalePressable><ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); setDirection('received'); setTab('requests'); }} style={styles.profileLink}><Ionicons name="mail-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage service requests</Text></ScalePressable></View> : null}
+        {tab === 'talent' ? <ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); router.push('/open-to-teams' as never); }} style={styles.profileLink}><Ionicons name="person-circle-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage my Open to Teams profile</Text></ScalePressable> : null}
+        <ScalePressable accessibilityRole="button" onPress={() => setSearchOpen(false)} style={styles.doneButton}><Text style={styles.doneText}>Done</Text></ScalePressable>
       </KeyboardAvoidingView></View>
     </Modal>
     <Modal visible={createMenuOpen} transparent animationType="fade" onRequestClose={() => setCreateMenuOpen(false)}>
@@ -231,7 +237,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
         ['people-outline', 'Create Team', () => router.push('/teams/create' as never)],
         ['person-add-outline', 'Open to Teams', () => router.push('/open-to-teams' as never)],
         ['briefcase-outline', 'Add Service', onAdd],
-      ].map(([icon, label, action]) => <Pressable key={String(label)} accessibilityRole="button" onPress={() => { setCreateMenuOpen(false); (action as () => void)(); }} style={styles.createOption}><Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={20} color="#E65B61"/><Text style={styles.createOptionText}>{String(label)}</Text><Ionicons name="chevron-forward" size={17} color="#8F94A1"/></Pressable>)}</View></View>
+      ].map(([icon, label, action]) => <ScalePressable key={String(label)} accessibilityRole="button" onPress={() => { setCreateMenuOpen(false); (action as () => void)(); }} style={styles.createOption}><Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={20} color={Colors.primary}/><Text style={styles.createOptionText}>{String(label)}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></ScalePressable>)}</View></View>
     </Modal>
   </View>;
 }
@@ -247,11 +253,11 @@ function ServiceCard({ service, owner, hideDiscoveryActions, saved, onSave, onDe
   const eta = deliveryDays(service);
   return <View style={styles.card}>
     <View style={styles.providerRow}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`View ${service.provider.name}'s profile`} onPress={() => router.push(`/student/real/${service.provider.id}` as never)} style={styles.providerButton}>
+      <ScalePressable accessibilityRole="button" accessibilityLabel={`View ${service.provider.name}'s profile`} onPress={() => router.push(`/student/real/${service.provider.id}` as never)} style={styles.providerButton}>
         <Avatar uri={service.provider.avatar} name={service.provider.name} size={44}/>
         <View style={styles.providerCopy}><Text numberOfLines={1} style={styles.providerName}>{service.provider.name}</Text>{providerMeta ? <Text numberOfLines={1} style={styles.providerMeta}>{providerMeta}</Text> : null}</View>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={saved ? `Remove ${service.title} from saved services` : `Save ${service.title}`} accessibilityState={{ selected: saved }} onPress={onSave} style={styles.bookmark}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={saved ? Colors.primary : Colors.textSecondary}/></Pressable>
+      </ScalePressable>
+      <ScalePressable accessibilityRole="button" accessibilityLabel={saved ? `Remove ${service.title} from saved services` : `Save ${service.title}`} accessibilityState={{ selected: saved }} onPress={onSave} style={styles.bookmark}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={saved ? Colors.primary : Colors.textSecondary}/></ScalePressable>
     </View>
     {service.category ? <Text style={styles.categoryEyebrow}>{service.category}</Text> : null}
     <Text accessibilityRole="header" style={styles.title}>{service.title}</Text>
@@ -259,7 +265,7 @@ function ServiceCard({ service, owner, hideDiscoveryActions, saved, onSave, onDe
     {service.skills.length ? <View style={styles.skills}>{service.skills.slice(0, 8).map((skill) => <Text key={skill} style={styles.skill}>{skill}</Text>)}</View> : null}
     {work ? <View style={styles.workCard}>
       <Text style={styles.workEyebrow}>FEATURED WORK</Text><Text style={styles.workTitle}>{work.title}</Text>{work.description ? <Text numberOfLines={3} style={styles.workDescription}>{work.description}</Text> : null}
-      <Pressable accessibilityRole="link" accessibilityLabel={`Open ${work.title}`} onPress={() => onWork()} style={styles.workLink}><Ionicons name="open-outline" size={16} color={Colors.primary}/><Text style={styles.workLinkText}>View work</Text></Pressable>
+      <ScalePressable accessibilityRole="link" accessibilityLabel={`Open ${work.title}`} onPress={() => onWork()} style={styles.workLink}><Ionicons name="open-outline" size={16} color={Colors.primary}/><Text style={styles.workLinkText}>View work</Text></ScalePressable>
     </View> : null}
     {(price || eta || service.deliveryMode || (service.availability && service.availability !== 'Available')) ? <View style={styles.metaRow}>
       {price ? <View style={styles.metaItem}><Text style={styles.metaLabel}>PRICE</Text><Text style={styles.metaValue}>{price}</Text></View> : null}
@@ -268,14 +274,14 @@ function ServiceCard({ service, owner, hideDiscoveryActions, saved, onSave, onDe
       {service.availability && service.availability !== 'Available' ? <View style={styles.metaItem}><Text style={styles.metaLabel}>STATUS</Text><Text style={styles.metaValue}>{service.availability}</Text></View> : null}
     </View> : null}
     {owner ? <View style={styles.ownerActions}>
-      <Pressable accessibilityRole="button" onPress={onEdit} style={styles.secondaryButton}><Ionicons name="create-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Edit</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={service.isActive ? 'Mark service unavailable' : 'Mark service available'} onPress={onToggleAvailability} style={styles.secondaryButton}><Ionicons name={service.isActive ? 'pause-outline' : 'play-outline'} size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>{service.isActive ? 'Pause' : 'Activate'}</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={onRequests} style={styles.secondaryButton}><Ionicons name="mail-unread-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Inquiries</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={onDelete} style={[styles.secondaryButton, styles.deleteButton]}><Ionicons name="trash-outline" size={17} color={Colors.error}/><Text style={[styles.secondaryText, styles.deleteText]}>Delete</Text></Pressable>
+      <ScalePressable accessibilityRole="button" onPress={onEdit} style={styles.secondaryButton}><Ionicons name="create-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Edit</Text></ScalePressable>
+      <ScalePressable accessibilityRole="button" accessibilityLabel={service.isActive ? 'Mark service unavailable' : 'Mark service available'} onPress={onToggleAvailability} style={styles.secondaryButton}><Ionicons name={service.isActive ? 'pause-outline' : 'play-outline'} size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>{service.isActive ? 'Pause' : 'Activate'}</Text></ScalePressable>
+      <ScalePressable accessibilityRole="button" onPress={onRequests} style={styles.secondaryButton}><Ionicons name="mail-unread-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Inquiries</Text></ScalePressable>
+      <ScalePressable accessibilityRole="button" onPress={onDelete} style={[styles.secondaryButton, styles.deleteButton]}><Ionicons name="trash-outline" size={17} color={Colors.error}/><Text style={[styles.secondaryText, styles.deleteText]}>Delete</Text></ScalePressable>
     </View> : hideDiscoveryActions ? null : <View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Pass ${service.title}`} onPress={onPass} style={styles.passButton}><Ionicons name="close-outline" size={20} color={Colors.textSecondary}/></Pressable>
-      <Pressable accessibilityRole="button" onPress={work ? onWork : onDetails} style={styles.secondaryButton}><Ionicons name={work ? 'open-outline' : 'document-text-outline'} size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>{work ? 'View Work' : 'View Details'}</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={onInterest} style={styles.primaryButton}><Ionicons name="chatbubble-ellipses-outline" size={17} color={Colors.textOnPrimary}/><Text style={styles.primaryText}>Interested</Text></Pressable>
+      <ScalePressable accessibilityRole="button" accessibilityLabel={`Pass ${service.title}`} onPress={onPass} style={styles.passButton}><Ionicons name="close-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
+      <ScalePressable accessibilityRole="button" onPress={work ? onWork : onDetails} style={styles.secondaryButton}><Ionicons name={work ? 'open-outline' : 'document-text-outline'} size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>{work ? 'View Work' : 'View Details'}</Text></ScalePressable>
+      <ScalePressable accessibilityRole="button" onPress={onInterest} style={styles.primaryButton}><Ionicons name="chatbubble-ellipses-outline" size={17} color={Colors.textOnPrimary}/><Text style={styles.primaryText}>Interested</Text></ScalePressable>
     </View>}
   </View>;
 }
@@ -286,110 +292,108 @@ function RequestCard({ request, direction, busy, onAccept, onDecline, onCancel, 
   return <View style={styles.requestCard}>
     <View style={styles.requestProvider}><Avatar uri={request.counterparty.avatar} name={request.counterparty.name} size={40}/><View style={styles.providerCopy}><Text style={styles.providerName}>{request.counterparty.name}</Text><Text numberOfLines={1} style={styles.providerMeta}>{request.counterparty.college || request.counterparty.branch || 'StudOS student'}</Text></View><Text style={styles.status}>{request.status}</Text></View>
     <Text style={styles.requestTitle}>{request.serviceTitle}</Text><Text style={styles.requestMessage}>{request.message}</Text><Text style={styles.requestDate}>{new Date(request.createdAt).toLocaleDateString()}</Text>
-    {request.status === 'pending' ? <View style={styles.actions}>{direction === 'received' ? <><Pressable accessibilityRole="button" disabled={busy} onPress={onDecline} style={styles.secondaryButton}><Text style={styles.secondaryText}>Decline</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} onPress={onAccept} style={styles.primaryButton}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.primaryText}>Accept</Text>}</Pressable></> : <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={styles.secondaryButton}><Text style={styles.secondaryText}>Withdraw request</Text></Pressable>}</View> : request.status === 'accepted' ? <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenChat} style={styles.primaryButton}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.primaryText}>Open conversation</Text>}</Pressable> : null}
+    {request.status === 'pending' ? <View style={styles.actions}>{direction === 'received' ? <><ScalePressable accessibilityRole="button" disabled={busy} onPress={onDecline} style={styles.secondaryButton}><Text style={styles.secondaryText}>Decline</Text></ScalePressable><ScalePressable accessibilityRole="button" disabled={busy} onPress={onAccept} style={styles.primaryButton}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.primaryText}>Accept</Text>}</ScalePressable></> : <ScalePressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={styles.secondaryButton}><Text style={styles.secondaryText}>Withdraw request</Text></ScalePressable>}</View> : request.status === 'accepted' ? <ScalePressable accessibilityRole="button" disabled={busy} onPress={onOpenChat} style={styles.primaryButton}>{busy ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.primaryText}>Open conversation</Text>}</ScalePressable> : null}
   </View>;
 }
 
-function LoadingPanel() { return <View style={styles.statePanel}><ActivityIndicator color={Colors.primary}/><Text style={styles.stateText}>Loading…</Text></View>; }
+function LoadingPanel() { return <View style={styles.loadingPanel} accessibilityLabel="Loading"><CardSkeleton/></View>; }
 function EmptyPanel({ title, message, actionLabel, onAction }: { title: string; message: string; actionLabel: string; onAction: () => void }) {
-  return <View style={styles.statePanel}><Ionicons name="briefcase-outline" size={27} color={Colors.textMuted}/><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text><Pressable accessibilityRole="button" onPress={onAction} style={styles.emptyAction}><Text style={styles.emptyActionText}>{actionLabel}</Text></Pressable></View>;
+  return <View style={styles.statePanel}><Ionicons name="briefcase-outline" size={27} color={Colors.textMuted}/><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text><ScalePressable accessibilityRole="button" onPress={onAction} style={styles.emptyAction}><Text style={styles.emptyActionText}>{actionLabel}</Text></ScalePressable></View>;
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 0, backgroundColor: '#0B0D14' },
-  toolbar: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 2, paddingRight: 2, marginBottom: 9 },
+  root: { flex: 1, minHeight: 0, backgroundColor: Colors.background, paddingBottom: 82 },
+  toolbar: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 2, paddingRight: 2, marginBottom: 9 },
   tabsScroll: { flex: 1, minWidth: 0 },
-  tabs: { alignItems: 'center', gap: 2, paddingRight: 3 },
-  tab: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 12 },
-  tabActive: { backgroundColor: '#6D292E' },
-  tabText: { color: '#A5A9B6', fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },
-  tabTextActive: { color: Colors.textPrimary, fontWeight: Typography.semiBold },
-  toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  toolbarIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#1B1D26' },
-  addIcon: { backgroundColor: '#E45D63' },
+  tabs: { alignItems: 'center', gap: 6, paddingRight: 4 },
+  tab: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 999, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  tabActive: { backgroundColor: Colors.white, borderColor: Colors.white },
+  tabText: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold },
+  tabTextActive: { color: Colors.textOnWhite, fontWeight: '700' },
+  toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  toolbarIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  addIcon: { backgroundColor: Colors.primary, borderColor: Colors.primaryBorder },
   pageScroll: { flex: 1, minHeight: 0 },
   deckArea: { flex: 1, minHeight: 0, paddingBottom: 4 },
   categoryDeck: { flex: 1, minHeight: 0 },
   hidden: { display: 'none' },
-  deckCard: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center', gap: 5 },
-  deckFrame: { flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 20, backgroundColor: '#191B25', borderColor: '#292C38' },
+  deckCard: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center', gap: 6 },
+  deckFrame: { flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 20, backgroundColor: Colors.card, borderColor: Colors.cardBorder },
   serviceCardLayout: { flex: 1, minHeight: 0 },
   serviceCardScroll: { flex: 1, minHeight: 0 },
   serviceCardScrollContent: { flexGrow: 1, paddingBottom: 8 },
-  deckCounter: { minHeight: 18, color: '#A4A9B6', fontSize: 11, textAlign: 'center' },
-  managementLinks: { gap: 3, borderTopWidth: 1, borderTopColor: '#292C38', paddingTop: 6 },
+  deckCounter: { minHeight: 18, color: Colors.textMuted, fontSize: 11, textAlign: 'center' },
+  managementLinks: { gap: 3, borderTopWidth: 1, borderTopColor: Colors.divider, paddingTop: 6 },
   profileLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
-  profileLinkText: { color: '#A4A9B6', fontSize: 12 },
-  list: { width: '100%', alignItems: 'center', gap: 12, paddingBottom: 24 },
-  card: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', padding: 16, gap: 9, borderRadius: 18, backgroundColor: '#191B25', borderWidth: 1, borderColor: '#292C38' },
+  profileLinkText: { color: Colors.textMuted, fontSize: 12 },
+  list: { width: '100%', alignItems: 'center', gap: 12, paddingBottom: 40 },
+  loadingPanel: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingTop: 4 },
+  card: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', padding: 16, gap: 9, borderRadius: 18, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
   providerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   providerButton: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   providerCopy: { flex: 1, minWidth: 0, gap: 2 },
-  providerName: { color: '#FFFFFF', fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold },
-  providerMeta: { color: '#A5A9B6', fontSize: 12, lineHeight: 17 },
+  providerName: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold },
+  providerMeta: { color: Colors.textMuted, fontSize: 12, lineHeight: 17 },
   bookmark: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
-  categoryEyebrow: { alignSelf: 'flex-start', marginTop: 1, color: '#E45D63', fontSize: 10, lineHeight: 14, fontWeight: Typography.semiBold, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: '#292C38' },
-  title: { color: '#FFFFFF', fontSize: 23, lineHeight: 29, fontWeight: Typography.bold },
-  description: { color: '#C4C8D2', fontSize: 15, lineHeight: 22 },
+  categoryEyebrow: { alignSelf: 'flex-start', marginTop: 1, color: Colors.primary, fontSize: 11, lineHeight: 14, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primaryBorder },
+  title: { color: Colors.textPrimary, fontSize: 24, lineHeight: 28, fontWeight: '700' },
+  description: { color: Colors.textSecondary, fontSize: 15, lineHeight: 22 },
   skills: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 1 },
-  skill: { color: '#D6D8E0', backgroundColor: '#262935', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, lineHeight: 16 },
-  workCard: { padding: 13, borderRadius: 14, backgroundColor: '#262935', gap: 5 },
-  workEyebrow: { color: '#A5A9B6', fontSize: 10, lineHeight: 14, letterSpacing: 0.7, fontWeight: Typography.semiBold },
-  workTitle: { color: '#FFFFFF', fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
-  workDescription: { color: '#C4C8D2', fontSize: 13, lineHeight: 18 },
+  skill: { color: Colors.textSecondary, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, fontSize: 12, lineHeight: 16 },
+  workCard: { padding: 13, borderRadius: 14, backgroundColor: Colors.surfaceSubtle, borderWidth: 1, borderColor: Colors.border, gap: 5 },
+  workEyebrow: { color: Colors.textMuted, fontSize: 11, lineHeight: 14, letterSpacing: 0.7, fontWeight: Typography.semiBold },
+  workTitle: { color: Colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: Typography.semiBold },
+  workDescription: { color: Colors.textSecondary, fontSize: 13, lineHeight: 18 },
   workLink: { minHeight: 36, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 },
-  workLinkText: { color: '#E45D63', fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold },
+  workLinkText: { color: Colors.primary, fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, paddingTop: 2 },
   metaItem: { minWidth: 75, gap: 2 },
-  metaLabel: { color: '#A5A9B6', fontSize: 10, lineHeight: 14, letterSpacing: 0.6, fontWeight: Typography.semiBold },
-  metaValue: { color: '#FFFFFF', fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },
+  metaLabel: { color: Colors.textMuted, fontSize: 11, lineHeight: 14, letterSpacing: 0.6, fontWeight: Typography.semiBold },
+  metaValue: { color: Colors.textPrimary, fontSize: 13, lineHeight: 18, fontWeight: Typography.medium },
   actions: { flexDirection: 'row', gap: 7, marginTop: 2 },
-  passButton: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#262935' },
+  passButton: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
   ownerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 3 },
-  secondaryButton: { minHeight: 46, flex: 1, minWidth: 90, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, backgroundColor: '#262935' },
-  secondaryText: { color: '#D5D7DF', fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold },
-  primaryButton: { minHeight: 46, flex: 1, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: '#E45D63' },
-  primaryText: { color: '#FFFFFF', fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold },
-  deleteButton: { backgroundColor: '#321F24' },
+  secondaryButton: { minHeight: 46, flex: 1, minWidth: 90, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
+  secondaryText: { color: Colors.textPrimary, fontSize: 13, lineHeight: 18, fontWeight: Typography.semiBold },
+  primaryButton: { minHeight: 46, flex: 1, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 12, backgroundColor: Colors.primary, borderWidth: 1, borderColor: Colors.primaryBorder },
+  primaryText: { color: Colors.textOnPrimary, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  deleteButton: { backgroundColor: Colors.errorSubtle, borderColor: 'rgba(224, 122, 122, 0.35)' },
   deleteText: { color: Colors.error },
   requestPane: { flex: 1, minHeight: 0 },
   requestTabs: { height: 48, flexDirection: 'row', gap: 8, paddingBottom: 8 },
-  requestTab: { minHeight: 40, minWidth: 86, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#1B1D26' },
-  requestTabActive: { backgroundColor: '#702B34' },
-  requestTabText: { color: '#A5A9B6', fontSize: 13, lineHeight: 18 },
-  requestTabTextActive: { color: '#FFFFFF', fontWeight: Typography.semiBold },
-  requestCard: { width: '100%', maxWidth: 760, padding: 16, gap: 10, borderRadius: 16, backgroundColor: '#1B1D26', borderWidth: 1, borderColor: '#292C36' },
+  requestTab: { minHeight: 38, minWidth: 86, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  requestTabActive: { backgroundColor: Colors.white, borderColor: Colors.white },
+  requestTabText: { color: Colors.textMuted, fontSize: 13, lineHeight: 18 },
+  requestTabTextActive: { color: Colors.textOnWhite, fontWeight: '700' },
+  requestCard: { width: '100%', maxWidth: 760, padding: 16, gap: 10, borderRadius: 16, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
   requestProvider: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  status: { color: '#A5A9B6', fontSize: 11, textTransform: 'capitalize' },
-  requestTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: Typography.semiBold },
-  requestMessage: { color: '#C4C8D2', fontSize: 14, lineHeight: 20 },
-  requestDate: { color: '#A5A9B6', fontSize: 11 },
+  status: { color: Colors.textMuted, fontSize: 11, textTransform: 'capitalize' },
+  requestTitle: { color: Colors.textPrimary, fontSize: 15, fontWeight: Typography.semiBold },
+  requestMessage: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  requestDate: { color: Colors.textMuted, fontSize: 11 },
   statePanel: { flex: 1, minHeight: 190, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 22 },
-  stateTitle: { color: '#FFFFFF', fontSize: 17, lineHeight: 23, fontWeight: Typography.semiBold, textAlign: 'center' },
-  stateText: { color: '#A5A9B6', fontSize: 14, lineHeight: 20, textAlign: 'center', maxWidth: 390 },
-  emptyAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 12, backgroundColor: '#702B34' },
-  emptyActionText: { color: '#FFFFFF', fontSize: 13, fontWeight: Typography.semiBold },
+  stateTitle: { color: Colors.textPrimary, fontSize: 17, lineHeight: 23, fontWeight: Typography.semiBold, textAlign: 'center' },
+  stateText: { color: Colors.textMuted, fontSize: 14, lineHeight: 20, textAlign: 'center', maxWidth: 390 },
+  emptyAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 12, backgroundColor: Colors.primary },
+  emptyActionText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: '700' },
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay },
-  searchSheet: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 24, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: '#1B1D26', gap: 12 },
-  createSheet: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 18, paddingBottom: 24, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: '#1B1D26', gap: 6 },
-  createOption: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, borderRadius: 12, backgroundColor: '#252833' },
-  createOptionText: { flex: 1, color: '#FFFFFF', fontSize: 14, fontWeight: Typography.medium },
+  searchSheet: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 24, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, gap: 12 },
+  createSheet: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 18, paddingBottom: 24, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, gap: 6 },
+  createOption: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
+  createOptionText: { flex: 1, color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.medium },
   sheetHeader: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sheetTitle: { color: '#FFFFFF', fontSize: 19, lineHeight: 25, fontWeight: Typography.semiBold },
-  searchInput: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#11141D' },
-  input: { flex: 1, minWidth: 0, minHeight: 44, color: '#FFFFFF', fontSize: 14 },
-  clear: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
-  filterLabel: { marginTop: 3, color: '#A5A9B6', fontSize: 12, lineHeight: 17, fontWeight: Typography.semiBold },
+  sheetTitle: { color: Colors.textPrimary, fontSize: 20, lineHeight: 25, fontWeight: Typography.semiBold },
+  filterLabel: { marginTop: 3, color: Colors.textMuted, fontSize: 12, lineHeight: 17, fontWeight: Typography.semiBold },
   categoryRow: { alignItems: 'center', gap: 7, paddingRight: 6 },
-  categoryPill: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#262935' },
-  categoryPillSelected: { backgroundColor: '#702B34' },
-  categoryText: { color: '#A5A9B6', fontSize: 12, lineHeight: 16 },
-  categoryTextSelected: { color: '#FFFFFF', fontWeight: Typography.semiBold },
+  categoryPill: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },
+  categoryPillSelected: { backgroundColor: Colors.white, borderColor: Colors.white },
+  categoryText: { color: Colors.textSecondary, fontSize: 12, lineHeight: 16 },
+  categoryTextSelected: { color: Colors.textOnWhite, fontWeight: '700' },
   advancedToggle: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  advancedText: { color: '#D5D7DF', fontSize: 13, fontWeight: Typography.medium },
+  advancedText: { color: Colors.textSecondary, fontSize: 13, fontWeight: Typography.medium },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  priceInput: { flex: 1, minHeight: 44, paddingHorizontal: 12, borderRadius: 11, backgroundColor: '#11141D', color: '#FFFFFF' },
-  toText: { color: '#A5A9B6' },
-  doneButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#E45D63' },
-  doneText: { color: '#FFFFFF', fontSize: 14, fontWeight: Typography.semiBold },
+  priceInput: { flex: 1, minHeight: 44, paddingHorizontal: 12, borderRadius: 11, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, color: Colors.textPrimary },
+  toText: { color: Colors.textMuted },
+  doneButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary },
+  doneText: { color: Colors.textOnPrimary, fontSize: 14, fontWeight: '700' },
 });

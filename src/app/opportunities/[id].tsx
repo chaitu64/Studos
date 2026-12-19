@@ -1,6 +1,7 @@
 import React from 'react';
 import { router } from 'expo-router';
-import { SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography } from '../../constants/theme';
 
 // Keep old notification and external links resolvable after feature retirement.
@@ -10,7 +11,7 @@ export default function RetiredOpportunityRoute() {
       <View style={styles.content}>
         <Text style={styles.title}>This feature is no longer available</Text>
         <Text style={styles.body}>Opportunities have been removed from StudOS.</Text>
-        <TouchableOpacity accessibilityRole="button" onPress={() => router.replace('/(tabs)/index')}>
+        <TouchableOpacity accessibilityRole="button" onPress={() => router.replace('/(tabs)')}>
           <Text style={styles.link}>Go to StudOS home</Text>
         </TouchableOpacity>
       </View>

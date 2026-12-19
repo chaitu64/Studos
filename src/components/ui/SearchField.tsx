@@ -3,15 +3,16 @@ import { Pressable, StyleSheet, TextInput, TextInputProps, View, ViewStyle, Styl
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing } from '../../constants/theme';
 
-type Props = Pick<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'returnKeyType' | 'onSubmitEditing' | 'autoCorrect' | 'autoFocus'> & {
+type Props = Pick<TextInputProps, 'value' | 'onChangeText' | 'placeholder' | 'returnKeyType' | 'onSubmitEditing' | 'autoCorrect' | 'autoCapitalize' | 'autoFocus'> & {
   accessibilityLabel: string;
   style?: StyleProp<ViewStyle>;
 };
 
 export function SearchField({ accessibilityLabel, value, onChangeText, placeholder, style, ...inputProps }: Props) {
+  const [focused, setFocused] = React.useState(false);
   return (
-    <View style={[styles.container, style]}>
-      <Ionicons name="search-outline" size={19} color={Colors.textMuted} />
+    <View style={[styles.container, focused && styles.containerFocused, style]}>
+      <Ionicons name="search-outline" size={19} color={focused ? Colors.primary : Colors.textMuted} />
       <TextInput
         {...inputProps}
         accessibilityLabel={accessibilityLabel}
@@ -19,6 +20,8 @@ export function SearchField({ accessibilityLabel, value, onChangeText, placehold
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={Colors.textSubtle}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         style={styles.input}
         returnKeyType={inputProps.returnKeyType || 'search'}
       />
@@ -49,12 +52,17 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
   },
+  containerFocused: {
+    borderColor: Colors.primaryBorder,
+    backgroundColor: Colors.surfaceElevated,
+  },
   input: {
     flex: 1,
     minWidth: 0,
     paddingVertical: 11,
     color: Colors.textPrimary,
     fontSize: 14,
+    outlineStyle: 'none' as any,
   },
   clear: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
 });

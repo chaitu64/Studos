@@ -375,7 +375,7 @@ export const chatService = {
             refresh();
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
             startFallback();
-            if (__DEV__) console.warn('[STUDOS chat] Inbox realtime unavailable; using periodic refresh.', error);
+            if (__DEV__) console.warn('[STUDOS chat] Inbox realtime unavailable; using periodic refresh.', error ?? '');
           }
         });
       } catch (cause) {
@@ -405,7 +405,7 @@ export const chatService = {
       .subscribe((status, error) => {
         if (!active) return;
         if (status === 'SUBSCRIBED') { stopFallback(); refresh(); }
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { startFallback(); if (__DEV__) console.warn('[STUDOS chat] Request realtime unavailable; using periodic refresh.', error); }
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { startFallback(); if (__DEV__) console.warn('[STUDOS chat] Request realtime unavailable; using periodic refresh.', error ?? ''); }
       });
     return () => { active = false; stopFallback(); void db.removeChannel(channel); };
   },
