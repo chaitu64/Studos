@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
 import { Colors } from '../../constants/theme';
 import { useV2Collaboration } from '../../hooks/v2/useV2Collaboration';
 import { useAuth } from '../../context/AuthContext';
@@ -20,6 +21,7 @@ export function V2CollaborationPanel({ route }: { route: CollaborationTarget }) 
   const [messageDraft, setMessageDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [groupConversationId, setGroupConversationId] = useState<string | null>(null);
   const perform = async (operation: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true); setActionError(null);
@@ -28,6 +30,18 @@ export function V2CollaborationPanel({ route }: { route: CollaborationTarget }) 
     finally { setBusy(false); }
   };
   const incomingKey = useMemo(() => incoming.map((row) => row.applicant_id).join(','), [incoming]);
+
+  const openGroup = async () => {
+    if (!safeRoute || busy) return;
+    setBusy(true); setActionError(null);
+    try {
+      const conversationId = await v2CollaborationRepository.openCollaborationGroup(safeRoute);
+      if (!conversationId) throw new Error('The owner has not opened the collaboration group yet.');
+      setGroupConversationId(conversationId);
+      router.push(`/chat/${conversationId}` as never);
+    } catch (cause) { setActionError(cause instanceof Error ? cause.message : 'The collaboration group could not be opened.'); }
+    finally { setBusy(false); }
+  };
 
   useEffect(() => {
     let active = true;
@@ -39,8 +53,11 @@ export function V2CollaborationPanel({ route }: { route: CollaborationTarget }) 
     v2CollaborationRepository.confirmedCollaborators({ ...safeRoute, id: safeRoute.id.startsWith('opening:v2:') ? safeRoute.id.slice('opening:v2:'.length) : safeRoute.id.startsWith('v2:') ? safeRoute.id.slice(3) : safeRoute.id })
       .then((rows) => { if (active) setCollaborators(rows); })
       .catch(() => { if (active) setCollaborators(null); });
+    const isOwner = availability?.content.author_id === session?.user.id;
+    const accepted = incoming.some((row) => row.applicant_id === session?.user.id && row.status === 'accepted');
+    if (!isOwner && accepted) v2CollaborationRepository.openCollaborationGroup(safeRoute).then((id) => { if (active) setGroupConversationId(id); }).catch(() => undefined);
     return () => { active = false; };
-  }, [safeRoute, incoming, incomingKey]);
+  }, [safeRoute, incoming, incomingKey, availability, session?.user.id]);
 
   if (!V2_COLLABORATION) return null;
   const box = { marginTop: 16, padding: 18, borderRadius: 18, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, gap: 12 } as const;
@@ -72,6 +89,13 @@ export function V2CollaborationPanel({ route }: { route: CollaborationTarget }) 
       <Text style={{ color: Colors.textSecondary, fontWeight: '600' }}>{busy ? 'Saving…' : request?.status === 'pending' ? 'Withdraw request' : 'Send request'}</Text>
     </Pressable> : null}
     {actionError ? <Text accessibilityRole="alert" style={{ color: Colors.error }}>{actionError}</Text> : null}
+    {(isOwner && incoming.some((row) => row.status === 'accepted')) || request?.status === 'accepted' ? <View style={{ gap: 6, marginTop: 4 }}>
+      <Text style={{ color: Colors.textSecondary }}>Accepted collaborators can discuss this content together in a private group chat controlled by you.</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void openGroup()} style={{ alignSelf: 'flex-start', paddingVertical: 10, paddingHorizontal: 14, borderRadius: 12, backgroundColor: Colors.primary, opacity: busy ? 0.65 : 1 }}>
+        <Text style={{ color: Colors.textOnPrimary, fontWeight: '600' }}>{busy ? 'Opening…' : groupConversationId ? 'Open collaboration group' : isOwner ? 'Create collaboration group' : 'Open collaboration group'}</Text>
+      </Pressable>
+      {!isOwner && !groupConversationId ? <Text style={{ color: Colors.textMuted, fontSize: 11 }}>Waiting for the post owner to create the group.</Text> : null}
+    </View> : null}
     {collaborators !== null ? <View style={{ gap: 5 }}><Text style={{ color: Colors.textSecondary }}>Confirmed collaborators visible to your account: {collaborators.length}</Text>{collaborators.map((collaborator) => <Text key={`${collaborator.relationship}:${collaborator.userId}`} style={{ color: Colors.textSecondary }}>{collaborator.role}</Text>)}</View> : null}
     {isOwner && incoming.length ? <View style={{ gap: 10, marginTop: 4 }}>
       <Text style={{ color: Colors.textPrimary, fontWeight: '700' }}>Request history, recent ({incoming.length})</Text>

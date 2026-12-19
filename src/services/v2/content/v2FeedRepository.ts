@@ -3,6 +3,7 @@ import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2InteractionRepository } from '../interactions/v2InteractionRepository';
 import { v2ProfileDirectoryRepository } from '../profile/v2ProfileDirectoryRepository';
+import { resolveContentPhoto } from './contentMediaService';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type Kind = Content['content_type'];
@@ -125,6 +126,11 @@ async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]
   const tagMap = new Map((tagNames.data || []).map((row) => [row.id, row.name]));
   const skillMap = new Map((skillNames.data || []).map((row) => [row.id, row.name]));
   const engagementMap = new Map(engagement.map((row) => [row.content_id, row]));
+  const resolvedAttachments = new Map<string, string>();
+  await Promise.all((attachments.data || []).filter((row) => row.storage_path && row.mime_type?.startsWith('image/')).map(async (row) => {
+    const url = await resolveContentPhoto(row.storage_path!, row.storage_bucket || undefined);
+    if (url) resolvedAttachments.set(row.id, url);
+  }));
   return contents.map((content) => {
     const profile = profileMap.get(content.author_id);
     const name = profile
@@ -136,7 +142,7 @@ async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]
       project: projectsById.get(content.id), idea: ideasById.get(content.id), poll: pollsById.get(content.id),
       help: helpsById.get(content.id), problem: problemsById.get(content.id), service: servicesById.get(content.id), teamOpening: openingsById.get(content.id), achievement: achievementsById.get(content.id),
       pollOptions: (options.data || []).filter((row) => row.poll_id === content.id).sort((a, b) => a.position - b.position),
-      attachments: (attachments.data || []).filter((row) => row.content_id === content.id).sort((a, b) => a.position - b.position),
+      attachments: (attachments.data || []).filter((row) => row.content_id === content.id).sort((a, b) => a.position - b.position).map((row) => ({ ...row, external_url: row.external_url || (resolvedAttachments.get(row.id) || null) })),
       tags: (tags.data || []).filter((row) => row.content_id === content.id).map((row) => tagMap.get(row.tag_id)).filter((value): value is string => Boolean(value)),
       skills: (skills.data || []).filter((row) => row.content_id === content.id).map((row) => skillMap.get(row.skill_id)).filter((value): value is string => Boolean(value)),
       links: (links.data || []).filter((row) => row.content_id === content.id).sort((a, b) => a.position - b.position).map((row) => row.url),

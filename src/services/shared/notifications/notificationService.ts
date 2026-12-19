@@ -1,7 +1,19 @@
 import type { NotificationItem } from '../../../types/index';
 import { requireSupabase } from '../supabase';
 import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
+import { V2_NOTIFICATION_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
 
+const typeFor = (value: string): NotificationItem['type'] => {
+  if (value === 'team_invitation') return 'team_invite';
+  const supported: NotificationItem['type'][] = ['match', 'team_application', 'team_invite', 'message', 'idea_collab', 'content_reaction', 'content_comment', 'comment_reaction', 'collaboration_request', 'deadline', 'achievement'];
+  return supported.includes(value as NotificationItem['type']) ? value as NotificationItem['type'] : 'general';
+};
+
+function requireReadWriteApproval() {
+  if (!V2_NOTIFICATION_DATABASE_WRITES_APPROVED) {
+    throw new Error('Notification read-state updates are unavailable until V2 notification ownership policies are verified in a nonproduction environment.');
+  }
+}
 const PAGE_SIZE = 40;
 
 export const notificationService = {
@@ -53,9 +65,9 @@ export const notificationService = {
     if (preferences?.in_app_notifications === false) return { items: [], hasMore: false, unreadCount: 0 };
     const rows = notificationRows.data || [];
     return {
-      items: rows.map(row => ({
+      items: rows.filter(row => row.event_type !== 'message' || preferences?.notify_messages !== false).map(row => ({
         id: row.id || '',
-        type: row.event_type === 'team_invitation' ? 'team_invite' : row.event_type === 'collaboration_request' ? 'idea_collab' : 'general',
+        type: typeFor(row.event_type || ''),
         title: row.actor_name || 'StudOS',
         message: row.body || row.title || '',
         relatedTitle: row.title && row.title !== row.actor_name ? row.title : undefined,
@@ -79,6 +91,7 @@ export const notificationService = {
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in to update notifications.');
+    requireReadWriteApproval();
     const { data, error } = await v2ReadRepository.schema().from('notifications').update({ is_read: true })
       .eq('id', id).eq('recipient_id', user.id).neq('event_type', 'message').select('id').maybeSingle();
     if (error) throw error;
@@ -90,6 +103,7 @@ export const notificationService = {
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError) throw authError;
     if (!user) throw new Error('Sign in to update notifications.');
+    requireReadWriteApproval();
     const { error } = await v2ReadRepository.schema().from('notifications').update({ is_read: true })
       .eq('recipient_id', user.id).eq('is_read', false).neq('event_type', 'message');
     if (error) throw error;

@@ -145,10 +145,6 @@ export function ProblemSwipeExperience({ search = '' }: { search?: string }) {
     ...(['spam', 'misleading', 'inappropriate', 'other'] as const).map((reason) => ({ text: reason[0].toUpperCase() + reason.slice(1), onPress: () => { void studentCommunityService.reportProblem(item.id, reason).then(() => Alert.alert('Report sent', 'Thank you for helping keep StudOS safe.')).catch((cause) => Alert.alert('Could not send report', cause instanceof Error ? cause.message : 'Please retry.')); } })),
     { text: 'Cancel', style: 'cancel' },
   ]);
-  const openOffer = (item: StudentProblem) => {
-    setApproach(''); setQuote(item.rewardType === 'money' && !item.rewardNegotiable && item.rewardAmount != null ? String(item.rewardAmount) : '');
-    setDays(''); setAvailability(''); setEvidenceUrl(''); setAcknowledged(false); setOfferTarget(item);
-  };
   const requestCollaboration = async (item: StudentProblem) => {
     if (requestBusy || item.authorId === user.id) return;
     const id = item.id.replace(/^v2:/, '');

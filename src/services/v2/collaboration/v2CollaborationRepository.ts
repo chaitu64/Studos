@@ -278,6 +278,14 @@ export const v2CollaborationRepository = {
     return (data || []).map((row) => ({ userId: row.user_id, role: row.role, joinedAt: row.joined_at, relationship: 'content_collaborator' }));
   },
 
+  async openCollaborationGroup(target: CollaborationTarget): Promise<string | null> {
+    const id = canonicalId(target.id);
+    const rpc = v2ReadRepository.schema().rpc.bind(v2ReadRepository.schema()) as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: string | null; error: { message: string } | null }>;
+    const result = await rpc('open_collaboration_group', { p_content_id: id, p_content_type: target.contentType });
+    if (result.error) throw new Error(result.error.message);
+    return result.data || null;
+  },
+
   async submit(_target: CollaborationTarget, _role: string | null, _message: string | null): Promise<string> {
     canonicalId(_target.id);
     if (!V2_COLLABORATION_DATABASE_WRITES_APPROVED) return writesBlocked();

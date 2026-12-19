@@ -18,6 +18,7 @@ import { Chip } from '../ui/Chip';
 import { ServiceCategoryPicker } from '../ui/ServiceCategoryPicker';
 import { parseServicePrice } from '../../utils/serviceListing';
 import { SuggestedChips, SUGGESTED_SKILLS } from '../ui/SuggestedChips';
+import { PhotoAttachments, type PhotoAsset } from '../ui/PhotoAttachments';
 import { CommunityPostType, CommunityPost, StudentRole, ProjectStage } from '../../types/index';
 import { VisibilitySelector, type ContentVisibility } from '../ui/VisibilitySelector';
 import { appendUniqueChips, isValidHttpsUrl, normalizePostTag, splitChipInput } from './postComposerUtils';
@@ -137,6 +138,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
   const [moreDetailsExpanded, setMoreDetailsExpanded] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [visibility, setVisibility] = useState<ContentVisibility>('public');
+  const [photoAssets, setPhotoAssets] = useState<PhotoAsset[]>([]);
 
   // Idea fields
   const [problemStatement, setProblemStatement] = useState('');
@@ -225,6 +227,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
     setCollaborationNeedsInput('');
     setSelectedRoles(['Developer']);
     setVisibility('public');
+    setPhotoAssets([]);
   };
 
   const updateChipDraft = (value: string, setDraft: (next: string) => void, setValues: React.Dispatch<React.SetStateAction<string[]>>, normalize?: (value: string) => string) => {
@@ -348,6 +351,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
         technologies: postType === 'project' && submittedSkills.length > 0 ? submittedSkills : undefined,
         rolesNeeded: postType === 'project' ? collaborationNeedsInput.split(',').map((value) => value.trim()).filter(Boolean) as StudentRole[] : postType === 'idea' ? selectedRoles : undefined,
         document: undefined,
+        mediaAssets: photoAssets,
       });
 
       resetForm();
@@ -430,6 +434,7 @@ export const PostComposerModal: React.FC<PostComposerModalProps> = ({
               numberOfLines={6}
               style={styles.storyInput}
             />
+            <PhotoAttachments assets={photoAssets} onChange={setPhotoAssets} />
 
             {postType === 'project' ? (
               <View style={styles.typeFields}>

@@ -2,6 +2,8 @@ import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import type { Database } from '../../../types/v2Database.generated';
 import { requireV2WriteAuthority, type V2WriteDomain } from '../core/v2WriteAuthority';
+import type { ImagePickerAsset } from 'expo-image-picker';
+import { uploadContentPhotos } from './contentMediaService';
 
 type Kind = Database['studos_v2']['Enums']['content_kind'];
 type Visibility = Database['studos_v2']['Enums']['visibility_kind'];
@@ -21,6 +23,8 @@ export type V2CreateInput = {
   links?: string[];
   /** Existing V2 category UUID applied to the draft through edit_content. */
   categoryId?: string;
+  /** Local photos selected in the composer; uploaded after the draft exists. */
+  mediaAssets?: ImagePickerAsset[];
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -133,7 +137,8 @@ export class V2ContentDraft {
       const account = await requireAccount(domain);
       if (this.accountId && this.accountId !== account) this.reset();
       this.accountId = account;
-      const snapshot = JSON.stringify(input);
+      const { mediaAssets, ...persistedInput } = input;
+      const snapshot = JSON.stringify(persistedInput);
       if (this.id && this.snapshot !== snapshot) throw new Error('A draft was already saved. Retry with the same details to publish it.');
       if (!this.id) {
         this.id = await v2ContentWriteRepository.createContent(input, domain);
@@ -158,6 +163,7 @@ export class V2ContentDraft {
         }
         this.attachmentIndex += 1;
       }
+      if (mediaAssets?.length) await uploadContentPhotos(id, mediaAssets);
       if (beforePublish) await beforePublish(id);
       await v2ContentWriteRepository.publishContent(id, domain);
       if (verifyPublished) await verifyPublished(id);

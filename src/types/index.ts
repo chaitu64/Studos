@@ -115,6 +115,8 @@ export interface Idea {
   ideaType?: string;
   collaborationOpen?: boolean;
   resources?: { label: string; url: string }[];
+  images?: string[];
+  mediaAssets?: import('expo-image-picker').ImagePickerAsset[];
   collaboratorCount?: number;
   collaboratorNames?: string[];
 }
@@ -201,7 +203,7 @@ export interface ChatRoom {
 
 export interface NotificationItem {
   id: string;
-  type: 'match' | 'team_application' | 'team_invite' | 'message' | 'idea_collab' | 'deadline' | 'achievement' | 'general';
+  type: 'match' | 'team_application' | 'team_invite' | 'message' | 'idea_collab' | 'content_reaction' | 'content_comment' | 'comment_reaction' | 'collaboration_request' | 'deadline' | 'achievement' | 'general';
   title: string;
   message: string;
   relatedTitle?: string;
@@ -261,6 +263,7 @@ export interface CommunityPost {
   tags?: string[];
   skills?: string[];
   images?: string[];
+  mediaAssets?: import('expo-image-picker').ImagePickerAsset[];
   links?: string[];
   attachments?: string[];
   metadata?: Record<string, unknown>;

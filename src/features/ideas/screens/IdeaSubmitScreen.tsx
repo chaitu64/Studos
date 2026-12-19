@@ -25,6 +25,7 @@ import { useApp } from '@/context/AppContext';
 import { V2ContentDraft } from '@/services/v2/content/v2ContentWriteRepository';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { SuggestedChips, SUGGESTED_SKILLS } from '@/components/ui/SuggestedChips';
+import { PhotoAttachments, type PhotoAsset } from '@/components/ui/PhotoAttachments';
 import { ProjectStage, StudentRole } from '@/types/index';
 import { addUniqueStrings, adjustTeamSize, parseIdeaLinks, splitCommittedValues } from '@/utils/ideaSubmission';
 
@@ -84,6 +85,7 @@ export default function SubmitIdeaScreen() {
   const [visibility, setVisibility] = useState<ContentVisibility>('public');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
+  const [photoAssets, setPhotoAssets] = useState<PhotoAsset[]>([]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -181,7 +183,7 @@ export default function SubmitIdeaScreen() {
           visibility: visibility === 'private' ? 'private' : 'public',
           details: { problem_statement: problemStatement.trim(), proposed_solution: proposedSolution.trim(),
             target_audience: targetAudience.trim(), stage: stage.toLowerCase(), collaboration_open: true, roles_needed: roles },
-          tags: [category, stage], skills: parsedSkills, skillRelationship: 'required', links: parsed.links,
+            tags: [category, stage], skills: parsedSkills, skillRelationship: 'required', links: parsed.links, mediaAssets: photoAssets,
         });
         router.replace({ pathname: '/v2-content/[id]', params: { id } } as never);
         return;
@@ -206,6 +208,7 @@ export default function SubmitIdeaScreen() {
         ],
         tags: [category, stage],
         resources: parsed.links.map((url) => ({ label: 'Related link', url })),
+        mediaAssets: photoAssets,
       });
 
       router.replace('/(tabs)' as never);
@@ -395,6 +398,7 @@ export default function SubmitIdeaScreen() {
                     placeholder="Describe your target audience..."
                     error={errors.targetAudience}
                   />
+                  <PhotoAttachments assets={photoAssets} onChange={setPhotoAssets} />
                 </View>
 
                 <View style={styles.teamSection}>
