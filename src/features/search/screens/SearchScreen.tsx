@@ -65,19 +65,30 @@ function SearchResultRow({ title, subtitle, onPress, avatar, icon, metadata }: S
 }
 
 export default function GlobalSearchScreen() {
-  const { ideas, communityPosts, teams, dataErrors, isLoading: appLoading } = useApp();
+  const { user, ideas, communityPosts, teams, dataErrors, isLoading: appLoading } = useApp();
+  const params = useLocalSearchParams<{ q?: string; tab?: string }>();
+  const paramQuery = Array.isArray(params.q) ? params.q[0] : params.q || '';
+  const rawParamTab = Array.isArray(params.tab) ? params.tab[0] : params.tab || '';
+  const paramTab = SEARCH_TABS.includes(rawParamTab) ? rawParamTab : '';
+  const initialParamRef = useRef(paramQuery);
+  const initialTabRef = useRef(paramTab);
   const [students, setStudents] = useState<StudentDirectoryProfile[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(true);
+  const [studentOpenOnly, setStudentOpenOnly] = useState(false);
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [loadError, setLoadError] = useState('');
   const [loadErrorDetails, setLoadErrorDetails] = useState<Record<string, string>>({});
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
+    const loadingTimer = setTimeout(() => { if (active) setStudentsLoading(true); }, 0);
     void Promise.allSettled([
-      studentDirectoryService.list({ limit: 500 }),
+      studentDirectoryService.list({ limit: 500, completedOnly: true, excludeAuthUserId: user?.id || undefined }),
       supabaseConfigured ? sharedContentService.chatRooms() : Promise.resolve([]),
     ]).then((results) => {
       if (!active) return;
+      clearTimeout(loadingTimer);
+      setStudentsLoading(false);
       if (results[0].status === 'fulfilled') setStudents(results[0].value.students);
       else setStudents([]);
       if (results[1].status === 'fulfilled') setRooms(results[1].value);
@@ -95,11 +106,8 @@ export default function GlobalSearchScreen() {
       setLoadError(failures.join(', '));
       setLoadErrorDetails(details);
     });
-    return () => { active = false; };
-  }, [reload]);
-  const params = useLocalSearchParams<{ q?: string }>();
-  const paramQuery = Array.isArray(params.q) ? params.q[0] : params.q || '';
-  const initialParamRef = useRef(paramQuery);
+    return () => { active = false; clearTimeout(loadingTimer); };
+  }, [reload, user?.id]);
   const [query, setQuery] = useState(paramQuery);
   useEffect(() => {
     if (!paramQuery || paramQuery === initialParamRef.current) return;
@@ -107,7 +115,13 @@ export default function GlobalSearchScreen() {
     const timer = setTimeout(() => setQuery(paramQuery), 0);
     return () => clearTimeout(timer);
   }, [paramQuery]);
-  const [selectedTab, setSelectedTab] = useState('All');
+  const [selectedTab, setSelectedTab] = useState(paramTab || 'All');
+  useEffect(() => {
+    if (!paramTab || paramTab === initialTabRef.current) return;
+    initialTabRef.current = paramTab;
+    const timer = setTimeout(() => setSelectedTab(paramTab), 0);
+    return () => clearTimeout(timer);
+  }, [paramTab]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [problems, setProblems] = useState<StudentProblem[]>([]);
   const [helpRequests, setHelpRequests] = useState<StudentHelpRequest[]>([]);
@@ -173,12 +187,19 @@ export default function GlobalSearchScreen() {
   }, [q, reload]);
 
   // Search Results
-  const matchedStudents = students.filter(
-    (s) =>
+  const matchedStudents = students.filter((s) => {
+    if (selectedTab === 'Students' && studentOpenOnly && !s.openToTeams) return false;
+    if (!q) return true;
+    return (
       s.name.toLowerCase().includes(q) ||
       s.college.toLowerCase().includes(q) ||
-      (s.branch || '').toLowerCase().includes(q) || s.skills.some((sk) => sk.toLowerCase().includes(q)) || s.interests.some((item) => item.toLowerCase().includes(q))
-  );
+      (s.branch || '').toLowerCase().includes(q) ||
+      (s.degree || '').toLowerCase().includes(q) ||
+      (s.studyYear || '').toLowerCase().includes(q) ||
+      s.skills.some((sk) => sk.toLowerCase().includes(q)) ||
+      s.interests.some((item) => item.toLowerCase().includes(q))
+    );
+  });
 
   const matchedIdeas = ideas.filter(
     (i) =>
@@ -248,7 +269,9 @@ export default function GlobalSearchScreen() {
     'Study resources': matchedResources.length,
     Rooms: matchedRooms.length,
   }, totalResults);
-  const isSearchLoading = searchingSources || (appLoading && totalResults === 0);
+  const isSearchLoading = selectedTab === 'Students'
+    ? studentsLoading && matchedStudents.length === 0
+    : searchingSources || (appLoading && totalResults === 0);
 
   const updateQuery = (value: string) => {
     setQuery(value);
@@ -257,6 +280,7 @@ export default function GlobalSearchScreen() {
     setSourceErrorDetails({});
   };
   const retrySearch = () => {
+    setStudentsLoading(true);
     setLoadError('');
     setLoadErrorDetails({});
     setSourceErrors([]);
@@ -291,9 +315,9 @@ export default function GlobalSearchScreen() {
         </TouchableOpacity>
 
         <SearchField
-          accessibilityLabel="Search STUDOS"
-          autoFocus
-          placeholder="Search people, ideas, services..."
+          accessibilityLabel={selectedTab === 'Students' ? 'Search profiles' : 'Search STUDOS'}
+          autoFocus={paramTab !== 'Students'}
+          placeholder={selectedTab === 'Students' ? 'Search profiles by name, college, skills...' : 'Search people, ideas, services...'}
           value={query}
           onChangeText={updateQuery}
           onSubmitEditing={() => rememberRecentSearch(query)}
@@ -342,7 +366,27 @@ export default function GlobalSearchScreen() {
             </TouchableOpacity>
           </View>
         ) : null}
-        {!q ? (
+        {selectedTab === 'Students' ? (
+          <View style={styles.studentFilterBar}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: !studentOpenOnly }}
+              style={[styles.studentFilterPill, !studentOpenOnly && styles.studentFilterPillActive]}
+              onPress={() => setStudentOpenOnly(false)}
+            >
+              <Text style={[styles.studentFilterText, !studentOpenOnly && styles.studentFilterTextActive]}>All profiles</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: studentOpenOnly }}
+              style={[styles.studentFilterPill, studentOpenOnly && styles.studentFilterPillActive]}
+              onPress={() => setStudentOpenOnly(true)}
+            >
+              <Text style={[styles.studentFilterText, studentOpenOnly && styles.studentFilterTextActive]}>Open to teams</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {!q && selectedTab !== 'Students' ? (
           <View style={styles.emptyStateContainer}>
             {recentSearches.length > 0 ? (
               <View style={styles.sectionBlock}>
@@ -380,6 +424,14 @@ export default function GlobalSearchScreen() {
                 <Text style={styles.searchHintText}>
                   Find classmates, projects, study resources, services, and more.
                 </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.browseProfilesButton}
+                  onPress={() => setSelectedTab('Students')}
+                >
+                  <Ionicons name="people-outline" size={15} color={Colors.primary} />
+                  <Text style={styles.browseProfilesText}>Browse available profiles</Text>
+                </TouchableOpacity>
               </View>
             </View>
           </View>
@@ -390,12 +442,12 @@ export default function GlobalSearchScreen() {
             <View style={styles.searchState}>
               <Ionicons name="cloud-offline-outline" size={24} color={Colors.textMuted} />
               <Text style={styles.searchStateTitle}>
-                {selectedTab === 'All' ? 'Some sources could not be searched' : 'Search is temporarily unavailable'}
+                {selectedTab === 'All' ? 'Some sources could not be searched' : `${selectedTab} could not be loaded`}
               </Text>
               <Text style={styles.searchStateDescription}>
                 {selectedTab === 'All'
                   ? `No matches were found in available sources. We could not search ${selectedSourceErrors.join(', ')}.`
-                  : `We could not search ${selectedSourceErrors.join(', ')}. Check your connection and try again.`}
+                  : `We could not load ${selectedSourceErrors.join(', ')}. Check your connection and try again.`}
               </Text>
               <View style={styles.emptyActions}>
                 <TouchableOpacity
@@ -406,41 +458,69 @@ export default function GlobalSearchScreen() {
                   <Ionicons name="refresh-outline" size={17} color={Colors.textPrimary} />
                   <Text style={styles.retryButtonText}>Try again</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  style={styles.emptyAction}
-                  onPress={() => selectedTab === 'All' ? updateQuery('') : setSelectedTab('All')}
-                >
-                  <Text style={styles.emptyActionText}>
-                    {selectedTab === 'All' ? 'Clear search' : 'Search all categories'}
-                  </Text>
-                </TouchableOpacity>
+                {q ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.emptyAction}
+                    onPress={() => selectedTab === 'All' ? updateQuery('') : setSelectedTab('All')}
+                  >
+                    <Text style={styles.emptyActionText}>
+                      {selectedTab === 'All' ? 'Clear search' : 'Search all categories'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             </View>
           ) : (
             <View style={styles.searchState}>
-              <Ionicons name="search-outline" size={24} color={Colors.textMuted} />
+              <Ionicons name={q ? 'search-outline' : 'people-outline'} size={24} color={Colors.textMuted} />
               <Text style={styles.searchStateTitle}>
-                No {selectedTab === 'All' ? 'results' : selectedTab.toLowerCase()} found
+                {!q && selectedTab === 'Students'
+                  ? studentOpenOnly ? 'No students open to teams' : 'No available profiles yet'
+                  : `No ${selectedTab === 'All' ? 'results' : selectedTab.toLowerCase()} found`}
               </Text>
               <Text style={styles.searchStateDescription}>
-                Nothing matches &quot;{query}&quot;. Try another term or browse a different category.
+                {!q && selectedTab === 'Students'
+                  ? studentOpenOnly
+                    ? 'Switch to All profiles to browse every student on StudOS.'
+                    : 'Student profiles will appear here as members complete onboarding.'
+                  : `Nothing matches "${query}". Try another term or browse a different category.`}
               </Text>
               <View style={styles.emptyActions}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  style={styles.emptyAction}
-                  onPress={() => updateQuery('')}
-                >
-                  <Text style={styles.emptyActionText}>Clear search</Text>
-                </TouchableOpacity>
-                {selectedTab !== 'All' ? (
+                {q ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.emptyAction}
+                    onPress={() => updateQuery('')}
+                  >
+                    <Text style={styles.emptyActionText}>Clear search</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {selectedTab === 'Students' && studentOpenOnly ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.emptyAction}
+                    onPress={() => setStudentOpenOnly(false)}
+                  >
+                    <Text style={styles.emptyActionText}>Show all profiles</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {selectedTab !== 'All' && q ? (
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={styles.emptyAction}
                     onPress={() => setSelectedTab('All')}
                   >
                     <Text style={styles.emptyActionText}>Search all categories</Text>
+                  </TouchableOpacity>
+                ) : !q && selectedTab === 'Students' && !studentOpenOnly ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.retryButton}
+                    onPress={retrySearch}
+                  >
+                    <Ionicons name="refresh-outline" size={17} color={Colors.textPrimary} />
+                    <Text style={styles.retryButtonText}>Refresh</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -450,21 +530,30 @@ export default function GlobalSearchScreen() {
           <View style={styles.resultsContainer}>
             {selectedTab !== 'All' ? (
               <Text style={styles.resultCount}>
-                {visibleResultCount} {visibleResultCount === 1 ? 'result' : 'results'}
+                {selectedTab === 'Students' && !q
+                  ? `${visibleResultCount} available ${visibleResultCount === 1 ? 'profile' : 'profiles'}`
+                  : `${visibleResultCount} ${visibleResultCount === 1 ? 'result' : 'results'}`}
               </Text>
             ) : null}
             {(selectedTab === 'All' || selectedTab === 'Students') && matchedStudents.length > 0 ? (
               <View style={styles.resultGroup}>
                 {selectedTab === 'All' ? <Text style={styles.groupHeader}>Students · {matchedStudents.length}</Text> : null}
-                {matchedStudents.map((s) => (
-                  <SearchResultRow
-                    key={s.id}
-                    title={`${s.name}${s.isDemo ? ' · Demo profile' : ''}`}
-                    subtitle={[s.college, s.branch || 'Student'].filter(Boolean).join(' · ')}
-                    avatar={{ uri: s.avatar, name: s.name, isVerified: s.isVerified }}
-                    onPress={() => router.push(`/student/${s.identity.type}/${s.id}` as any)}
-                  />
-                ))}
+                {matchedStudents.map((s) => {
+                  const academic = [s.college, s.branch || s.degree || 'Student'].filter(Boolean).join(' · ');
+                  const skills = s.skills.length ? s.skills.slice(0, 3).join(' · ') : '';
+                  const subtitle = [academic, skills].filter(Boolean).join('\n');
+                  const metadata = s.openToTeams ? 'Open to teams' : s.studyYear ? `Year ${s.studyYear}` : undefined;
+                  return (
+                    <SearchResultRow
+                      key={s.id}
+                      title={`${s.name}${s.isDemo ? ' · Demo profile' : ''}`}
+                      subtitle={subtitle}
+                      avatar={{ uri: s.avatar, name: s.name, isVerified: s.isVerified }}
+                      metadata={metadata}
+                      onPress={() => router.push(`/student/${s.identity.type}/${s.id}` as any)}
+                    />
+                  );
+                })}
               </View>
             ) : null}
 
@@ -713,6 +802,52 @@ const styles = StyleSheet.create({
     fontSize: Typography.caption,
     fontWeight: Typography.semiBold,
   },
+  studentFilterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
+  studentFilterPill: {
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  studentFilterPillActive: {
+    backgroundColor: Colors.white,
+    borderColor: Colors.white,
+  },
+  studentFilterText: {
+    color: Colors.textSecondary,
+    fontSize: Typography.caption,
+    fontWeight: Typography.semiBold,
+  },
+  studentFilterTextActive: {
+    color: Colors.textOnWhite,
+    fontWeight: Typography.bold,
+  },
+  browseProfilesButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 12,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  browseProfilesText: {
+    color: Colors.textPrimary,
+    fontSize: Typography.footnote,
+    fontWeight: Typography.semiBold,
+  },
   emptyStateContainer: {
     flex: 1,
     gap: 28,
@@ -832,7 +967,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   resultMeta: {
-    maxWidth: 88,
+    maxWidth: 108,
     flexShrink: 1,
     color: Colors.textMuted,
     fontSize: Typography.caption,
