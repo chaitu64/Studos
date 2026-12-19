@@ -11,6 +11,7 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { requireSupabase } from '@/services/shared/supabase';
 import type { UserProfile } from '@/types';
 import { appAlert } from '@/utils/appAlert';
+import { formatBranchForDisplay } from '@/utils/academicDisplay';
 
 type Details = { background: string | null; strengths: string[]; career_goals: string | null; career_interests: string[]; preferred_roles: string[]; cgpa: number | null; cgpa_scale: number; cgpa_public: boolean; education_notes: string | null };
 type Project = { id: string; source_type?: string; title: string; summary: string | null; role_title: string | null; technologies: string[] | null; project_url: string | null; demo_url: string | null; visibility: string; position: number };
@@ -175,7 +176,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     </Section> : null}
 
     {!loading && !loadError && (isOwner || Boolean(user.degree || user.college || details.cgpa != null || details.education_notes || education.length)) ? <Section title="Education" onEdit={isOwner ? () => setForm('education') : undefined}>
-      <Text style={styles.degree}>{[user.degree, user.branch].filter(Boolean).join(' · ') || 'Degree not added'}</Text>
+      <Text style={styles.degree}>{[user.degree, formatBranchForDisplay(user.branch)].filter(Boolean).join(' · ') || 'Degree not added'}</Text>
       <Text style={styles.muted}>{[user.college, user.studyYear && `Year ${user.studyYear}`, user.gradYear && `Graduation ${user.gradYear}`].filter(Boolean).join(' · ') || 'College details not added'}</Text>
       {details.cgpa != null && (mode === 'owner' || details.cgpa_public) ? <Text style={styles.cgpa}>CGPA <Text style={styles.body}>{details.cgpa} / {details.cgpa_scale || 10}</Text></Text> : null}
       {details.education_notes ? <Text style={styles.body}>{details.education_notes}</Text> : null}
