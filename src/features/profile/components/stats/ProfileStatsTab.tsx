@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { AnalyticsSkeleton } from '@/components/ui/Skeleton';
 import { confirmDestructiveAction } from '@/utils/confirmDestructiveAction';
 import { githubAnalyticsApi } from '../../services/githubAnalyticsApi';
 import type { CachedGitHubAnalytics, GitHubAnalytics, GitHubLanguageShare, PublicGitHubAnalytics } from '../../types/githubAnalytics';
@@ -269,7 +270,7 @@ function AnalyticsCoverageDetails({ data, expanded, onToggle }: { data: DisplayD
 }
 
 function LoadingState() {
-  return <View style={styles.compactStatus} accessibilityRole="progressbar" accessibilityLabel="Loading GitHub analytics"><ActivityIndicator size="small" color={Colors.primary}/><Text style={styles.quietText}>Loading GitHub analytics…</Text></View>;
+  return <AnalyticsSkeleton />;
 }
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {

@@ -8,6 +8,7 @@ import { Header } from '@/components/navigation/Header';
 import { Avatar } from '@/components/ui/Avatar';
 import { HomeFeedEntry, HomeFeedItem } from '@/features/home/components/HomeFeedItem';
 import { FeedLoadingState } from '@/features/home/components/FeedLoadingState';
+import { ListRowSkeleton, Skeleton, SkeletonGroup } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 import { useApp } from '@/context/AppContext';
@@ -584,7 +585,6 @@ export default function HomeScreen() {
       <View style={styles.newPeopleHeading}>
         <View style={styles.newPeopleHeadingCopy}>
           <Text style={styles.sectionTitle}>Suggested for you</Text>
-          {/* <Text style={styles.sectionSubtitle}>Based on your skills, interests and activity</Text> */}
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/search' as never)} style={styles.seeAllButton}>
@@ -593,7 +593,21 @@ export default function HomeScreen() {
         </View>
       </View>
       {!accountId ? <Text style={styles.newPeopleStatus}>Sign in to discover students.</Text>
-        : newProfilesLoading && !newProfiles.length ? <Text style={styles.newPeopleStatus}>Finding people for you…</Text>
+        : newProfilesLoading && !newProfiles.length ? (
+          <SkeletonGroup accessibilityLabel="Finding people for you" style={styles.newProfileRail}>
+            {[0, 1, 2, 3].map((slot) => (
+              <View key={slot} style={styles.newProfileCard}>
+                <View style={styles.newProfileAvatarSlot}>
+                  <Skeleton width={50} height={50} borderRadius={25} phase={slot * 0.16} />
+                </View>
+                <View style={styles.newProfileNameSlot}>
+                  <Skeleton width={68} height={10} borderRadius={5} phase={slot * 0.16 + 0.06} />
+                  <Skeleton width={46} height={8} borderRadius={4} phase={slot * 0.16 + 0.12} style={{ marginTop: 5 }} />
+                </View>
+              </View>
+            ))}
+          </SkeletonGroup>
+        )
           : newProfiles.length ? <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.newProfileRail} style={styles.newProfileScroll}>
               {newProfiles.map((profile) => {
@@ -674,7 +688,7 @@ export default function HomeScreen() {
           </TouchableOpacity>
           <Text style={styles.shareSectionTitle}>People you follow</Text>
           {!session ? <Text style={styles.shareStatus}>Sign in to share directly with students you follow.</Text>
-            : shareLoading ? <Text style={styles.shareStatus}>Loading people you follow…</Text>
+            : shareLoading ? <ListRowSkeleton count={3} avatarSize={38} lines={2} showTrailing={false} />
               : shareError ? <Text accessibilityRole="alert" style={styles.shareError}>{shareError}</Text>
                 : shareRecipients.length ? <ScrollView style={styles.shareRecipientList} keyboardShouldPersistTaps="handled">
                   {shareRecipients.map((recipient) => <TouchableOpacity key={recipient.id} accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithFollowing(recipient)} style={styles.shareRecipient}>
@@ -690,32 +704,6 @@ export default function HomeScreen() {
           <TouchableOpacity accessibilityRole="button" onPress={() => setSharingEntry(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
         </View>
       </View>
-    </Modal>
-    <Modal visible={Boolean(sharingEntry)} transparent animationType="slide" onRequestClose={() => setSharingEntry(null)}>
-      <Pressable style={styles.modalScrim} onPress={() => setSharingEntry(null)}><Pressable style={styles.shareSheet} onPress={(event) => event.stopPropagation()}>
-        <Text style={styles.sheetTitle}>Share post</Text>
-        <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithEveryone()} style={styles.shareEveryone}>
-          <View style={styles.shareEveryoneIcon}><Ionicons name="share-social-outline" size={18} color={Colors.primary}/></View>
-          <View style={styles.shareRecipientCopy}><Text style={styles.shareRecipientName}>Share with everyone</Text><Text style={styles.shareRecipientMeta}>Open your device’s share options</Text></View>
-          <Ionicons name="chevron-forward" size={18} color={Colors.textMuted}/>
-        </TouchableOpacity>
-        <Text style={styles.shareSectionTitle}>People you follow</Text>
-        {!session ? <Text style={styles.shareStatus}>Sign in to share directly with students you follow.</Text>
-          : shareLoading ? <Text style={styles.shareStatus}>Loading people you follow…</Text>
-            : shareError ? <Text accessibilityRole="alert" style={styles.shareError}>{shareError}</Text>
-              : shareRecipients.length ? <ScrollView style={styles.shareRecipientList} keyboardShouldPersistTaps="handled">
-                {shareRecipients.map((recipient) => <TouchableOpacity key={recipient.id} accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithFollowing(recipient)} style={styles.shareRecipient}>
-                  <Avatar uri={recipient.avatar} name={recipient.name} size={38}/>
-                  <View style={styles.shareRecipientCopy}>
-                    <Text numberOfLines={1} style={styles.shareRecipientName}>{recipient.name}</Text>
-                    <Text numberOfLines={1} style={styles.shareRecipientMeta}>{[recipient.college, recipient.branch].filter(Boolean).join(' · ') || 'STUDOS student'}</Text>
-                  </View>
-                  <Ionicons name="paper-plane-outline" size={17} color={Colors.textMuted}/>
-                </TouchableOpacity>)}
-              </ScrollView>
-              : <Text style={styles.shareStatus}>You’re not following any students yet.</Text>}
-        <TouchableOpacity accessibilityRole="button" onPress={() => setSharingEntry(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
-      </Pressable></Pressable>
     </Modal>
   </SafeAreaView>;
 }

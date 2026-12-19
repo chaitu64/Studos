@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui/Avatar';
-import { CardSkeleton } from '@/components/ui/Skeleton';
+import { CardSkeleton, CompactCardSkeleton, SwipeDeckSkeleton } from '@/components/ui/Skeleton';
 import { ScalePressable } from '@/components/motion/MotionPrimitives';
 import { Colors, Typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
@@ -14,7 +14,7 @@ import type { V2ServiceRequest } from '@/services/v2/services/v2StudentServicesR
 import { studentServicesService } from '@/services/studentServicesService';
 import { TeamMatchExperience } from '@/features/connect/components/TeamMatchExperience';
 import { FindTalentExperience } from '@/features/connect/components/FindTalentExperience';
-import { SwipeCardDeck } from '@/components/discovery/SwipeCardDeck';
+import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
 import { IdeasDiscovery } from '@/features/ideas/components/IdeasDiscovery';
 import { ProblemSwipeExperience } from '@/features/connect/components/ProblemSwipeExperience';
 import { appAlert } from '@/utils/appAlert';
@@ -73,12 +73,14 @@ const priceLabel = (service: StudentService) => {
 
 export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSearch = '', requestedIds = [], requestPending = false, services, savedIds, onAdd, onEdit, onDelete, onToggleAvailability, onToggleSave, onInterest, onRefresh, loading, error, onRetry }: Props) {
   const { user } = useApp();
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>(initialCategory);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState(initialSearch);
   const [category, setCategory] = useState('All');
   const [ideaCategory, setIdeaCategory] = useState('All');
+  const [problemCategory, setProblemCategory] = useState('All');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
@@ -93,6 +95,8 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   const [refreshing, setRefreshing] = useState(false);
   const [passedDeck, setPassedDeck] = useState<{ scope: string; ids: Set<string> }>({ scope: '', ids: new Set() });
   const [ideaCategories, setIdeaCategories] = useState<string[]>([]);
+  const [problemCategories, setProblemCategories] = useState<string[]>([]);
+  const [problemCreateTrigger, setProblemCreateTrigger] = useState(0);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
 
   useEffect(() => { const timer = setTimeout(() => setTab(initialCategory), 0); return () => clearTimeout(timer); }, [initialCategory]);
@@ -114,10 +118,12 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   useEffect(() => { if (tab !== 'requests') return; const timer = setTimeout(() => { void loadRequests(direction); }, 0); return () => clearTimeout(timer); }, [tab, direction, loadRequests]);
 
   const categories = useMemo(() => ['All', ...new Set(services.map((service) => service.category?.trim()).filter((value): value is string => Boolean(value)))], [services]);
-  const updateIdeaCategories = useCallback((incoming: string[]) => setIdeaCategories((current) => {
+  const mergeCategoryList = useCallback((setter: React.Dispatch<React.SetStateAction<string[]>>) => (incoming: string[]) => setter((current) => {
     const next = [...new Set([...current, ...incoming])].sort((a, b) => a.localeCompare(b));
     return next.length === current.length && next.every((value, index) => value === current[index]) ? current : next;
   }), []);
+  const updateIdeaCategories = useMemo(() => mergeCategoryList(setIdeaCategories), [mergeCategoryList]);
+  const updateProblemCategories = useMemo(() => mergeCategoryList(setProblemCategories), [mergeCategoryList]);
   const eligibleServices = useMemo(() => services.filter((service) =>
     service.provider.id !== user.id && service.visibility === 'public' && service.isActive === true
   ), [services, user.id]);
@@ -168,6 +174,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     else router.push({ pathname: '/service/[id]', params: { id: service.id, source: service.source || 'v2' } } as never);
   };
   const filteredRequests = requests;
+  const passedServiceCount = rows.filter((service) => passedIds.has(service.id)).length;
   const currentService = rows.find((service) => !passedIds.has(service.id));
   const selectTab = (next: Tab) => {
     if (next !== tab) setPassedDeck({ scope: `${next}|${search}|${category}|${minPrice}|${maxPrice}`, ids: new Set() });
@@ -187,36 +194,42 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
         {([['ideas', 'Ideas'], ['problems', 'Problems'], ['roles', 'Open Roles'], ['talent', 'Find Talent'], ['find', 'Services']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></ScalePressable>)}
       </ScrollView>
       <View style={styles.toolbarActions}>
-        <ScalePressable accessibilityRole="button" accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : 'services'}`} onPress={() => setSearchOpen(true)} style={styles.toolbarIcon}><Ionicons name="search-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
+        <ScalePressable accessibilityRole="button" accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} onPress={() => setSearchOpen(true)} style={styles.toolbarIcon}><Ionicons name="search-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
         <ScalePressable accessibilityRole="button" accessibilityLabel="Create" onPress={() => setCreateMenuOpen(true)} style={[styles.toolbarIcon, styles.addIcon]}><Ionicons name="add" size={23} color={Colors.textOnPrimary}/></ScalePressable>
       </View>
     </View>
 
     <View style={[styles.categoryDeck, tab !== 'ideas' && styles.hidden]}><IdeasDiscovery search={search} category={ideaCategory} onCategoriesChange={updateIdeaCategories} onOpenCreate={() => router.push({ pathname: '/ideahub/submit', params: { source: 'v2' } } as never)}/></View>
-    <View style={[styles.categoryDeck, tab !== 'problems' && styles.hidden]}><ProblemSwipeExperience search={search}/></View>
+    <View style={[styles.categoryDeck, tab !== 'problems' && styles.hidden]}><ProblemSwipeExperience search={search} category={problemCategory} onCategoryChange={setProblemCategory} onCategoriesChange={updateProblemCategories} createTrigger={problemCreateTrigger}/></View>
 
     <View testID="services-marketplace-deck" style={[styles.deckArea, tab !== 'find' && styles.hidden]}>
-      {loading ? <LoadingPanel/> : error ? <EmptyPanel title="Services could not be loaded" message={error} actionLabel="Retry" onAction={onRetry}/> : currentService ? <View style={styles.deckCard}>
-        <SwipeCardDeck itemKey={currentService.id} passLabel="Pass" interestedLabel="Interested" disabled={requestPending} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))} onInterested={() => onInterest(currentService)} onView={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} viewLabel="View details" style={styles.deckFrame}>
-          <View style={styles.serviceCardLayout}>
-            <ScrollView style={styles.serviceCardScroll} contentContainerStyle={styles.serviceCardScrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <ServiceCard service={currentService} owner={false} hideDiscoveryActions saved={savedIds.has(currentService.id)} onSave={() => onToggleSave(currentService)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} onWork={() => openWork(currentService)} onInterest={() => onInterest(currentService)} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))}/>
-            </ScrollView>
-          </View>
-        </SwipeCardDeck>
-        <Text style={styles.deckCounter}>{rows.filter((service) => !passedIds.has(service.id)).length} services to explore</Text>
-      </View> : eligibleServices.length === 0 ? <EmptyPanel title="No services available yet" message={services.some((service) => service.provider.id === user.id) ? 'Your own listings are in My Services. Other students can discover services you publish as public and available.' : 'Published public services will appear here when they are available.'} actionLabel={services.some((service) => service.provider.id === user.id) ? 'My Services' : 'Refresh'} onAction={() => services.some((service) => service.provider.id === user.id) ? selectTab('mine') : void onRefresh()}/> : rows.length === 0 && Boolean(search.trim() || category !== 'All' || minPrice.trim() || maxPrice.trim()) ? <EmptyPanel title="No services match these filters" message="Clear the search, category, or price filters to see more available services." actionLabel="Clear filters" onAction={clearDeckFilters}/> : requestableServices.length === 0 ? <EmptyPanel title="You have pending service requests" message="The providers you contacted have not responded yet. You can review those requests from the Requests tab." actionLabel="View requests" onAction={() => selectTab('requests')}/> : rows.length === 0 ? <EmptyPanel title="No published services available" message="There are no published, public, available services for this account to discover right now." actionLabel="Refresh" onAction={() => void onRefresh()}/> : <EmptyPanel title="You've seen all available services" message="You have passed every service matching your current filters." actionLabel="Start again" onAction={() => void startAgain()}/>}
+      {loading ? <View style={connectDeckStyles.deck}><SwipeDeckSkeleton variant="service" /></View> : error ? <EmptyPanel title="Services could not be loaded" message={error} actionLabel="Retry" onAction={onRetry}/> : currentService ? <>
+        <DeckProgressBar
+          completed={passedServiceCount}
+          total={rows.length}
+          text={`${Math.min(passedServiceCount + 1, rows.length)} of ${rows.length} services`}
+        />
+        <View style={connectDeckStyles.deck}>
+          <SwipeCardDeck itemKey={currentService.id} passLabel="Pass" interestedLabel="Interested" disabled={requestPending} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))} onInterested={() => onInterest(currentService)} onView={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} viewLabel="View details" viewIcon="document-text-outline" rightIcon="chatbubble-ellipses-outline" equalActions style={connectDeckStyles.frame}>
+            <View style={styles.serviceCardLayout}>
+              <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={styles.serviceCardScrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <ServiceCard service={currentService} owner={false} hideDiscoveryActions deckHorizontalPadding={width < 360 ? 18 : 22} saved={savedIds.has(currentService.id)} onSave={() => onToggleSave(currentService)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} onWork={() => openWork(currentService)} onInterest={() => onInterest(currentService)} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))}/>
+              </ScrollView>
+            </View>
+          </SwipeCardDeck>
+        </View>
+      </> : eligibleServices.length === 0 ? <EmptyPanel title="No services available yet" message={services.some((service) => service.provider.id === user.id) ? 'Your own listings are in My Services. Other students can discover services you publish as public and available.' : 'Published public services will appear here when they are available.'} actionLabel={services.some((service) => service.provider.id === user.id) ? 'My Services' : 'Refresh'} onAction={() => services.some((service) => service.provider.id === user.id) ? selectTab('mine') : void onRefresh()}/> : rows.length === 0 && Boolean(search.trim() || category !== 'All' || minPrice.trim() || maxPrice.trim()) ? <EmptyPanel title="No services match these filters" message="Clear the search, category, or price filters to see more available services." actionLabel="Clear filters" onAction={clearDeckFilters}/> : requestableServices.length === 0 ? <EmptyPanel title="You have pending service requests" message="The providers you contacted have not responded yet. You can review those requests from the Requests tab." actionLabel="View requests" onAction={() => selectTab('requests')}/> : rows.length === 0 ? <EmptyPanel title="No published services available" message="There are no published, public, available services for this account to discover right now." actionLabel="Refresh" onAction={() => void onRefresh()}/> : <EmptyPanel title="You've seen all available services" message="You have passed every service matching your current filters." actionLabel="Start again" onAction={() => void startAgain()}/>}
     </View>
     <View style={[styles.categoryDeck, tab !== 'roles' && styles.hidden]}><TeamMatchExperience searchTerm={search}/></View>
     <View style={[styles.categoryDeck, tab !== 'talent' && styles.hidden]}><FindTalentExperience searchTerm={search}/></View>
 
     {tab === 'mine' ? <ScrollView testID="my-services-list" style={styles.pageScroll} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={Colors.primary}/>}>
-      {myLoading && !myServices.length ? <LoadingPanel/> : myError && !myServices.length ? <EmptyPanel title="Your services could not be loaded" message={myError} actionLabel="Retry" onAction={() => void loadMine()}/> : rows.length ? rows.map((service) => <ServiceCard key={service.id} service={service} owner saved={savedIds.has(service.id)} onSave={() => onToggleSave(service)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: service.id, source: service.source || 'v2' } } as never)} onWork={() => openWork(service)} onEdit={() => onEdit(service)} onDelete={() => onDelete(service)} onRequests={() => { setDirection('received'); setTab('requests'); }} onToggleAvailability={() => { void onToggleAvailability(service).then(loadMine).catch((cause) => appAlert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.')); }}/>) : <EmptyPanel title="No services of your own yet" message="Add a service to share what you can offer with other students." actionLabel="Add Service" onAction={onAdd}/>}
+      {myLoading && !myServices.length ? <View style={{ width: '100%', paddingTop: 4 }}><CardSkeleton count={2} maxWidth={760} /></View> : myError && !myServices.length ? <EmptyPanel title="Your services could not be loaded" message={myError} actionLabel="Retry" onAction={() => void loadMine()}/> : rows.length ? rows.map((service) => <ServiceCard key={service.id} service={service} owner saved={savedIds.has(service.id)} onSave={() => onToggleSave(service)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: service.id, source: service.source || 'v2' } } as never)} onWork={() => openWork(service)} onEdit={() => onEdit(service)} onDelete={() => onDelete(service)} onRequests={() => { setDirection('received'); setTab('requests'); }} onToggleAvailability={() => { void onToggleAvailability(service).then(loadMine).catch((cause) => appAlert('Could not update availability', cause instanceof Error ? cause.message : 'Please retry.')); }}/>) : <EmptyPanel title="No services of your own yet" message="Add a service to share what you can offer with other students." actionLabel="Add Service" onAction={onAdd}/>}
     </ScrollView> : null}
 
     {tab === 'requests' ? <View style={styles.requestPane}>
       <View style={styles.requestTabs}>{([['received', 'Received'], ['sent', 'Sent']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: direction === value }} onPress={() => setDirection(value)} style={[styles.requestTab, direction === value && styles.requestTabActive]}><Text style={[styles.requestTabText, direction === value && styles.requestTabTextActive]}>{label}</Text></ScalePressable>)}</View>
-      {requestsLoading && !requests.length ? <LoadingPanel/> : requestsError && !requests.length ? <EmptyPanel title="Requests could not be loaded" message={requestsError} actionLabel="Retry" onAction={() => void loadRequests()}/> : <ScrollView testID="service-requests-list" style={styles.pageScroll} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={Colors.primary}/>}>{filteredRequests.length ? filteredRequests.map((request) => <RequestCard key={request.id} request={request} direction={direction} busy={busyId === request.id} onAccept={() => void transitionRequest(request, 'accepted')} onDecline={() => void transitionRequest(request, 'declined')} onCancel={() => void transitionRequest(request, 'cancelled')} onOpenChat={() => void openChat(request)}/>) : <EmptyPanel title={direction === 'received' ? 'No service inquiries yet' : 'No requests sent'} message={direction === 'received' ? 'New inquiries from students will appear here.' : 'Your sent interest requests will appear here.'} actionLabel="Find Services" onAction={() => setTab('find')}/>}</ScrollView>}
+      {requestsLoading && !requests.length ? <View style={{ width: '100%', paddingTop: 4 }}><CompactCardSkeleton count={3} maxWidth={760} /></View> : requestsError && !requests.length ? <EmptyPanel title="Requests could not be loaded" message={requestsError} actionLabel="Retry" onAction={() => void loadRequests()}/> : <ScrollView testID="service-requests-list" style={styles.pageScroll} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={Colors.primary}/>}>{filteredRequests.length ? filteredRequests.map((request) => <RequestCard key={request.id} request={request} direction={direction} busy={busyId === request.id} onAccept={() => void transitionRequest(request, 'accepted')} onDecline={() => void transitionRequest(request, 'declined')} onCancel={() => void transitionRequest(request, 'cancelled')} onOpenChat={() => void openChat(request)}/>) : <EmptyPanel title={direction === 'received' ? 'No service inquiries yet' : 'No requests sent'} message={direction === 'received' ? 'New inquiries from students will appear here.' : 'Your sent interest requests will appear here.'} actionLabel="Find Services" onAction={() => setTab('find')}/>}</ScrollView>}
     </View> : null}
 
     <Modal visible={searchOpen} transparent animationType="fade" onRequestClose={() => setSearchOpen(false)}>
@@ -224,6 +237,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
         <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Search {tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Close search" onPress={() => setSearchOpen(false)} style={styles.toolbarIcon}><Ionicons name="close" size={21} color={Colors.textSecondary}/></ScalePressable></View>
         <SearchField autoFocus accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} value={search} onChangeText={setSearch} placeholder={tab === 'roles' ? 'Team, project, role, skill...' : tab === 'talent' ? 'Student, role, or skill...' : tab === 'ideas' ? 'Title or idea description...' : tab === 'problems' ? 'Problem, domain, or skill...' : 'Title, skill, provider...'}/>
         {tab === 'ideas' ? <><Text style={styles.filterLabel}>Idea category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{['All', ...ideaCategories].map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: ideaCategory === item }} onPress={() => setIdeaCategory(item)} style={[styles.categoryPill, ideaCategory === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, ideaCategory === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView></> : null}
+        {tab === 'problems' ? <><Text style={styles.filterLabel}>Domain</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{['All', ...problemCategories].map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: problemCategory === item }} onPress={() => setProblemCategory(item)} style={[styles.categoryPill, problemCategory === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, problemCategory === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView></> : null}
         {tab === 'find' ? <><Text style={styles.filterLabel}>Category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{categories.map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: category === item }} onPress={() => setCategory(item)} style={[styles.categoryPill, category === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, category === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView><ScalePressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }} onPress={() => setAdvancedOpen((value) => !value)} style={styles.advancedToggle}><Text style={styles.advancedText}>Price range</Text><Ionicons name={advancedOpen ? 'chevron-up' : 'chevron-down'} size={16} color={Colors.textMuted}/></ScalePressable>{advancedOpen ? <View style={styles.priceRow}><TextInput accessibilityLabel="Minimum price" keyboardType="numeric" value={minPrice} onChangeText={setMinPrice} placeholder="Min" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/><Text style={styles.toText}>to</Text><TextInput accessibilityLabel="Maximum price" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} placeholder="Max" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/></View> : null}</> : null}
         {tab === 'find' ? <View style={styles.managementLinks}><ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); setTab('mine'); }} style={styles.profileLink}><Ionicons name="briefcase-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage my services</Text></ScalePressable><ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); setDirection('received'); setTab('requests'); }} style={styles.profileLink}><Ionicons name="mail-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage service requests</Text></ScalePressable></View> : null}
         {tab === 'talent' ? <ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); router.push('/open-to-teams' as never); }} style={styles.profileLink}><Ionicons name="person-circle-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage my Open to Teams profile</Text></ScalePressable> : null}
@@ -233,7 +247,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     <Modal visible={createMenuOpen} transparent animationType="fade" onRequestClose={() => setCreateMenuOpen(false)}>
       <View style={styles.scrim}><Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={() => setCreateMenuOpen(false)} style={StyleSheet.absoluteFill}/><View style={styles.createSheet}><Text style={styles.sheetTitle}>Create on StudOS</Text>{[
         ['bulb-outline', 'Post Idea', () => router.push({ pathname: '/ideahub/submit', params: { source: 'v2' } } as never)],
-        ['construct-outline', 'Post a Problem', () => setTab('problems')],
+        ['construct-outline', 'Post a Problem', () => { setTab('problems'); setProblemCreateTrigger((count) => count + 1); }],
         ['people-outline', 'Create Team', () => router.push('/teams/create' as never)],
         ['person-add-outline', 'Open to Teams', () => router.push('/open-to-teams' as never)],
         ['briefcase-outline', 'Add Service', onAdd],
@@ -242,8 +256,8 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   </View>;
 }
 
-function ServiceCard({ service, owner, hideDiscoveryActions, saved, onSave, onDetails, onWork, onInterest, onPass, onEdit, onDelete, onRequests, onToggleAvailability }: {
-  service: StudentService; owner: boolean; hideDiscoveryActions?: boolean; saved: boolean; onSave: () => void; onDetails: () => void; onWork: () => void; onInterest?: () => void;
+function ServiceCard({ service, owner, hideDiscoveryActions, deckHorizontalPadding, saved, onSave, onDetails, onWork, onInterest, onPass, onEdit, onDelete, onRequests, onToggleAvailability }: {
+  service: StudentService; owner: boolean; hideDiscoveryActions?: boolean; deckHorizontalPadding?: number; saved: boolean; onSave: () => void; onDetails: () => void; onWork: () => void; onInterest?: () => void;
   onPass?: () => void;
   onEdit?: () => void; onDelete?: () => void; onRequests?: () => void; onToggleAvailability?: () => void;
 }) {
@@ -251,7 +265,7 @@ function ServiceCard({ service, owner, hideDiscoveryActions, saved, onSave, onDe
   const providerMeta = [shortInstitution(service.provider.college), service.provider.branch || service.provider.role].filter(Boolean).join(' · ');
   const price = priceLabel(service);
   const eta = deliveryDays(service);
-  return <View style={styles.card}>
+  return <View style={hideDiscoveryActions ? [styles.cardInDeck, deckHorizontalPadding ? { paddingHorizontal: deckHorizontalPadding } : null] : styles.card}>
     <View style={styles.providerRow}>
       <ScalePressable accessibilityRole="button" accessibilityLabel={`View ${service.provider.name}'s profile`} onPress={() => router.push(`/student/real/${service.provider.id}` as never)} style={styles.providerButton}>
         <Avatar uri={service.provider.avatar} name={service.provider.name} size={44}/>
@@ -296,7 +310,6 @@ function RequestCard({ request, direction, busy, onAccept, onDecline, onCancel, 
   </View>;
 }
 
-function LoadingPanel() { return <View style={styles.loadingPanel} accessibilityLabel="Loading"><CardSkeleton/></View>; }
 function EmptyPanel({ title, message, actionLabel, onAction }: { title: string; message: string; actionLabel: string; onAction: () => void }) {
   return <View style={styles.statePanel}><Ionicons name="briefcase-outline" size={27} color={Colors.textMuted}/><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text><ScalePressable accessibilityRole="button" onPress={onAction} style={styles.emptyAction}><Text style={styles.emptyActionText}>{actionLabel}</Text></ScalePressable></View>;
 }
@@ -314,21 +327,18 @@ const styles = StyleSheet.create({
   toolbarIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
   addIcon: { backgroundColor: Colors.primary, borderColor: Colors.primaryBorder },
   pageScroll: { flex: 1, minHeight: 0 },
-  deckArea: { flex: 1, minHeight: 0, paddingBottom: 4 },
+  deckArea: { flex: 1, minHeight: 0 },
   categoryDeck: { flex: 1, minHeight: 0 },
   hidden: { display: 'none' },
-  deckCard: { flex: 1, minHeight: 0, width: '100%', maxWidth: 760, alignSelf: 'center', gap: 6 },
-  deckFrame: { flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 20, backgroundColor: Colors.card, borderColor: Colors.cardBorder },
   serviceCardLayout: { flex: 1, minHeight: 0 },
-  serviceCardScroll: { flex: 1, minHeight: 0 },
-  serviceCardScrollContent: { flexGrow: 1, paddingBottom: 8 },
-  deckCounter: { minHeight: 18, color: Colors.textMuted, fontSize: 11, textAlign: 'center' },
+  serviceCardScrollContent: { flexGrow: 1 },
   managementLinks: { gap: 3, borderTopWidth: 1, borderTopColor: Colors.divider, paddingTop: 6 },
   profileLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   profileLinkText: { color: Colors.textMuted, fontSize: 12 },
   list: { width: '100%', alignItems: 'center', gap: 12, paddingBottom: 40 },
   loadingPanel: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingTop: 4 },
   card: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', padding: 16, gap: 9, borderRadius: 18, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
+  cardInDeck: { flexGrow: 1, width: '100%', paddingTop: 18, paddingBottom: 16, paddingHorizontal: 22, gap: 14 },
   providerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   providerButton: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
   providerCopy: { flex: 1, minWidth: 0, gap: 2 },

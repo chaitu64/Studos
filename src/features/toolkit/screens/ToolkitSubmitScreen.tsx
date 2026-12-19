@@ -3,6 +3,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, Spacing, Typography, BorderRadius } from '../../../constants/theme';
+import { FormSkeleton } from '../../../components/ui/Skeleton';
 import { aiToolRepository } from '../../../services/v2/toolkit/aiToolRepository';
 import { normalizeWebsiteUrl } from '../validation';
 import type { AiToolInput } from '../models';
@@ -19,7 +20,7 @@ export default function ToolkitSubmitScreen() {
     catch(e){const message=e instanceof Error?e.message:'Submission failed. Check your connection and try again.';const low=message.toLowerCase();setError(low.includes('duplicate')||low.includes('unique')? 'A tool with this website has already been submitted.':low.includes('auth')||low.includes('jwt')?'Sign in to submit an AI tool.':message);}
     finally{setSaving(false);}
   };
-  if(loading)return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.center}><ActivityIndicator color={Colors.primary}/></View></SafeAreaView>;
+  if(loading)return <SafeAreaView style={styles.safe} edges={['top']}><FormSkeleton rows={5} /></SafeAreaView>;
   return <SafeAreaView style={styles.safe} edges={['top']}><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Pressable onPress={()=>router.back()}><Text style={styles.back}>‹  Toolkit</Text></Pressable><View style={styles.titleRow}><Text style={styles.title}>{editId?'Edit AI Tool':'Add AI Tool'}</Text><Pressable onPress={()=>router.push('/toolkit/submissions' as never)}><Text style={styles.mySubmissions}>My submissions</Text></Pressable></View>
     {editId?<Text style={styles.note}>Editing an approved submission returns it to pending review. Existing optional values are preserved when left unchanged.</Text>:null}

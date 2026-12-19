@@ -14,6 +14,7 @@ import { Colors, Spacing, Typography } from '@/constants/theme';
 import { safeBack } from '@/navigation/safeBack';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
+import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import { useApp } from '@/context/AppContext';
 import type { NotificationItem } from '@/types/index';
 import { formatNotificationTimestamp } from '@/utils/notificationTime';
@@ -214,10 +215,8 @@ export default function NotificationsScreen() {
               </Text>
               <Button title="Retry" variant="outline" size="sm" onPress={() => { void refreshNotifications(); }} />
             </View>
-          ) : notificationsLoading && !notifications.length || isLoading ? (
-            <View accessibilityLabel="Loading notifications" accessibilityRole="progressbar" style={styles.state}>
-              <Text style={styles.secondary}>Loading notifications…</Text>
-            </View>
+          ) : (notificationsLoading && !notifications.length) || isLoading ? (
+            <ListRowSkeleton count={5} avatarSize={42} avatarRadius={21} lines={3} showTrailing={false} />
           ) : groups.length ? (
             <>
               {groups.map(group => (

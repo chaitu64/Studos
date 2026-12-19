@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { Avatar } from '@/components/ui/Avatar';
+import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
@@ -102,7 +103,9 @@ export default function SettingsScreen() {
     finally { setEmailSaving(false); }
   };
   const signOut = async () => {
-    setSignOutBusy(true); setSignOutError('');
+    if (signOutBusy) return;
+    setSignOutBusy(true);
+    setSignOutError('');
     try {
       const { error } = await authService.signOut();
       if (error) throw error;
@@ -141,7 +144,7 @@ export default function SettingsScreen() {
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.title}>Settings & Activity</Text><View style={{ width: 22 }}/></View>
       <View style={styles.account}><Avatar uri={user.avatar} name={user.name || 'Student'} size={48}/><View style={styles.copy}><Text style={styles.accountName}>{user.name || 'Student'}</Text><Text numberOfLines={1} style={styles.detail}>{session?.user.email || user.college || 'StudOS account'}</Text></View></View>
-      {loading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 10 }}/> : null}
+      {loading ? <View style={styles.group}><ListRowSkeleton count={3} avatarSize={32} avatarRadius={9} lines={2} showTrailing={false} /></View> : null}
       {loadError ? <View accessibilityRole="alert" style={styles.loadError}><Text style={styles.detail}>Some account settings could not be loaded.</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
 
       <Section title="ACCOUNT">

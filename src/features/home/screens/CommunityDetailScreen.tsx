@@ -4,6 +4,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '@/components/ui/Avatar';
+import { CommentThreadSkeleton, DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { CommunityRecordComposer, CommunityDraft } from '@/features/home/components/CommunityRecordComposer';
 import { DetailColors } from '@/constants/detailTheme';
 import { safeBack } from '@/navigation/safeBack';
@@ -354,7 +355,7 @@ export default function StudentCommunityDetailsScreen() {
         : isOwner ? <Pressable accessibilityRole="button" accessibilityLabel="Delete community post" onPress={() => setConfirmDelete(true)} style={styles.iconButton}><Ionicons name="ellipsis-horizontal" size={20} color={DetailColors.textPrimary}/></Pressable> : <View style={styles.iconButton}/>}
     </View>
     <KeyboardAvoidingView style={styles.keyboardBody} behavior={kind === 'help' ? (Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined) : undefined}>
-    {loading ? <View style={styles.state}><ActivityIndicator color={DetailColors.accent}/><Text style={styles.muted}>Loading details…</Text></View> : error && !record ? <View style={styles.state}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.link}>Retry</Text></Pressable></View> : record ? <ScrollView ref={scrollRef} style={kind === 'help' ? styles.helpScroll : styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, kind === 'help' && styles.helpContent, kind === 'help' && wideLayout && styles.helpContentWide]}>
+    {loading ? <DetailPageSkeleton showHeader={false} /> : error && !record ? <View style={styles.state}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.link}>Retry</Text></Pressable></View> : record ? <ScrollView ref={scrollRef} style={kind === 'help' ? styles.helpScroll : styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, kind === 'help' && styles.helpContent, kind === 'help' && wideLayout && styles.helpContentWide]}>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {kind === 'help' && helpRequest ? (
         <View style={styles.helpPage}>
@@ -419,7 +420,7 @@ export default function StudentCommunityDetailsScreen() {
             <View style={styles.helpComments}>
               <Text style={styles.helpCommentsTitle}>Comments ({helpCommentCount})</Text>
               {helpCommentsLoading ? (
-                <View style={styles.helpCommentsState}><ActivityIndicator color={HelpColors.accent}/><Text style={styles.helpCommentMeta}>Loading comments…</Text></View>
+                <CommentThreadSkeleton count={2} />
               ) : helpCommentsError ? (
                 <View style={styles.helpCommentsState}>
                   <Text accessibilityRole="alert" style={styles.helpCommentsError}>{helpCommentsError}</Text>

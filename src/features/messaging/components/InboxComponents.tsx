@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { Colors, Typography } from '@/constants/theme';
 import { Avatar } from '@/components/ui/Avatar';
+import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import type { ChatConversation } from '@/types/index';
 import type { InboxFilter } from '@/services/shared/messaging/inboxFilters';
 
@@ -120,7 +121,7 @@ export function MessageEmptyState({ icon, title, description, actionLabel, onAct
 }
 
 export function MessageSkeleton({ count = 5 }: { count?: number }) {
-  return <View style={[styles.skeletonList, contentWidth]} accessibilityLabel="Loading conversations">{Array.from({ length: count }, (_, index) => <View key={index} style={styles.skeletonRow}><View style={styles.skeletonAvatar} /><View style={styles.skeletonCopy}><View style={styles.skeletonName} /><View style={styles.skeletonPreview} /></View><View style={styles.skeletonTime} /></View>)}</View>;
+  return <View style={[styles.skeletonList, contentWidth]} accessibilityLabel="Loading conversations"><ListRowSkeleton count={count} avatarSize={46} lines={2} showTrailing /></View>;
 }
 
 export function MessageLoadError({ title, description, onRetry }: { title: string; description: string; onRetry: () => void }) {

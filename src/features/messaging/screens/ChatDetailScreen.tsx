@@ -3,7 +3,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
-  ActivityIndicator,
   AppState,
   StyleSheet,
   ScrollView,
@@ -23,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors, Typography, BorderRadius } from '@/constants/theme';
 import { Avatar } from '@/components/ui/Avatar';
+import { ChatThreadSkeleton } from '@/components/ui/Skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { dataService } from '@/services/shared/dataService';
@@ -328,7 +328,7 @@ function Thread({ id }: { id: string }) {
   };
 
   if (!conv && loading) {
-    return <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}><View style={styles.unavailable}><ActivityIndicator color={Colors.primary} /><Text style={styles.unavailableBody}>Opening conversation…</Text></View></SafeAreaView>;
+    return <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}><ChatThreadSkeleton count={6} /></SafeAreaView>;
   }
 
   if (!conv) {
@@ -394,6 +394,7 @@ function Thread({ id }: { id: string }) {
         >
           {requestIntroduction ? <Text style={styles.introduction}>Request introduction: {requestIntroduction}</Text> : null}
           {hasOlder ? <TouchableOpacity accessibilityRole="button" disabled={isOlderLoading} onPress={() => void loadOlder()} style={styles.loadOlder}><Text style={styles.retryText}>{isOlderLoading ? 'Loading…' : 'Load older messages'}</Text></TouchableOpacity> : null}
+          {loading && !messages.length ? <ChatThreadSkeleton count={6} /> : null}
           {!messages.length && !loading ? <Text style={styles.emptyThread}>No messages yet. Say hello.</Text> : null}
           {messages.map((msg, index) => {
             const previous = messages[index - 1];

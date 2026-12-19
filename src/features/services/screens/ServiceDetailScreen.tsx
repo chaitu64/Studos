@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui/Avatar';
+import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import type { StudentService } from '@/services/homeDiscoveryData';
 import { studentServicesService } from '@/services/studentServicesService';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
@@ -300,10 +301,7 @@ export default function StudentServiceDetailsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.statePanel}>
-          <ActivityIndicator size="small" color={DetailColors.accent} />
-          <Text style={styles.stateText}>Loading service details…</Text>
-        </View>
+        <DetailPageSkeleton showHeader={false} />
       ) : loadError ? (
         <View style={styles.statePanel}>
           <Ionicons name="cloud-offline-outline" size={24} color={DetailColors.textMuted} />

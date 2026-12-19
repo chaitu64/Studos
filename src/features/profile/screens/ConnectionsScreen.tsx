@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui/Avatar';
+import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity';
@@ -103,7 +104,7 @@ export default function ConnectionsScreen() {
     </View>
     <SearchField accessibilityLabel="Search connections" value={search} onChangeText={setSearch} placeholder="Search connections" autoCapitalize="none" style={styles.search}/>
     {error ? <View accessibilityRole="alert" style={styles.error}><Text style={styles.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load(true)}><Text style={styles.retry}>Retry</Text></Pressable></View> : null}
-    {loading && rows.length === 0 ? <View style={styles.loading}><ActivityIndicator color={Colors.primary}/></View> : <FlatList data={rows} keyExtractor={item => item.auth_user_id} renderItem={renderRow} contentContainerStyle={rows.length ? styles.list : styles.emptyList} ItemSeparatorComponent={() => <View style={styles.separator}/>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} tintColor={Colors.primary}/>} onEndReachedThreshold={0.4} onEndReached={() => { if (hasMore && !loadingMore.current) void load(false); }} ListEmptyComponent={!loading && !error ? <View style={styles.empty}><Ionicons name="people-outline" size={24} color={Colors.textMuted}/><Text style={styles.emptyTitle}>No {tab} yet</Text><Text style={styles.detail}>{debouncedSearch ? 'No matching students found.' : 'Your connections will appear here.'}</Text></View> : undefined} ListFooterComponent={hasMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 16 }}/> : undefined}/>}
+    {loading && rows.length === 0 ? <ListRowSkeleton count={5} avatarSize={44} lines={2} showTrailing trailingWidth={88} trailingHeight={34} trailingRadius={9} maxWidth={760} padded /> : <FlatList data={rows} keyExtractor={item => item.auth_user_id} renderItem={renderRow} contentContainerStyle={rows.length ? styles.list : styles.emptyList} ItemSeparatorComponent={() => <View style={styles.separator}/>} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} tintColor={Colors.primary}/>} onEndReachedThreshold={0.4} onEndReached={() => { if (hasMore && !loadingMore.current) void load(false); }} ListEmptyComponent={!loading && !error ? <View style={styles.empty}><Ionicons name="people-outline" size={24} color={Colors.textMuted}/><Text style={styles.emptyTitle}>No {tab} yet</Text><Text style={styles.detail}>{debouncedSearch ? 'No matching students found.' : 'Your connections will appear here.'}</Text></View> : undefined} ListFooterComponent={hasMore ? <ActivityIndicator color={Colors.primary} style={{ padding: 16 }}/> : undefined}/>}
   </SafeAreaView>;
 }
 

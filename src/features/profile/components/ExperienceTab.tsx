@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { BorderRadius, Colors, TextStyles, Typography } from '@/constants/theme';
+import { SectionCardSkeleton } from '@/components/ui/Skeleton';
 import { experienceApi, EXPERIENCE_FILE_LIMIT, type ExperienceAttachment, type ExperienceItem, type ExperiencePayload, type ExperienceUploadRequest } from '@/features/profile/services/experienceApi';
 import { readOwnerExperiences } from '@/features/profile/services/experienceRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
@@ -270,7 +271,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
       {(showMore ? [...mainFilters, ...moreFilters.filter(item => !mainFilters.some(main => main.key === item.key))] : mainFilters).map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: filter === item.key }} onPress={() => setFilter(item.key)} style={[styles.filterChip, filter === item.key && styles.filterChipActive]}><Text style={[styles.filterText, filter === item.key && styles.filterTextActive]}>{item.label}</Text></Pressable>)}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMore }} onPress={() => setShowMore(value => !value)} style={styles.moreChip}><Text style={styles.filterText}>{showMore ? 'Less' : 'More'}</Text></Pressable>
     </ScrollView>
-    {loading ? <ActivityIndicator accessibilityLabel="Loading experiences" color={Colors.primary} style={styles.loading}/> : null}
+    {loading ? <SectionCardSkeleton count={3} /> : null}
     {error ? <View accessibilityRole="alert" style={styles.errorCard}><Text style={styles.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
     {!loading && !error && owner && writeAccessUnavailable ? <Text style={styles.readOnlyNotice}>Experience editing is unavailable right now. Your records remain viewable.</Text> : null}
     {!loading && !error && visible.length === 0 ? <View style={styles.empty}>

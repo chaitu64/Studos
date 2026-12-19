@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { BorderRadius, Colors, TextStyles, Typography } from '@/constants/theme';
+import { SectionCardSkeleton } from '@/components/ui/Skeleton';
 import { normalizeProfileUrl } from '@/data/profileOptions';
 import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
 import { createOwnerPortfolioProject, deleteOwnerPortfolioProject, readOwnerPortfolio, retryPortfolioRead, updateOwnerPortfolioDetails, updateOwnerPortfolioProject } from '@/features/profile/services/portfolioApi';
@@ -171,7 +172,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
 
   return <View style={styles.root}>
     <View style={styles.pageHead}><View style={styles.pageCopy}><Text style={styles.pageTitle}>Portfolio</Text><Text style={styles.subtitle}>{isOwner ? 'Your background, work and career journey' : `${user.name}'s background, work and career journey`}</Text></View>{isOwner ? <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.addButton}><Ionicons name="add" size={18} color={Colors.textOnPrimary}/><Text style={styles.addText}>Add</Text></Pressable> : null}</View>
-    {loading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 20 }}/> : null}
+    {loading ? <SectionCardSkeleton count={3} /> : null}
     {loadError ? <View accessibilityRole="alert" style={styles.loadError}><Text style={styles.notice}>{loadError}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={styles.actionText}>Retry</Text></Pressable></View> : null}
 
     {!loading && !loadError && isOwner ? <View style={styles.resumeRow}>

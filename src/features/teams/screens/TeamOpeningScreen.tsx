@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
 import { v2TeamOpeningRepository } from '@/services/v2/content/v2TeamOpeningRepository';
 import { V2_TEAM_OPENING_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
 import { requireSupabase } from '@/services/shared/supabase';
+import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { appAlert } from '@/utils/appAlert';
 
 type Opening = { id: string; author_id: string; visibility: 'public' | 'private'; event_name: string; role_title: string; description: string; skills_needed: string[] | null; openings: number; status: string; created_at: string };
@@ -74,7 +75,7 @@ export default function TeamOpeningDetailsScreen() {
   };
   return <SafeAreaView style={styles.safe} edges={['top']}>
     <View style={styles.top}><Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={21} color={Colors.textPrimary}/></Pressable><Text style={styles.brand}>STUDOS</Text></View>
-    {loading ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 35 }}/> : error ? <View style={styles.body}><Text style={styles.title}>Role unavailable</Text><Text style={styles.copy}>{error}</Text></View> : opening ? <ScrollView contentContainerStyle={styles.body}>
+    {loading ? <DetailPageSkeleton showHeader={false} /> : error ? <View style={styles.body}><Text style={styles.title}>Role unavailable</Text><Text style={styles.copy}>{error}</Text></View> : opening ? <ScrollView contentContainerStyle={styles.body}>
       <Text style={styles.eyebrow}>{opening.event_name || 'Team role'}{opening.status ? ` · ${opening.status}` : ''}</Text>
       <Text style={styles.title}>{opening.role_title}</Text>
       {opening.description ? <Text style={styles.copy}>{opening.description}</Text> : null}
