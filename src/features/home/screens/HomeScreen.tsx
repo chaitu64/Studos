@@ -6,34 +6,31 @@ import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Header } from '@/components/navigation/Header';
 import { Avatar } from '@/components/ui/Avatar';
-import { PostComposerModal } from '@/components/modals/PostComposerModal';
-import { CommunityDraft, CommunityRecordComposer } from '@/features/home/components/CommunityRecordComposer';
 import { HomeFeedEntry, HomeFeedItem } from '@/features/home/components/HomeFeedItem';
 import { FeedLoadingState } from '@/features/home/components/FeedLoadingState';
 import { useAuth } from '@/context/AuthContext';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
 import { useApp } from '@/context/AppContext';
 import { Colors, Typography } from '@/constants/theme';
-import { createStudentIdea, getIdeas, toggleIdeaSave, toggleIdeaSpark, type StudentIdea } from '@/services/ideasService';
+import { getIdeas, toggleIdeaSave, toggleIdeaSpark, type StudentIdea } from '@/services/ideasService';
 import { studentCommunityService, StudentHelpRequest, StudentProblem } from '@/services/studentCommunityService';
 import { problemInteractionService } from '@/services/problemInteractionService';
 import { studentServicesService } from '@/services/studentServicesService';
-import { parseServicePrice } from '@/utils/serviceListing';
 import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 import type { StudentService } from '@/services/homeDiscoveryData';
 import { postService } from '@/services/postService';
-import type { CommunityPost, CommunityPostType } from '@/types/index';
+import type { CommunityPost } from '@/types/index';
 import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity';
 import { beginInteractionTrace } from '@/utils/performanceTrace';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2FeedRepository, type V2FeedCursor, type V2FeedItem } from '@/services/v2/content/v2FeedRepository';
 import { toV2HomeEntry } from '@/services/v2/content/v2FeedAdapter';
 import { runV2Diagnostics } from '@/services/v2/core/v2Diagnostics';
-import { V2ContentDraft, type V2CreateInput } from '@/services/v2/content/v2ContentWriteRepository';
 import { v2ProfileDirectoryRepository, type V2RecentDirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
 import { appAlert } from '@/utils/appAlert';
+import { subscribeCreatedContent } from '@/features/create/createEvents';
 
 type FeedFilter = 'All' | 'Posts' | 'Ideas' | 'Problems' | 'Builds' | 'Help Needed' | 'Services' | 'Polls';
 type FeedSource = 'ideas' | 'problems' | 'help' | 'posts' | 'services';
@@ -67,7 +64,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const accountId = session?.user.id || null;
   const { width } = useWindowDimensions();
-  const { addCommunityPost, deleteCommunityPost, toggleLikePost, toggleSavePost, applyToCollaborate } = useApp();
+  const { deleteCommunityPost, toggleLikePost, toggleSavePost, applyToCollaborate } = useApp();
   const [ideas, setIdeas] = useState<StudentIdea[]>([]);
   const [problems, setProblems] = useState<StudentProblem[]>([]);
   const [helpRequests, setHelpRequests] = useState<StudentHelpRequest[]>([]);
@@ -86,9 +83,6 @@ export default function HomeScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [sourceHasMore, setSourceHasMore] = useState<Record<FeedSource, boolean>>({ ideas: true, problems: true, help: true, posts: true, services: true });
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [composerChoiceOpen, setComposerChoiceOpen] = useState(false);
-  const [composerChoice, setComposerChoice] = useState<CommunityPostType | null>(null);
-  const [communityForm, setCommunityForm] = useState<'problem' | 'help' | null>(null);
   const [collaborationPost, setCollaborationPost] = useState<CommunityPost | null>(null);
   const [collaborationNote, setCollaborationNote] = useState('');
   const [collaborationBusy, setCollaborationBusy] = useState(false);
@@ -107,7 +101,6 @@ export default function HomeScreen() {
   const loadedFilter = useRef<FeedFilter | null>(null);
   const loadedUser = useRef<string | null>(null);
   const diagnosticsStarted = useRef(false);
-  const v2Draft = useRef(new V2ContentDraft());
   const sharingEntryId = sharingEntry?.id;
 
   useEffect(() => {
@@ -141,22 +134,6 @@ export default function HomeScreen() {
     });
     return () => { active = false; };
   }, [sharingEntryId, session?.user.id]);
-
-  const publishV2 = async (input: V2CreateInput) => {
-    const id = await v2Draft.current.submit(input);
-    try {
-      const refreshed = await loadPage(true);
-      const published = await v2FeedRepository.detail(id);
-      if (published) setV2Items((items) => [published, ...items.filter((item) => item.content.id !== id)]);
-      else appAlert('Published', 'The content was published, but it is not visible in the current feed. Refresh or check its visibility.');
-      if (refreshed === false) appAlert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
-      if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: refreshed === false ? 'failed' : published ? 'loaded' : 'not-visible', legacyWriteAttempts: 0 });
-    } catch {
-      appAlert('Published', 'The content was published, but the feed could not refresh. Pull to refresh to load it.');
-      if (__DEV__) console.info('[V2 create]', { readSource: 'v2', writeSource: 'v2', schema: 'studos_v2', contentId: id, feedRefresh: 'failed', legacyWriteAttempts: 0 });
-    }
-    return id;
-  };
 
   useEffect(() => {
     if (!isV2Enabled('V2_DIAGNOSTICS') || diagnosticsStarted.current) return;
@@ -263,6 +240,11 @@ export default function HomeScreen() {
       loadedUser.current = accountId;
     }
   }, [accountId, filter, v2Home, v2HasMore]);
+
+  useEffect(() => subscribeCreatedContent(() => {
+    lastLoaded.current = 0;
+    void loadPage(true);
+  }), [loadPage]);
 
   const loadNewProfiles = useCallback(async () => {
     if (!accountId) return;
@@ -566,97 +548,6 @@ export default function HomeScreen() {
     else router.push(studentProfileRoute(entry.data.author.identity) as never);
   };
 
-  const submitCommunityRecord = async (draft: CommunityDraft) => {
-    if (v2Home) {
-      await publishV2({
-        kind: communityForm === 'problem' ? 'problem' : 'help_request',
-        title: draft.title, description: draft.description,
-        visibility: draft.visibility === 'private' ? 'private' : 'public',
-        details: communityForm === 'problem'
-          ? { context: draft.context || null, expected_outcome: draft.expectedSolution || null }
-          : { help_type: draft.helpType || 'general' },
-        tags: draft.tags, skills: draft.skillsNeeded,
-        skillRelationship: 'required', links: draft.attachments, mediaAssets: draft.mediaAssets,
-      });
-      return;
-    }
-    if (communityForm === 'problem') {
-      const created = await studentCommunityService.createProblem(draft);
-      if (created.visibility === 'public') setProblems((rows) => mergeUnique(rows, [created], false)); return;
-    }
-    if (communityForm === 'help') {
-      const created = await studentCommunityService.createHelpRequest(draft);
-      if (created.visibility === 'public') setHelpRequests((rows) => mergeUnique(rows, [created], false));
-    }
-  };
-
-  const submitPost = async (draft: Parameters<typeof addCommunityPost>[0]) => {
-    // Services use the same V2 directory and lifecycle from Home and Connect.
-    // The composer picker returns a canonical categories.id UUID; do not turn it
-    // into a free-text tag or pass it through the generic content path.
-    if (draft.type === 'service') {
-      const priceText = draft.servicePricing?.trim() || '';
-      const created = await studentServicesService.create({
-        title: draft.title.trim(),
-        description: [
-          draft.content.trim(),
-          draft.serviceAvailability?.trim() ? `Availability: ${draft.serviceAvailability.trim()}` : '',
-        ].filter(Boolean).join('\n\n'),
-        categoryId: draft.category?.trim() || '',
-        priceFrom: parseServicePrice(priceText),
-        visibility: draft.visibility || 'public',
-        mediaAssets: draft.mediaAssets,
-      });
-      if (created.visibility === 'public') setServices((rows) => mergeUnique(rows, [created], false));
-      return;
-    }
-
-    if (v2Home) {
-      const kind = draft.type;
-      if (!['story', 'achievement', 'project', 'idea'].includes(kind)) {
-        throw new Error('This content type needs its dedicated creation form.');
-      }
-      if ((kind === 'idea' || kind === 'project') && draft.rolesNeeded?.length) {
-        throw new Error('Required roles cannot be saved to V2 yet. Remove the roles before publishing.');
-      }
-      const details = kind === 'idea'
-        ? { problem_statement: draft.problemStatement || null, proposed_solution: draft.proposedSolution || null, stage: draft.stage || 'concept', collaboration_open: true }
-        : kind === 'project'
-          ? { github_url: draft.githubUrl || null, demo_url: draft.demoUrl || null, collaboration_open: Boolean(draft.rolesNeeded?.length) }
-          : {};
-      await publishV2({
-        kind: kind as V2CreateInput['kind'], title: draft.title || draft.content.trim().slice(0, 80),
-        description: draft.content,
-        visibility: draft.visibility === 'private' ? 'private' : 'public',
-        details, tags: draft.tags,
-        skills: draft.skills,
-        skillRelationship: kind === 'idea' || kind === 'project' ? 'required' : 'used',
-        links: draft.links, mediaAssets: draft.mediaAssets,
-      });
-      return;
-    }
-    if (draft.type === 'idea') {
-      if (v2Ideas) throw new Error('Create this V2 idea through the Idea Hub form.');
-      const created = await createStudentIdea({
-        title: draft.title,
-        description: draft.content,
-        problemStatement: draft.problemStatement,
-        proposedSolution: draft.proposedSolution,
-        stage: draft.stage,
-        tags: draft.tags,
-        skillsNeeded: draft.skills,
-        rolesNeeded: draft.rolesNeeded,
-        links: draft.links,
-        collaborationOpen: true,
-        visibility: draft.visibility || 'public', mediaAssets: draft.mediaAssets,
-      });
-      if (created.visibility === 'public') setIdeas((rows) => mergeUnique(rows, [created], false));
-      return;
-    }
-    const created = await addCommunityPost(draft);
-    if (created.visibility === 'public') setPosts((rows) => mergeUnique(rows, [created], false));
-  };
-
   const renderEntry = ({ item }: { item: HomeFeedEntry }) => <HomeFeedItem
     entry={item}
     busyAction={busyAction}
@@ -747,39 +638,18 @@ export default function HomeScreen() {
       maxToRenderPerBatch={6}
       windowSize={7}
       removeClippedSubviews={Platform.OS === 'android'}
-      ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldn’t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
+      ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldn’t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => session ? router.push('/create' as never) : router.push('/login' as never)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
       ListFooterComponent={loading ? <View /> : loadingMore ? <FeedLoadingState/> : visibleErrors.length > 0 && entries.length > 0 ? <TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.partialError}><Text style={styles.partialErrorText}>{`${visibleErrors.map(([source]) => source === 'help' ? 'Help Needed' : source[0].toUpperCase() + source.slice(1)).join(', ')} could not refresh. Showing previously loaded items · Retry`}</Text></TouchableOpacity> : anyMore ? <View style={styles.footerSpace}/> : <View style={styles.footerSpace}/>}
     />
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel="Create content"
-      onPress={() => session ? setComposerChoiceOpen(true) : router.push('/login' as never)}
+      onPress={() => session ? router.push('/create' as never) : router.push('/login' as never)}
       style={[styles.createFab, { bottom: Math.max(insets.bottom, 12) + 76 }]}
     >
       <Ionicons name="add" size={25} color={Colors.primary}/>
     </TouchableOpacity>
 
-    <Modal visible={composerChoiceOpen} transparent animationType="slide" onRequestClose={() => setComposerChoiceOpen(false)}>
-      <View style={styles.modalScrim}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss create menu" style={StyleSheet.absoluteFill} onPress={() => setComposerChoiceOpen(false)} />
-        <View style={styles.choiceSheet}>
-          <ScrollView keyboardShouldPersistTaps="handled">
-          <Text style={styles.sheetTitle}>Create</Text>
-          <CreateOption label="Story" icon="create-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('story'); }}/>
-          <CreateOption label="Achievement" icon="ribbon-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('achievement'); }}/>
-          <CreateOption label="Idea" icon="bulb-outline" onPress={() => { setComposerChoiceOpen(false); if (v2Home) setComposerChoice('idea'); else router.push('/ideahub/submit' as never); }}/>
-          <CreateOption label="Problem" icon="help-circle-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('problem'); }}/>
-          <CreateOption label="Build" icon="construct-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('project'); }}/>
-          <CreateOption label="Help Needed" icon="hand-right-outline" onPress={() => { setComposerChoiceOpen(false); setCommunityForm('help'); }}/>
-          <CreateOption label="Service" icon="briefcase-outline" onPress={() => { setComposerChoiceOpen(false); setComposerChoice('service'); }}/>
-          <CreateOption label="Poll" icon="stats-chart-outline" onPress={() => { setComposerChoiceOpen(false); router.push('/poll/create' as never); }}/>
-          <TouchableOpacity accessibilityRole="button" style={styles.cancel} onPress={() => setComposerChoiceOpen(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
-    {composerChoice ? <PostComposerModal key={composerChoice} visible initialType={composerChoice} allowedTypes={[composerChoice]} v2RolesUnavailable={v2Home} onClose={() => setComposerChoice(null)} onSubmit={submitPost} /> : null}
-    {communityForm ? <CommunityRecordComposer key={communityForm} visible kind={communityForm} onClose={() => setCommunityForm(null)} onSubmit={submitCommunityRecord} /> : null}
     <Modal visible={Boolean(collaborationPost)} transparent animationType="fade" onRequestClose={() => setCollaborationPost(null)}>
       <View style={styles.modalScrim}>
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss collaboration request dialog" style={StyleSheet.absoluteFill} onPress={() => setCollaborationPost(null)} />
@@ -854,9 +724,7 @@ function sourceMatchesFilter(source: FeedSource, filter: FeedFilter) {
   return filter === 'All' || (filter === 'Ideas' && source === 'ideas') || (filter === 'Posts' && source === 'posts') || (filter === 'Problems' && source === 'problems') || (filter === 'Help Needed' && source === 'help') || (filter === 'Services' && source === 'services') || (filter === 'Builds' && source === 'posts') || (filter === 'Polls' && source === 'posts');
 }
 
-function CreateOption({ label, icon, onPress }: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; onPress: () => void }) {
-  return <TouchableOpacity accessibilityRole="button" onPress={onPress} style={styles.createOption}><Ionicons name={icon} size={18} color={Colors.textMuted}/><Text style={styles.createOptionText}>{label}</Text><Ionicons name="chevron-forward" size={16} color={Colors.textMuted}/></TouchableOpacity>;
-}
+
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
@@ -889,7 +757,6 @@ const styles = StyleSheet.create({
   partialError: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   partialErrorText: { color: Colors.textMuted, fontSize: 12 },
   modalScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
-  choiceSheet: { width: '100%', maxWidth: 560, maxHeight: '90%', alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24, backgroundColor: Colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   collaborationSheet: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 20, backgroundColor: Colors.surface, borderRadius: 16 },
   shareSheet: { width: '100%', maxWidth: 560, maxHeight: '82%', alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24, backgroundColor: Colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   shareEveryone: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },

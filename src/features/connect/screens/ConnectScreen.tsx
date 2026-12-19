@@ -184,15 +184,13 @@ export default function ConnectExperience() {
     finally { setRefreshing(false); }
   };
   const openCreate = (_kind: 'service' | 'opening') => {
+    if (_kind === 'service') {
+      router.push({ pathname: '/create', params: { type: 'service' } } as never);
+      return;
+    }
     setEditingServiceId(null); setCreateKind('service'); setCreateError(''); setFormTitle(''); setFormCategory(undefined); setFormDescription(''); setFormPrice(''); setFormRole(''); setFormSkills(''); setFormOpenings('1'); setFormVisibility('public');
     setFormPricingType('fixed'); setFormDeliveryMode('online'); setFormCurrency('INR'); setFormAvailable(true);
     setFormDeliveryMin(''); setFormDeliveryMax(''); setFormRevisions(''); setFormDeliverables(''); setFormExclusions(''); setFormServiceSkills(''); setSelectedServiceEvidence([]);
-    if (_kind === 'service') {
-      setEvidenceLoading(true);
-      void studentServicesService.evidenceOptions().then(setServiceEvidenceOptions)
-        .catch((cause) => setCreateError(cause instanceof Error ? cause.message : 'Your published work could not be loaded.'))
-        .finally(() => setEvidenceLoading(false));
-    }
   };
   const submitServiceContribution = async () => {
     if (createBusy) return;
