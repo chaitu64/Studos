@@ -16,7 +16,7 @@ import type { V2OwnedTeam } from '@/services/v2/teams/v2TeamRepository';
 type TeammateTab = 'discover' | 'talent' | 'teams';
 const tabs: { id: TeammateTab; title: string }[] = [
   { id: 'discover', title: 'Discover' },
-  { id: 'talent', title: 'Find Talent' },
+  { id: 'talent', title: 'Find Members' },
   { id: 'teams', title: 'My Teams' },
 ];
 const initialTeamForm = () => ({

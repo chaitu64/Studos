@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { router } from 'expo-router';
@@ -46,13 +47,6 @@ const safeExternalUrl = (value: string) => {
     const url = new URL(value);
     return ['https:', 'http:'].includes(url.protocol) ? url.toString() : null;
   } catch { return null; }
-};
-const shortInstitution = (value?: string | null) => {
-  const clean = value?.replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  if (clean.length <= 34) return clean;
-  const words = clean.split(' ');
-  return words.slice(0, 3).join(' ') + '…';
 };
 const deliveryDays = (service: StudentService) => {
   const min = service.deliveryDaysMin;
@@ -104,7 +98,6 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   const [ideaCategories, setIdeaCategories] = useState<string[]>([]);
   const [problemCategories, setProblemCategories] = useState<string[]>([]);
   const [problemCreateTrigger, setProblemCreateTrigger] = useState(0);
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
 
   useEffect(() => { const timer = setTimeout(() => setTab(initialCategory), 0); return () => clearTimeout(timer); }, [initialCategory]);
 
@@ -143,7 +136,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     const maximum = maxPrice.trim() ? Number(maxPrice) : null;
     const filtered = source.filter((service) => {
       if (category !== 'All' && service.category !== category) return false;
-      if (query && ![service.title, service.description, service.category, service.provider.name, service.provider.college, service.provider.branch, ...service.skills, ...(service.portfolioEvidence || []).map((work) => work.title)].join(' ').toLocaleLowerCase().includes(query)) return false;
+      if (query && ![service.title, service.description, service.category, service.provider.name, service.provider.college, service.provider.branch, formatAcademicInfo({ college: service.provider.college, branch: service.provider.branch }), ...service.skills, ...(service.portfolioEvidence || []).map((work) => work.title)].join(' ').toLocaleLowerCase().includes(query)) return false;
       if (minimum != null && (!Number.isFinite(minimum) || service.startingPrice == null || service.startingPrice < minimum)) return false;
       if (maximum != null && (!Number.isFinite(maximum) || service.startingPrice == null || service.startingPrice > maximum)) return false;
       return true;
@@ -194,6 +187,13 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     setTab(next);
   };
   const clearDeckFilters = () => { setPassedDeck({ scope: '', ids: new Set() }); setSearch(''); setCategory('All'); setMinPrice(''); setMaxPrice(''); };
+  const createForTab = () => {
+    if (tab === 'ideas') { router.push({ pathname: '/ideahub/submit', params: { source: 'v2' } } as never); return; }
+    if (tab === 'problems') { setProblemCreateTrigger((count) => count + 1); return; }
+    if (tab === 'roles') { router.push('/teams/create' as never); return; }
+    if (tab === 'talent') { router.push('/open-to-teams' as never); return; }
+    onAdd();
+  };
   const startAgain = async () => {
     setPassedDeck({ scope: deckScope, ids: new Set() });
     setRefreshing(true);
@@ -203,11 +203,11 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   return <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 10) + 74 }]}>
     <View style={styles.toolbar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs} accessibilityLabel="Service sections">
-        {([['ideas', 'Ideas'], ['problems', 'Problems'], ['roles', 'Open Roles'], ['talent', 'Find Talent'], ['find', 'Services']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></ScalePressable>)}
+        {([['ideas', 'Ideas'], ['problems', 'Challenges'], ['roles', 'Find Teams'], ['talent', 'Find Members'], ['find', 'Services']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></ScalePressable>)}
       </ScrollView>
       <View style={styles.toolbarActions}>
         <ScalePressable accessibilityRole="button" accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} onPress={() => setSearchOpen(true)} style={styles.toolbarIcon}><Ionicons name="search-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
-        <ScalePressable accessibilityRole="button" accessibilityLabel="Create" onPress={() => setCreateMenuOpen(true)} style={[styles.toolbarIcon, styles.addIcon]}><Ionicons name="add" size={23} color={Colors.textOnPrimary}/></ScalePressable>
+        <ScalePressable accessibilityRole="button" accessibilityLabel={tab === 'ideas' ? 'Create Idea' : tab === 'problems' ? 'Post a Challenge' : tab === 'roles' ? 'Create Team' : tab === 'talent' ? 'Open to Teams profile form' : 'Offer a Service'} onPress={createForTab} style={[styles.toolbarIcon, styles.addIcon]}><Ionicons name="add" size={23} color={Colors.textOnPrimary}/></ScalePressable>
       </View>
     </View>
 
@@ -222,7 +222,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
           text={`${Math.min(passedServiceCount + 1, rows.length)} of ${rows.length} services`}
         />
         <View style={connectDeckStyles.deck}>
-          <SwipeCardDeck itemKey={currentService.id} passLabel="Pass" interestedLabel="Interested" disabled={requestPending} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))} onInterested={() => onInterest(currentService)} onView={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} viewLabel="View details" viewIcon="document-text-outline" rightIcon="chatbubble-ellipses-outline" equalActions style={connectDeckStyles.frame}>
+          <SwipeCardDeck itemKey={currentService.id} passLabel="Skip" interestedLabel="Contact" disabled={requestPending} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))} onInterested={() => onInterest(currentService)} onView={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} viewLabel="Details" viewIcon="document-text-outline" rightIcon="chatbubble-ellipses-outline" equalActions style={connectDeckStyles.frame}>
             <View style={styles.serviceCardLayout}>
               <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={styles.serviceCardScrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <ServiceCard service={currentService} owner={false} hideDiscoveryActions deckHorizontalPadding={width < 360 ? 18 : 22} saved={savedIds.has(currentService.id)} onSave={() => onToggleSave(currentService)} onDetails={() => router.push({ pathname: '/service/[id]', params: { id: currentService.id, source: currentService.source || 'v2' } } as never)} onWork={() => openWork(currentService)} onInterest={() => onInterest(currentService)} onPass={() => setPassedDeck((prior) => ({ scope: deckScope, ids: new Set([...(prior.scope === deckScope ? prior.ids : []), currentService.id]) }))}/>
@@ -247,7 +247,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
     <Modal visible={searchOpen} transparent animationType="fade" onRequestClose={() => setSearchOpen(false)}>
       <View style={styles.scrim}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.searchSheet}>
         <View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Search {tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Close search" onPress={() => setSearchOpen(false)} style={styles.toolbarIcon}><Ionicons name="close" size={21} color={Colors.textSecondary}/></ScalePressable></View>
-        <SearchField autoFocus accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} value={search} onChangeText={setSearch} placeholder={tab === 'roles' ? 'Team, project, role, skill...' : tab === 'talent' ? 'Student, role, or skill...' : tab === 'ideas' ? 'Title or idea description...' : tab === 'problems' ? 'Problem, domain, or skill...' : 'Title, skill, provider...'}/>
+        <SearchField autoFocus accessibilityLabel={`Search ${tab === 'roles' ? 'teams' : tab === 'talent' ? 'students or skills' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'challenges' : 'services'}`} value={search} onChangeText={setSearch} placeholder={tab === 'roles' ? 'Search teams' : tab === 'talent' ? 'Search students or skills' : tab === 'ideas' ? 'Search ideas' : tab === 'problems' ? 'Search challenges' : 'Search services'}/>
         {tab === 'ideas' ? <><Text style={styles.filterLabel}>Idea category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{['All', ...ideaCategories].map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: ideaCategory === item }} onPress={() => setIdeaCategory(item)} style={[styles.categoryPill, ideaCategory === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, ideaCategory === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView></> : null}
         {tab === 'problems' ? <><Text style={styles.filterLabel}>Domain</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{['All', ...problemCategories].map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: problemCategory === item }} onPress={() => setProblemCategory(item)} style={[styles.categoryPill, problemCategory === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, problemCategory === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView></> : null}
         {tab === 'find' ? <><Text style={styles.filterLabel}>Category</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow}>{categories.map((item) => <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: category === item }} onPress={() => setCategory(item)} style={[styles.categoryPill, category === item && styles.categoryPillSelected]}><Text style={[styles.categoryText, category === item && styles.categoryTextSelected]}>{item}</Text></ScalePressable>)}</ScrollView><ScalePressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }} onPress={() => setAdvancedOpen((value) => !value)} style={styles.advancedToggle}><Text style={styles.advancedText}>Price range</Text><Ionicons name={advancedOpen ? 'chevron-up' : 'chevron-down'} size={16} color={Colors.textMuted}/></ScalePressable>{advancedOpen ? <View style={styles.priceRow}><TextInput accessibilityLabel="Minimum price" keyboardType="numeric" value={minPrice} onChangeText={setMinPrice} placeholder="Min" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/><Text style={styles.toText}>to</Text><TextInput accessibilityLabel="Maximum price" keyboardType="numeric" value={maxPrice} onChangeText={setMaxPrice} placeholder="Max" placeholderTextColor={Colors.textMuted} style={styles.priceInput}/></View> : null}</> : null}
@@ -255,15 +255,6 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
         {tab === 'talent' ? <ScalePressable accessibilityRole="button" onPress={() => { setSearchOpen(false); router.push('/open-to-teams' as never); }} style={styles.profileLink}><Ionicons name="person-circle-outline" size={18} color={Colors.textMuted}/><Text style={styles.profileLinkText}>Manage my Open to Teams profile</Text></ScalePressable> : null}
         <ScalePressable accessibilityRole="button" onPress={() => setSearchOpen(false)} style={styles.doneButton}><Text style={styles.doneText}>Done</Text></ScalePressable>
       </KeyboardAvoidingView></View>
-    </Modal>
-    <Modal visible={createMenuOpen} transparent animationType="fade" onRequestClose={() => setCreateMenuOpen(false)}>
-      <View style={styles.scrim}><Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={() => setCreateMenuOpen(false)} style={StyleSheet.absoluteFill}/><View style={styles.createSheet}><Text style={styles.sheetTitle}>Create on StudOS</Text>{[
-        ['bulb-outline', 'Post Idea', () => router.push({ pathname: '/ideahub/submit', params: { source: 'v2' } } as never)],
-        ['construct-outline', 'Post a Problem', () => { setTab('problems'); setProblemCreateTrigger((count) => count + 1); }],
-        ['people-outline', 'Create Team', () => router.push('/teams/create' as never)],
-        ['person-add-outline', 'Open to Teams', () => router.push('/open-to-teams' as never)],
-        ['briefcase-outline', 'Add Service', onAdd],
-      ].map(([icon, label, action]) => <ScalePressable key={String(label)} accessibilityRole="button" onPress={() => { setCreateMenuOpen(false); (action as () => void)(); }} style={styles.createOption}><Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={20} color={Colors.primary}/><Text style={styles.createOptionText}>{String(label)}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></ScalePressable>)}</View></View>
     </Modal>
   </View>;
 }
@@ -274,7 +265,7 @@ function ServiceCard({ service, owner, hideDiscoveryActions, deckHorizontalPaddi
   onEdit?: () => void; onDelete?: () => void; onRequests?: () => void; onToggleAvailability?: () => void;
 }) {
   const work = (service.portfolioEvidence || []).find((entry) => entry.links.some((url) => safeExternalUrl(url)));
-  const providerMeta = [shortInstitution(service.provider.college), service.provider.branch || service.provider.role].filter(Boolean).join(' · ');
+  const providerMeta = formatAcademicInfo({ college: service.provider.college, branch: service.provider.branch || service.provider.role });
   const price = priceLabel(service);
   const eta = deliveryDays(service);
   return <View style={hideDiscoveryActions ? [styles.cardInDeck, deckHorizontalPadding ? { paddingHorizontal: deckHorizontalPadding } : null] : styles.card}>
@@ -285,7 +276,7 @@ function ServiceCard({ service, owner, hideDiscoveryActions, deckHorizontalPaddi
       </ScalePressable>
       <ScalePressable accessibilityRole="button" accessibilityLabel={saved ? `Remove ${service.title} from saved services` : `Save ${service.title}`} accessibilityState={{ selected: saved }} onPress={onSave} style={styles.bookmark}><Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={20} color={saved ? Colors.primary : Colors.textSecondary}/></ScalePressable>
     </View>
-    {service.category ? <Text style={styles.categoryEyebrow}>{service.category}</Text> : null}
+    {owner ? <Text style={styles.categoryEyebrow}>Your Service</Text> : service.category ? <Text style={styles.categoryEyebrow}>{service.category}</Text> : null}
     <Text accessibilityRole="header" style={styles.title}>{service.title}</Text>
     {service.description ? <Text style={styles.description}>{service.description}</Text> : null}
     {service.skills.length ? <View style={styles.skills}>{service.skills.slice(0, 8).map((skill) => <Text key={skill} style={styles.skill}>{skill}</Text>)}</View> : null}
@@ -302,12 +293,12 @@ function ServiceCard({ service, owner, hideDiscoveryActions, deckHorizontalPaddi
     {owner ? <View style={styles.ownerActions}>
       <ScalePressable accessibilityRole="button" onPress={onEdit} style={styles.secondaryButton}><Ionicons name="create-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Edit</Text></ScalePressable>
       <ScalePressable accessibilityRole="button" accessibilityLabel={service.isActive ? 'Mark service unavailable' : 'Mark service available'} onPress={onToggleAvailability} style={styles.secondaryButton}><Ionicons name={service.isActive ? 'pause-outline' : 'play-outline'} size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>{service.isActive ? 'Pause' : 'Activate'}</Text></ScalePressable>
-      <ScalePressable accessibilityRole="button" onPress={onRequests} style={styles.secondaryButton}><Ionicons name="mail-unread-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Inquiries</Text></ScalePressable>
+      <ScalePressable accessibilityRole="button" onPress={onRequests} style={styles.secondaryButton}><Ionicons name="mail-unread-outline" size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>Requests</Text></ScalePressable>
       <ScalePressable accessibilityRole="button" onPress={onDelete} style={[styles.secondaryButton, styles.deleteButton]}><Ionicons name="trash-outline" size={17} color={Colors.error}/><Text style={[styles.secondaryText, styles.deleteText]}>Delete</Text></ScalePressable>
     </View> : hideDiscoveryActions ? null : <View style={styles.actions}>
       <ScalePressable accessibilityRole="button" accessibilityLabel={`Pass ${service.title}`} onPress={onPass} style={styles.passButton}><Ionicons name="close-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
       <ScalePressable accessibilityRole="button" onPress={work ? onWork : onDetails} style={styles.secondaryButton}><Ionicons name={work ? 'open-outline' : 'document-text-outline'} size={17} color={Colors.textSecondary}/><Text style={styles.secondaryText}>{work ? 'View Work' : 'View Details'}</Text></ScalePressable>
-      <ScalePressable accessibilityRole="button" onPress={onInterest} style={styles.primaryButton}><Ionicons name="chatbubble-ellipses-outline" size={17} color={Colors.textOnPrimary}/><Text style={styles.primaryText}>Interested</Text></ScalePressable>
+      <ScalePressable accessibilityRole="button" onPress={onInterest} style={styles.primaryButton}><Ionicons name="chatbubble-ellipses-outline" size={17} color={Colors.textOnPrimary}/><Text style={styles.primaryText}>Contact</Text></ScalePressable>
     </View>}
   </View>;
 }

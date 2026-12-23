@@ -11,6 +11,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { useApp } from '@/context/AppContext';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { SwipeDeckSkeleton } from '@/components/ui/Skeleton';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 
 type Cursor = { publishedAt: string; id: string };
 const pageSize = 8;
@@ -149,17 +150,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   const hiddenRoles = Math.max(0, (idea?.rolesNeeded.length || 0) - rolePreview.length);
   const progress = total != null && total > 0 ? `${passed.size + 1} of ${total} ideas` : 'Discovering ideas';
   const openDiscussion = (target: StudentIdea) => {
-    if (target.isOwn) {
-      router.push({ pathname: '/v2-content/[id]', params: { id: target.id } } as never);
-      return;
-    }
-    router.push({
-      pathname: '/messages',
-      params: {
-        recipient: target.author.id,
-        intro: `Hi, I saw your idea "${target.title}" and would like to discuss it with you.`,
-      },
-    } as never);
+    router.push({ pathname: '/v2-content/[id]', params: { id: target.id } } as never);
   };
   if (loading) return <State title="Finding ideas" message="Loading public ideas that are open for discovery." busy/>;
   if (error && !ideas.length) return <State title="Ideas could not be loaded" message={error} action="Retry" onAction={() => void loadFirst()}/>;
@@ -168,43 +159,42 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   if (!idea) return <State title="You’ve explored these ideas" message="There are no more loaded ideas in this discovery session." action={hasMore ? 'Load more' : 'Refresh'} onAction={() => hasMore ? void loadMore() : void loadFirst(true)} busy={refreshing || loadingMore}/>;
 
   const badgeLabel = (idea.category || idea.ideaType || 'IDEA').toUpperCase();
-  const secondaryStage = idea.stage || (idea.ideaType && idea.category ? idea.ideaType : '');
 
   return <View style={connectDeckStyles.root}>
     <DeckProgressBar completed={passed.size} total={total} text={progress} />
     <View style={connectDeckStyles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Pass" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Accepted' : 'Contribute'} canSwipeRight={canContribute} showDisabledRightAction rightDisabledReason={idea.isOwn ? 'Your idea' : idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => openDiscussion(idea)} viewLabel={idea.isOwn ? 'Manage Requests' : 'Discuss'} equalActions style={connectDeckStyles.frame}>
+      <SwipeCardDeck itemKey={idea.id} passLabel="Skip" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Joined' : 'Join'} canSwipeRight={canContribute} rightDisabledReason={idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => openDiscussion(idea)} viewLabel={idea.isOwn ? 'Manage' : 'Discuss'} equalActions style={connectDeckStyles.frame}>
         <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
             <Pressable accessibilityRole="button" accessibilityLabel={`View ${idea.author.name}'s profile`} onPress={() => router.push(`/student/real/${idea.author.id}` as never)} style={styles.owner}>
               <Avatar uri={idea.author.avatarUrl || undefined} name={idea.author.name} size={42}/>
               <View style={styles.ownerCopy}>
                 <Text style={styles.ownerName} numberOfLines={1}>{idea.author.name}</Text>
-                <Text numberOfLines={1} style={styles.ownerInstitution}>{[idea.author.college, secondaryStage].filter(Boolean).join(' · ') || 'Campus innovator'}</Text>
+                <Text numberOfLines={1} style={styles.ownerInstitution}>{formatAcademicInfo({ college: idea.author.college, branch: idea.author.branch, studyYear: idea.author.studyYear }, { includeDegree: false, includeGradYear: false }) || 'Campus innovator'}</Text>
               </View>
             </Pressable>
             <View style={styles.metaTop}>
-              {idea.isOwn ? <View style={styles.ownBadge}><Text style={styles.ownBadgeText}>YOURS</Text></View> : null}
+              {idea.isOwn ? <View style={styles.ownBadge}><Text style={styles.ownBadgeText}>Your Idea</Text></View> : null}
               <View style={styles.categoryBadge}><Text style={styles.categoryText} numberOfLines={1}>{badgeLabel}</Text></View>
             </View>
           </View>
 
           <View style={styles.headlineBlock}>
             <Text accessibilityRole="header" style={[styles.title, widePitch && styles.titleWide]} numberOfLines={3}>{idea.title}</Text>
-            {idea.description && !descriptionIsRedundant ? <Text numberOfLines={3} style={styles.description}>{idea.description}</Text> : null}
+            {idea.description && !descriptionIsRedundant ? <Text style={styles.description}>{idea.description}</Text> : null}
           </View>
 
           {(idea.problemStatement || idea.proposedSolution) ? (
             <View style={[styles.pitchGrid, widePitch && styles.pitchGridRow]}>
               {idea.problemStatement ? (
                 <View style={styles.pitchBox}>
-                  <View style={styles.pitchEyebrowRow}><View style={styles.pitchDotMuted}/><Text style={styles.pitchEyebrowMuted}>THE PROBLEM</Text></View>
+                  <View style={styles.pitchEyebrowRow}><View style={styles.pitchDotMuted}/><Text style={styles.pitchEyebrowMuted}>Problem</Text></View>
                   <Text numberOfLines={4} style={styles.highlightBody}>{idea.problemStatement}</Text>
                 </View>
               ) : null}
               {idea.proposedSolution ? (
                 <View style={styles.pitchBox}>
-                  <View style={styles.pitchEyebrowRow}><View style={styles.pitchDotCrimson}/><Text style={styles.pitchEyebrow}>PROPOSED APPROACH</Text></View>
+                  <View style={styles.pitchEyebrowRow}><View style={styles.pitchDotCrimson}/><Text style={styles.pitchEyebrow}>Solution</Text></View>
                   <Text numberOfLines={4} style={styles.highlightBody}>{idea.proposedSolution}</Text>
                 </View>
               ) : null}
@@ -213,7 +203,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
 
           {rolePreview.length ? (
             <View style={styles.section}>
-              <Text style={styles.label}>LOOKING FOR</Text>
+              <Text style={styles.label}>Skills Needed</Text>
               <View style={styles.roleWrap}>
                 {rolePreview.map((item) => (
                   <View key={item} style={styles.roleBadge}>
@@ -229,10 +219,10 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
           <View style={styles.footer}>
             <View style={styles.statusPill}>
               <View style={[styles.statusDot, !idea.collaborationOpen && styles.statusClosed]}/>
-              <Text style={styles.collabText}>{idea.collaborationOpen ? 'Open to collaborators' : 'Collaboration closed'}</Text>
+              <Text style={styles.collabText}>{idea.collaborationOpen ? 'Open to Join' : 'Collaboration closed'}</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={idea.isOwn ? 'View idea' : 'Read full idea'} onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={({ pressed }) => [styles.readMore, pressed && styles.readMorePressed]}>
-              <Text numberOfLines={1} style={styles.readMoreText}>{idea.isOwn ? 'View idea' : 'Full pitch'}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="View Details" onPress={() => router.push({ pathname: '/v2-content/[id]', params: { id: idea.id } } as never)} style={({ pressed }) => [styles.readMore, pressed && styles.readMorePressed]}>
+              <Text numberOfLines={1} style={styles.readMoreText}>View Details</Text>
               <Ionicons name="arrow-forward-outline" size={14} color={Colors.textPrimary}/>
             </Pressable>
           </View>
@@ -259,7 +249,7 @@ function State({ title, message, action, onAction, busy }: { title: string; mess
 }
 
 const styles = StyleSheet.create({
-  card: { paddingTop: 18, gap: 14, paddingBottom: 16 },
+  card: { paddingTop: 14, gap: 10, paddingBottom: 14 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   owner: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 11 },
   ownerCopy: { flex: 1, minWidth: 0, gap: 2 },
@@ -268,7 +258,7 @@ const styles = StyleSheet.create({
   metaTop: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   ownBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primaryBorder },
   ownBadgeText: { color: Colors.primary, fontSize: 11, fontWeight: '700', letterSpacing: 0.7 },
-  categoryBadge: { maxWidth: 132, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.borderLight },
+  categoryBadge: { maxWidth: 190, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.borderLight },
   categoryText: { color: Colors.textPrimary, fontSize: 11, fontWeight: '700', letterSpacing: 0.7 },
   headlineBlock: { gap: 6 },
   title: { color: Colors.textPrimary, fontSize: 20, lineHeight: 27, fontWeight: Typography.bold, letterSpacing: -0.3 },
@@ -276,7 +266,7 @@ const styles = StyleSheet.create({
   description: { color: Colors.textSecondary, fontSize: 14, lineHeight: 21 },
   pitchGrid: { gap: 10 },
   pitchGridRow: { flexDirection: 'row' },
-  pitchBox: { flex: 1, padding: 13, borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border, gap: 6 },
+  pitchBox: { flex: 1, padding: 11, borderRadius: 12, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border, gap: 6 },
   pitchEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pitchDotMuted: { width: 5, height: 5, borderRadius: 3, backgroundColor: Colors.textMuted },
   pitchDotCrimson: { width: 5, height: 5, borderRadius: 3, backgroundColor: Colors.primary },
