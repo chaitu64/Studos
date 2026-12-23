@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatCollege } from '@/utils/academicDisplay';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -8,13 +9,11 @@ import { Colors, Typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { studentCommunityService, type StudentProblem } from '@/services/studentCommunityService';
 import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
-import { v2CollaborationRepository } from '@/services/v2/collaboration/v2CollaborationRepository';
 import type { V2FeedCursor } from '@/services/v2/content/v2FeedRepository';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { appAlert } from '@/utils/appAlert';
 
 const detailsUnavailable = 'Secure bounty offer and agreement operations are not deployed. Your draft is not sent or saved.';
-const DEFAULT_COLLABORATION_MESSAGE = 'I would like to help solve your problem.';
 const dateLabel = (value?: string | null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null;
 const moneyLabel = (amount: number, currency: string) => {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: /^[A-Z]{3}$/.test(currency) ? currency : 'INR', maximumFractionDigits: 0 }).format(amount); }
@@ -58,8 +57,6 @@ export function ProblemSwipeExperience({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [passed, setPassed] = useState<Set<string>>(new Set());
-  const [collaborationStatuses, setCollaborationStatuses] = useState<Record<string, string>>({});
-  const [requestBusy, setRequestBusy] = useState(false);
   const [selected, setSelected] = useState<StudentProblem | null>(null);
   const [offerTarget, setOfferTarget] = useState<StudentProblem | null>(null);
   const [approach, setApproach] = useState('');
@@ -114,15 +111,15 @@ export function ProblemSwipeExperience({
   useEffect(() => { const timer = setTimeout(() => { void load(true); }, 0); return () => clearTimeout(timer); }, [load]);
 
   const categories = useMemo(() => ['All', ...new Set(problems.map((item) => item.category.trim()).filter(Boolean))], [problems]);
-  const discoverable = useMemo(() => rankByProfile(problems.filter((item) => item.authorId !== user.id && item.status === 'open' && ['open', 'reviewing'].includes(item.bountyStatus) && item.visibility === 'public')
+  const discoverable = useMemo(() => rankByProfile(problems.filter((item) => item.status === 'open' && ['open', 'reviewing'].includes(item.bountyStatus) && item.visibility === 'public')
     .filter((item) => category === 'All' || item.category === category)
     .filter((item) => !search.trim() || `${item.title} ${item.description} ${item.category} ${item.skillsNeeded.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())),
   recommendationProfile, (item) => ({
     skills: item.skillsNeeded,
     tags: [...item.tags, item.category],
     text: [item.title, item.description, item.context, item.expectedSolution],
-  })), [category, problems, recommendationProfile, search, user.id]);
-  const pendingDiscoveries = useMemo(() => discoverable.filter((item) => !passed.has(item.id) && collaborationStatuses[item.id] !== 'pending' && collaborationStatuses[item.id] !== 'accepted'), [collaborationStatuses, discoverable, passed]);
+  })), [category, problems, recommendationProfile, search]);
+  const pendingDiscoveries = useMemo(() => discoverable.filter((item) => !passed.has(item.id)), [discoverable, passed]);
   const current = pendingDiscoveries[0];
   const viewedCount = Math.max(0, discoverable.length - pendingDiscoveries.length);
   const pass = (id: string) => setPassed((prior) => new Set(prior).add(id));
@@ -146,33 +143,10 @@ export function ProblemSwipeExperience({
     const timer = setTimeout(() => { void loadMore(); }, 0);
     return () => clearTimeout(timer);
   }, [hasMore, loadMore, loading, loadingMore, pendingDiscoveries.length]);
-  const openDetails = (item: StudentProblem) => { setSelected(item); };
   const reportProblem = (item: StudentProblem) => appAlert('Report this problem', 'Your report is sent privately to the StudOS moderation team.', [
     ...(['spam', 'misleading', 'inappropriate', 'other'] as const).map((reason) => ({ text: reason[0].toUpperCase() + reason.slice(1), onPress: () => { void studentCommunityService.reportProblem(item.id, reason).then(() => appAlert('Report sent', 'Thank you for helping keep StudOS safe.')).catch((cause) => appAlert('Could not send report', cause instanceof Error ? cause.message : 'Please retry.')); } })),
     { text: 'Cancel', style: 'cancel' },
   ]);
-  const requestCollaboration = async (item: StudentProblem) => {
-    if (requestBusy || item.authorId === user.id) return;
-    const id = item.id.replace(/^v2:/, '');
-    setRequestBusy(true);
-    try {
-      const target = { source: 'v2' as const, id, contentType: 'problem' as const };
-      const availability = await v2CollaborationRepository.availability(target);
-      if (!availability?.open) throw new Error('This problem is no longer accepting collaboration requests.');
-      const existing = await v2CollaborationRepository.status(target);
-      if (existing && ['pending', 'accepted'].includes(existing.status)) {
-        setCollaborationStatuses(rows => ({ ...rows, [item.id]: existing.status }));
-        throw new Error(`Your request is already ${existing.status}.`);
-      }
-      await v2CollaborationRepository.submit(target, null, DEFAULT_COLLABORATION_MESSAGE);
-      const saved = await v2CollaborationRepository.status(target);
-      if (!saved || saved.status !== 'pending') throw new Error('Request submitted but could not be verified. Refresh to check its status.');
-      setCollaborationStatuses(rows => ({ ...rows, [item.id]: saved.status }));
-    } catch (cause) {
-      if (__DEV__) console.warn('[Problem collaboration] Request failed.', cause);
-      appAlert('Request not sent', 'Your request could not be sent. Please try again.');
-    } finally { setRequestBusy(false); }
-  };
   const closeOffer = () => setOfferTarget(null);
   const publishBasicProblem = async () => {
     if (createBusy) return;
@@ -211,9 +185,12 @@ export function ProblemSwipeExperience({
         rightAccessory={filterAccessory}
       />
       <View style={connectDeckStyles.deck}>
-        <SwipeCardDeck itemKey={current.id} passLabel="Pass" interestedLabel="Request help" disabled={requestBusy} onPass={() => pass(current.id)} onInterested={() => void requestCollaboration(current)} onView={() => openDetails(current)} viewLabel="View details" viewIcon="document-text-outline" rightIcon="hand-left-outline" equalActions style={connectDeckStyles.frame}>
+        <SwipeCardDeck itemKey={current.id} passLabel="Skip" interestedLabel="Solve" canSwipeRight={current.authorId !== user.id} onPass={() => pass(current.id)} onInterested={() => router.push({ pathname: '/v2-content/[id]', params: { id: current.id.replace(/^v2:/, '') } } as never)} onView={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: current.id.replace(/^v2:/, ''), discussion: '1' } } as never)} viewLabel={current.authorId === user.id ? 'Manage' : 'Discuss'} viewIcon="chatbubble-outline" rightIcon="bulb-outline" equalActions ownerActions={current.authorId === user.id ? [
+          { label: 'Requests', onPress: () => router.push({ pathname: '/v2-content/[id]', params: { id: current.id.replace(/^v2:/, '') } } as never) },
+          { label: 'Manage', primary: true, onPress: () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: current.id.replace(/^v2:/, '') } } as never) },
+        ] : undefined} style={connectDeckStyles.frame}>
           <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={[s.cardContent, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-            <ProblemCard problem={current} compact={compact} onOwner={() => router.push(`/student/real/${current.authorId}` as never)} />
+            <ProblemCard problem={current} compact={compact} isOwner={current.authorId === user.id} onOwner={() => router.push(`/student/real/${current.authorId}` as never)} />
           </ScrollView>
         </SwipeCardDeck>
       </View>
@@ -221,7 +198,7 @@ export function ProblemSwipeExperience({
 
     <Modal visible={Boolean(selected)} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={() => setSelected(null)}>
       <View style={s.modalRoot}><View style={s.modalHeader}><Text style={s.modalTitle}>Problem details</Text><Pressable accessibilityRole="button" accessibilityLabel="Close problem details" onPress={() => setSelected(null)} style={s.close}><Ionicons name="close" size={24} color={Colors.textPrimary} /></Pressable></View>
-        {selected ? <ScrollView contentContainerStyle={s.detailContent} showsVerticalScrollIndicator={false}><ProblemCard problem={selected} onOwner={() => router.push(`/student/real/${selected.authorId}` as never)} /><Section title="Overview"><Info label="Background" value={selected.context} /><Info label="Success criteria" value={selected.successCriteria} /></Section><Section title="Requirements"><Info label="Deliverables" value={selected.deliverables} /><Info label="Constraints" value={selected.constraints} /><Info label="Deadline" value={dateLabel(selected.deadlineAt)} /><Info label="Expected outcome" value={selected.expectedSolution} /></Section><Section title="Reward"><Info label="Offer" value={rewardLabel(selected)} /><Info label="Reward terms" value={selected.rewardDescription} /><Text style={s.note}>StudOS does not hold or guarantee external payments. Agree on terms directly before work begins.</Text></Section><Section title="About the owner"><Pressable accessibilityRole="button" onPress={() => router.push(`/student/real/${selected.authorId}` as never)} style={s.profileButton}><Avatar uri={selected.author.avatar} name={selected.author.name} size={40} /><View><Text style={s.profileName}>{selected.author.name}</Text><Text style={s.ownerMeta}>{selected.author.college || 'Institution not shared'}</Text></View></Pressable>{selected.authorId !== user.id ? <Pressable accessibilityRole="button" onPress={() => reportProblem(selected)} style={s.editAction}><Text style={s.ownerLink}>Report problem</Text></Pressable> : null}</Section></ScrollView> : null}
+        {selected ? <ScrollView contentContainerStyle={s.detailContent} showsVerticalScrollIndicator={false}><ProblemCard problem={selected} onOwner={() => router.push(`/student/real/${selected.authorId}` as never)} /><Section title="Overview"><Info label="Background" value={selected.context} /><Info label="Success criteria" value={selected.successCriteria} /></Section><Section title="Requirements"><Info label="Deliverables" value={selected.deliverables} /><Info label="Constraints" value={selected.constraints} /><Info label="Deadline" value={dateLabel(selected.deadlineAt)} /><Info label="Expected outcome" value={selected.expectedSolution} /></Section><Section title="Reward"><Info label="Offer" value={rewardLabel(selected)} /><Info label="Reward terms" value={selected.rewardDescription} /><Text style={s.note}>StudOS does not hold or guarantee external payments. Agree on terms directly before work begins.</Text></Section><Section title="About the owner"><Pressable accessibilityRole="button" onPress={() => router.push(`/student/real/${selected.authorId}` as never)} style={s.profileButton}><Avatar uri={selected.author.avatar} name={selected.author.name} size={40} /><View><Text style={s.profileName}>{selected.author.name}</Text><Text style={s.ownerMeta}>{formatCollege(selected.author.college) || 'Institution not shared'}</Text></View></Pressable>{selected.authorId !== user.id ? <Pressable accessibilityRole="button" onPress={() => reportProblem(selected)} style={s.editAction}><Text style={s.ownerLink}>Report problem</Text></Pressable> : null}</Section></ScrollView> : null}
       </View>
     </Modal>
 
@@ -233,8 +210,8 @@ export function ProblemSwipeExperience({
   </View>;
 }
 
-function ProblemCard({ problem, onOwner, compact = false }: { problem: StudentProblem; onOwner: () => void; compact?: boolean }) {
-  return <View style={[s.problemCard, compact && s.problemCardCompact]}><View style={s.personRow}><Pressable accessibilityRole="button" accessibilityLabel={`View ${problem.author.name}'s profile`} onPress={onOwner} style={s.person}><Avatar uri={problem.author.avatar} name={problem.author.name} size={44} /><View style={s.personCopy}><Text numberOfLines={1} style={[s.personName, compact && s.personNameCompact]}>{problem.author.name}</Text><Text numberOfLines={1} ellipsizeMode="tail" style={s.personMeta}>{problem.author.college || 'Institution not shared'} · {timeAgo(problem.createdAt)}</Text></View></Pressable><Text style={[s.status, compact && s.statusCompact]}>{problem.bountyStatus}</Text></View><Text style={[s.reward, compact && s.rewardCompact]}>{rewardLabel(problem)}</Text><Text style={[s.title, compact && s.titleCompact]}>{problem.title}</Text><View style={s.metaRow}>{problem.category ? <Text style={[s.meta, compact && s.metaCompact]}>{problem.category}</Text> : null}{problem.problemType ? <Text style={[s.meta, compact && s.metaCompact]}>{problem.problemType}</Text> : null}{problem.difficulty ? <Text style={[s.meta, compact && s.metaCompact]}>{problem.difficulty}</Text> : null}</View><Text style={[s.summary, compact && s.summaryCompact]}>{problem.description}</Text>{problem.skillsNeeded.length ? <View style={s.chips}>{problem.skillsNeeded.map((skill) => <Text key={skill} style={[s.chip, compact && s.chipCompact]}>{skill}</Text>)}</View> : null}{problem.deadlineAt ? <View style={s.deadline}><Ionicons name="calendar-outline" size={16} color={Colors.textSecondary} /><Text style={s.personMeta}>Deadline · {dateLabel(problem.deadlineAt)}</Text></View> : null}{problem.deliverables ? <Info label="DELIVERABLES" value={problem.deliverables} /> : null}{problem.successCriteria ? <Info label="SUCCESS CRITERIA" value={problem.successCriteria} /> : null}{problem.constraints ? <Info label="CONSTRAINTS" value={problem.constraints} /> : null}</View>;
+function ProblemCard({ problem, onOwner, compact = false, isOwner = false }: { problem: StudentProblem; onOwner: () => void; compact?: boolean; isOwner?: boolean }) {
+  return <View style={[s.problemCard, compact && s.problemCardCompact]}><View style={s.personRow}><Pressable accessibilityRole="button" accessibilityLabel={`View ${problem.author.name}'s profile`} onPress={onOwner} style={s.person}><Avatar uri={problem.author.avatar} name={problem.author.name} size={44} /><View style={s.personCopy}><Text numberOfLines={1} style={[s.personName, compact && s.personNameCompact]}>{problem.author.name}</Text><Text numberOfLines={1} ellipsizeMode="tail" style={s.personMeta}>{formatCollege(problem.author.college) || 'Institution not shared'} · {timeAgo(problem.createdAt)}</Text></View></Pressable><Text style={[s.status, compact && s.statusCompact]}>{isOwner ? 'Your Challenge' : problem.bountyStatus}</Text></View><Text style={[s.reward, compact && s.rewardCompact]}>{rewardLabel(problem)}</Text><Text style={[s.title, compact && s.titleCompact]}>{problem.title}</Text><View style={s.metaRow}>{problem.category ? <Text style={[s.meta, compact && s.metaCompact]}>{problem.category}</Text> : null}{problem.problemType ? <Text style={[s.meta, compact && s.metaCompact]}>{problem.problemType}</Text> : null}{problem.difficulty ? <Text style={[s.meta, compact && s.metaCompact]}>{problem.difficulty}</Text> : null}</View><Text style={[s.summary, compact && s.summaryCompact]}>{problem.description}</Text>{problem.skillsNeeded.length ? <View style={s.chips}>{problem.skillsNeeded.map((skill) => <Text key={skill} style={[s.chip, compact && s.chipCompact]}>{skill}</Text>)}</View> : null}{problem.deadlineAt ? <View style={s.deadline}><Ionicons name="calendar-outline" size={16} color={Colors.textSecondary} /><Text style={s.personMeta}>Deadline · {dateLabel(problem.deadlineAt)}</Text></View> : null}{problem.deliverables ? <Info label="DELIVERABLES" value={problem.deliverables} /> : null}{problem.successCriteria ? <Info label="SUCCESS CRITERIA" value={problem.successCriteria} /> : null}{problem.constraints ? <Info label="CONSTRAINTS" value={problem.constraints} /> : null}</View>;
 }
 function Info({ label, value }: { label: string; value?: string | null }) { return value ? <View style={s.info}><Text style={s.infoLabel}>{label}</Text><Text style={s.body}>{value}</Text></View> : null; }
 function Section({ title, children }: { title: string; children: React.ReactNode }) { return <View style={s.section}><Text style={s.sectionTitle}>{title}</Text>{children}</View>; }
