@@ -1,5 +1,6 @@
 import { requireSupabase, supabaseProjectRef } from '../supabase';
 import { Platform } from 'react-native';
+import * as Linking from 'expo-linking';
 import { parseAuthCallbackUrl } from './authCallbackUrl';
 
 export type SignupInput = { email: string; password: string; first_name?: string; middle_name?: string; last_name?: string; college?: string; degree?: string; branch?: string; study_year?: number; graduation_year?: number; bio?: string; phone_number?: string; skills?: string[]; interests?: string[]; github_url?: string; linkedin_url?: string; portfolio_url?: string };
@@ -18,6 +19,13 @@ const webRouteUrl = (route: 'auth-callback' | 'reset-password') => {
 
 export const getAuthCallbackUrl = () => webRouteUrl('auth-callback');
 export const getPasswordRecoveryUrl = () => webRouteUrl('reset-password');
+// OAuth needs the callback URL of the app instance that opened the browser.
+// Expo Go cannot receive the fixed `studos://` scheme; it receives an
+// `exp://.../--/auth-callback` URL instead. A development/standalone build
+// still resolves this to the configured `studos://` scheme.
+export const getGoogleOAuthCallbackUrl = () => Platform.OS === 'web'
+  ? webRouteUrl('auth-callback')
+  : Linking.createURL('auth-callback');
 
 const oauthExchanges = new Map<string, ReturnType<ReturnType<typeof requireSupabase>['auth']['exchangeCodeForSession']>>();
 const callbackRequests = new Map<string, Promise<AuthCallbackOutcome>>();

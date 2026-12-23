@@ -73,7 +73,7 @@ export default function ConnectionsScreen() {
       await v2ConnectionsService.setFollowing(row.auth_user_id, nextState);
       const refreshedCounts = await v2FollowService.state(targetUserId);
       setCounts({ followers: refreshedCounts.followerCount, following: refreshedCounts.followingCount });
-      if (!nextState && tab === 'following' && row.auth_user_id === targetUserId) setRows(current => current.filter(item => item.auth_user_id !== row.auth_user_id));
+      if (!nextState && tab === 'following') setRows(current => current.filter(item => item.auth_user_id !== row.auth_user_id));
       void load(true);
     } catch (cause) {
       setRows(previous);
