@@ -12,9 +12,8 @@ declare
     'studos_v2.tools',
     'studos_v2.tool_reviews',
     'studos_v2.problem_solutions',
-    'public.profiles',
-    'public.messages',
-    'public.conversation_members'
+    'studos_v2.messages',
+    'studos_v2.conversation_members'
   ];
   missing_relations text[];
 begin
@@ -105,7 +104,7 @@ begin
     when 'user' then
       select exists (
         select 1
-        from public.profiles
+        from studos_v2.profiles
         where auth_user_id = p_target_id
           and auth_user_id <> auth.uid()
       ) into allowed;
@@ -127,8 +126,8 @@ begin
     when 'message' then
       select exists (
         select 1
-        from public.messages as m
-        join public.conversation_members as cm on cm.conversation_id = m.conversation_id
+        from studos_v2.messages as m
+        join studos_v2.conversation_members as cm on cm.conversation_id = m.conversation_id
         where m.id = p_target_id
           and cm.user_id = auth.uid()
       ) into allowed;
