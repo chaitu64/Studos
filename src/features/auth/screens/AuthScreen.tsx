@@ -19,6 +19,7 @@ import {
   authErrorMessage,
   authService,
   getAuthCallbackUrl,
+  getGoogleOAuthCallbackUrl,
   getPasswordRecoveryUrl,
   SignupInput,
 } from '@/services/shared/auth/authService';
@@ -58,7 +59,7 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
     setNotice('');
     setBusy(true);
     try {
-      const redirectTo = getAuthCallbackUrl();
+      const redirectTo = getGoogleOAuthCallbackUrl();
       const { data, error: googleError } = await authService.signInWithGoogle(redirectTo, Platform.OS !== 'web');
       if (googleError) throw googleError;
       if (Platform.OS === 'web') return;

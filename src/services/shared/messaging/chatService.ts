@@ -215,6 +215,15 @@ export const chatService = {
     const { error } = await v2.rpc('block_user', { p_blocked_id: targetUserId });
     if (error) throw error;
   },
+  async reportUser(targetUserId: string, reason: 'spam' | 'harassment' | 'impersonation' | 'inappropriate' | 'other' = 'other'): Promise<void> {
+    const { v2 } = await currentUser();
+    const { error } = await v2.rpc('submit_report', {
+      p_target_type: 'user',
+      p_target_id: targetUserId,
+      p_reason: reason,
+    });
+    if (error) throw error;
+  },
 
   async members(conversationId: string): Promise<{ id: string; name: string; avatar: string }[]> {
     const { user, v2 } = await currentUser();

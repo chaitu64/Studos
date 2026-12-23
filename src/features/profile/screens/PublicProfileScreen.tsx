@@ -56,6 +56,7 @@ export default function StudentPortfolioScreen() {
   const [privatePreview, setPrivatePreview] = useState<{ auth_user_id: string; first_name: string; middle_name: string | null; last_name: string; college: string | null; branch: string | null; degree: string | null; avatar_url: string | null } | null>(null);
   const [postCount, setPostCount] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [v2PageLoading, setV2PageLoading] = useState<string | null>(null);
   const pageRequests = useRef(new Set<string>());
   const loadRequest = useRef(0);
@@ -115,6 +116,13 @@ export default function StudentPortfolioScreen() {
     })();
     return () => { active = false; };
   }, [data?.profile.authUserId, type, user.id]);
+  useEffect(() => {
+    const targetUserId = data?.profile.authUserId;
+    if (!targetUserId || type !== 'real' || targetUserId === user.id) return;
+    let active = true;
+    void v2ProfileManagementRepository.isBlocked(targetUserId).then((value) => { if (active) setBlocked(value); }).catch(() => { if (active) setBlocked(false); });
+    return () => { active = false; };
+  }, [data?.profile.authUserId, type, user.id]);
 
 
   const messageStudent = async () => {
@@ -165,9 +173,9 @@ export default function StudentPortfolioScreen() {
     appAlert(data.profile.name, 'Choose an action for this student.', [
       { text: muted ? 'Unmute' : 'Mute', onPress: () => { const next = !muted; setMuted(next); void v2ProfileManagementRepository.setMute(data.profile.authUserId, next).catch(cause => { setMuted(!next); appAlert('Mute setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }); } },
       { text: 'Report', onPress: reportStudent },
-      { text: 'Block', style: 'destructive', onPress: () => appAlert('Block this student?', 'They will be blocked from interacting with you where supported.', [
+      { text: blocked ? 'Unblock' : 'Block', style: blocked ? 'default' : 'destructive', onPress: () => appAlert(`${blocked ? 'Unblock' : 'Block'} this student?`, blocked ? 'They will be able to interact with you again.' : 'They will be blocked from interacting with you where supported.', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Block', style: 'destructive', onPress: () => { void chatService.blockUser(data.profile.authUserId).then(() => { appAlert('Student blocked', 'This student has been blocked.'); safeBack(); }).catch(cause => appAlert('Could not block student', cause instanceof Error ? cause.message : 'Please try again.')); } },
+        { text: blocked ? 'Unblock' : 'Block', style: blocked ? 'default' : 'destructive', onPress: () => { void (blocked ? v2ProfileManagementRepository.unblock(data.profile.authUserId) : chatService.blockUser(data.profile.authUserId)).then(() => { setBlocked(!blocked); appAlert(blocked ? 'Student unblocked' : 'Student blocked', blocked ? 'This student can interact with you again.' : 'This student has been blocked.'); if (!blocked) safeBack(); }).catch(cause => appAlert(`Could not ${blocked ? 'unblock' : 'block'} student`, cause instanceof Error ? cause.message : 'Please try again.')); } },
       ]) },
       { text: 'Cancel', style: 'cancel' },
     ]);

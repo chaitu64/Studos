@@ -146,6 +146,11 @@ export const v2ProfileManagementRepository = {
   async setBookmark(contentId: string, enabled = false) { const { error } = await v2ReadRepository.schema().rpc('set_bookmark', { p_content_id: contentId, p_enabled: enabled }); if (error) throw error; },
   async setToolBookmark(toolId: string, enabled = false) { const { error } = await v2ReadRepository.schema().rpc('set_tool_bookmark', { p_tool_id: toolId, p_enabled: enabled }); if (error) throw error; },
   async setMute(userId: string, enabled: boolean) { const { error } = await v2ReadRepository.schema().rpc('set_user_mute', { p_user_id: userId, p_enabled: enabled }); if (error) throw error; },
+  async isBlocked(userId: string) {
+    const { data, error } = await v2ReadRepository.schema().rpc('list_my_blocked_accounts');
+    if (error) throw error;
+    return (data || []).some((row) => row.blocked_id === userId);
+  },
   async setHidden(contentId: string, enabled: boolean) { const { error } = await v2ReadRepository.schema().rpc('set_content_hidden', { p_content_id: contentId, p_enabled: enabled }); if (error) throw error; },
   async unblock(userId: string) { const { error } = await v2ReadRepository.schema().rpc('unblock_user', { p_user_id: userId }); if (error) throw error; },
   async changeContentState(contentId: string, action: 'archive' | 'trash' | 'restore') { const { error } = await v2ReadRepository.schema().rpc('change_own_content_state', { p_content_id: contentId, p_action: action }); if (error) throw error; },

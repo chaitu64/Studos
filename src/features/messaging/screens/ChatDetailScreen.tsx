@@ -303,6 +303,24 @@ function Thread({ id }: { id: string }) {
     ]);
   };
 
+  const reportConversationPartner = async () => {
+    if (!conv || conv.type !== 'direct') return;
+    let members = conversationMembers;
+    if (!members.length) {
+      try { members = await chatService.members(conv.id); }
+      catch { appAlert('Unavailable', 'The other student could not be identified.'); return; }
+    }
+    const partner = members.find((member) => member.id !== user.id);
+    if (!partner) { appAlert('Unavailable', 'The other student could not be identified.'); return; }
+    appAlert('Report this student', 'Choose the reason for your private report.', [
+      ...(['spam', 'harassment', 'impersonation', 'inappropriate', 'other'] as const).map((reason) => ({
+        text: reason[0].toUpperCase() + reason.slice(1),
+        onPress: () => { void chatService.reportUser(partner.id, reason).then(() => appAlert('Report sent', 'Thank you for helping keep StudOS safe.')).catch((cause) => appAlert('Report not sent', cause instanceof Error ? cause.message : 'Please try again.')); },
+      })),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
+
   const refreshAfterMessageAction = async () => {
     setMessageActionsVisible(false);
     setSelectedMessage(null);
@@ -492,6 +510,7 @@ function Thread({ id }: { id: string }) {
         <View style={styles.membersOverlay}><View style={styles.membersCard}>
           {conv.type === 'team' ? <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void showMembers(); }} style={styles.menuAction}><Text style={styles.memberName}>View members</Text></TouchableOpacity> : <>
             <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void openPartnerProfile(); }} style={styles.menuAction}><Text style={styles.memberName}>View profile</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void reportConversationPartner(); }} style={styles.menuAction}><Text style={styles.memberName}>Report student</Text></TouchableOpacity>
             {chatRequestsEnabled ? <TouchableOpacity accessibilityRole="button" onPress={() => { setOptionsVisible(false); void blockConversationPartner(); }} style={styles.menuAction}><Text style={[styles.memberName, { color: Colors.error }]}>Block student</Text></TouchableOpacity> : <View style={styles.menuAction}><Text style={styles.memberName}>Blocking unavailable</Text></View>}
           </>}
           <TouchableOpacity accessibilityRole="button" onPress={() => setOptionsVisible(false)} style={styles.menuAction}><Text style={styles.memberName}>Cancel</Text></TouchableOpacity>
