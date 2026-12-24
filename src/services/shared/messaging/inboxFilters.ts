@@ -1,6 +1,6 @@
 import type { ChatConversation } from '../../../types/index';
 
-export type InboxFilter = 'all' | 'unread' | 'direct' | 'groups' | 'requests';
+export type InboxFilter = 'all' | 'unread' | 'direct' | 'groups' | 'hub' | 'requests';
 type RequestSide = 'received' | 'sent';
 
 export function filterInboxConversations(conversations: ChatConversation[], filter: InboxFilter, search: string): ChatConversation[] {
@@ -10,7 +10,8 @@ export function filterInboxConversations(conversations: ChatConversation[], filt
     const matchesFilter = filter === 'all'
       || (filter === 'unread' && (conversation.unreadCount ?? 0) > 0)
       || (filter === 'direct' && !isGroup)
-      || (filter === 'groups' && isGroup);
+      || (filter === 'groups' && isGroup)
+      || (filter === 'hub' && false);
     const matchesSearch = !query || `${conversation.name} ${conversation.lastMessage} ${conversation.subtitle || ''}`.toLocaleLowerCase().includes(query);
     return matchesFilter && matchesSearch;
   });

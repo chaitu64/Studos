@@ -93,6 +93,7 @@ export default function RootLayout() {
             options={{ headerShown: false, presentation: 'modal', animation: 'slide_from_bottom' }}
           />
           <Stack.Screen name="academic-library/index" options={{ headerShown: false }} />
+          <Stack.Screen name="study-hub" options={{ headerShown: false }} />
           <Stack.Screen name="academic-library/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="academic-library/viewer/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="ideahub/[id]" options={{ headerShown: false }} />

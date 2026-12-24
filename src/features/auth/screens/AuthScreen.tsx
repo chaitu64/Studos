@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Link, router, useLocalSearchParams } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -64,15 +64,10 @@ export default function AuthScreen({ mode }: { mode: Mode }) {
       if (googleError) throw googleError;
       if (Platform.OS === 'web') return;
       if (!data.url) throw new Error('Google sign-in could not start. Check the Supabase Google provider settings.');
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-      if (result.type === 'cancel' || result.type === 'dismiss') return;
-      if (result.type !== 'success') throw new Error('Google sign-in did not complete. Please try again.');
-      const callback = new URL(result.url);
-      const callbackError = callback.searchParams.get('error_description') || callback.searchParams.get('error');
-      if (callbackError) throw new Error(callbackError);
-      const code = callback.searchParams.get('code');
-      if (!code) throw new Error('Google sign-in did not return an authorization code.');
-      router.replace({ pathname: '/auth-callback', params: { code } });
+      // Google blocks embedded authentication browsers with a JavaScript
+      // disabled message. Open the system browser instead; AuthContext's
+      // deep-link listener completes the callback when the user returns.
+      await Linking.openURL(data.url);
     } catch (cause) {
       setError(authErrorMessage(cause, 'Google sign-in failed. Try again.'));
     } finally {
