@@ -67,7 +67,7 @@ Open [http://localhost:8081](http://localhost:8081). For Expo Go or a native dev
 The backend is needed for API-backed features such as Experience records. In a second terminal, install its dependencies and create its local configuration:
 
 ```powershell
-python -m pip install -r backend/requirements.txt
+py -3 -m pip install -r backend/requirements.txt
 Copy-Item backend/.env.example backend/.env
 ```
 

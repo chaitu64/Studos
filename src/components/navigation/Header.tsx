@@ -6,10 +6,12 @@ import { Colors, Typography, Spacing } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { ReportIssueModal } from '../feedback/ReportIssueModal';
+import { safeBack } from '@/navigation/safeBack';
 
 const HEADER_HORIZONTAL_PADDING = Math.max(10, Spacing.screenPadding - 4);
 
 interface HeaderProps {
+  showBack?: boolean;
   showSearch?: boolean;
   showChats?: boolean;
   searchPosition?: 'left' | 'right';
@@ -23,6 +25,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  showBack = false,
   showSearch = true,
   showChats = true,
   searchPosition = 'left',
@@ -40,7 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [reportIssueOpen, setReportIssueOpen] = useState(false);
 
   const unread = conversations.reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
-  const actionCount = (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1 + (brandAlignment === 'left' ? 1 : 0);
+  const actionCount = (showBack ? 1 : 0) + (showSearch ? 1 : 0) + (showChats ? 1 : 0) + (onTeammatesPress ? 1 : 0) + (onServicesPress ? 1 : 0) + 1 + (brandAlignment === 'left' ? 1 : 0);
   const actionGap = 4;
   const contentWidth = Math.min(windowWidth, 680) - HEADER_HORIZONTAL_PADDING * 2;
   const availableActionWidth = (contentWidth - brandWidth) / 2 - 8;
@@ -66,6 +69,17 @@ export const Header: React.FC<HeaderProps> = ({
       <Ionicons name="search-outline" size={22} color={Colors.textSecondary} />
     </Pressable>
   ) : null;
+  const backAction = showBack ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Go back"
+      style={(state) => [...iconButtonStateStyle(state), searchPosition === 'right' && actionButtonStyle]}
+      hitSlop={searchPosition === 'right' ? actionHitSlop : undefined}
+      onPress={() => safeBack()}
+    >
+      <Ionicons name="arrow-back" size={22} color={Colors.textSecondary} />
+    </Pressable>
+  ) : null;
   const reportIssueAction = (
     <Pressable
       accessibilityRole="button"
@@ -85,8 +99,12 @@ export const Header: React.FC<HeaderProps> = ({
       <View style={styles.headerInner}>
       <View style={[styles.topBar, hideGreeting && styles.topBarCompact]}>
         <View style={styles.actionsLeft}>
-          {brandAlignment === 'center' ? reportIssueAction : null}
-          {searchPosition === 'left' ? searchAction : null}
+          {showBack ? backAction : (
+            <>
+              {brandAlignment === 'center' ? reportIssueAction : null}
+              {searchPosition === 'left' ? searchAction : null}
+            </>
+          )}
         </View>
 
         <View pointerEvents="box-none" style={[styles.brandOverlay, brandAlignment === 'left' && styles.brandOverlayLeft]}>

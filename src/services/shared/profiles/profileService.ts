@@ -7,6 +7,7 @@ import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
 import { profilePrivateLookupId } from './profilePrivateIdentity.mjs';
 import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate } from '../../../utils/profileBio';
+import { updateOwnerPortfolioDetails } from '../../../features/profile/services/portfolioApi';
 
 export const authIdentityProfile = (user: User): UserProfile => {
   const metadata = user.user_metadata || {};
@@ -213,6 +214,9 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   }
   if (!refreshed.onboardingCompleted) {
     throw new Error('Your profile was saved, but Supabase did not confirm onboarding completion. Please retry; you have not been redirected.');
+  }
+  if (updated.interests !== undefined) {
+    await updateOwnerPortfolioDetails(id, { career_interests: normalizeSelections(updated.interests) });
   }
   return { ...refreshed, profileLinksAvailable: true };
 }

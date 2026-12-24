@@ -101,7 +101,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
   const hasBackground = Boolean(details.background || details.career_goals || details.strengths?.length);
   const roles = details.preferred_roles || [];
-  const interests = details.career_interests || [];
+  const interests = Array.from(new Set([...(details.career_interests || []), ...((user.interests || []).map((interest) => interest.trim()).filter(Boolean))]));
   const resumePath = `${ownerId}/profile-private/resume.pdf`;
   const pickResume = async () => {
     try {
