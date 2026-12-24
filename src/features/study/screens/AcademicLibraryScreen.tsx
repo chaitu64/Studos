@@ -24,8 +24,8 @@ import { appAlert } from '@/utils/appAlert';
 
 const PAGE_SIZE = 24;
 type Filters = { subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
-type FilterDraft = { studyYear: string; semester: string; subject: string; college: string; degree: string };
-const EMPTY_DRAFT: FilterDraft = { studyYear: '', semester: '', subject: '', college: '', degree: '' };
+type FilterDraft = { studyYear: string; semester: string; subject: string; college: string; branch: string };
+const EMPTY_DRAFT: FilterDraft = { studyYear: '', semester: '', subject: '', college: '', branch: '' };
 
 export default function AcademicLibraryScreen() {
   const v2StudyHub = isV2Enabled('V2_ACADEMIC_RESOURCES');
@@ -49,7 +49,7 @@ export default function AcademicLibraryScreen() {
   const [studyYear, setStudyYear] = useState('');
   const [semester, setSemester] = useState('');
   const [college, setCollege] = useState('');
-  const [degree, setDegree] = useState('');
+  const [branch, setBranch] = useState('');
   const [category, setCategory] = useState<StudyResourceType | 'all'>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<FilterDraft>(EMPTY_DRAFT);
@@ -64,7 +64,7 @@ export default function AcademicLibraryScreen() {
     if (!sharedId || handledSharedResource.current === sharedId) return;
     handledSharedResource.current = sharedId;
     const timer = setTimeout(() => {
-      setSubject(''); setStudyYear(''); setSemester(''); setCollege(''); setDegree(''); setCategory('all');
+      setSubject(''); setStudyYear(''); setSemester(''); setCollege(''); setBranch(''); setCategory('all');
       setSuccessNotice('PDF shared'); setRetry((value) => value + 1);
     }, 0);
     const hide = setTimeout(() => setSuccessNotice(''), 4500);
@@ -119,11 +119,11 @@ export default function AcademicLibraryScreen() {
   const filters: Filters = useMemo(() => ({
     subject: subject.trim() || undefined,
     college: college.trim() || undefined,
-    degree: degree.trim() || undefined,
+    degree: branch.trim() || undefined,
     studyYear: /^\d+$/.test(studyYear) ? Number(studyYear) : undefined,
     semester: semester.trim() || undefined,
     category,
-  }), [subject, college, degree, studyYear, semester, category]);
+  }), [subject, college, branch, studyYear, semester, category]);
 
   useEffect(() => {
     const current = ++sequence.current;
@@ -191,29 +191,29 @@ export default function AcademicLibraryScreen() {
   }, [filters, offset, loading, loadingMore, hasMore, error, items, v2StudyHub]);
 
   const refresh = () => { setRefreshing(true); setRetry((value) => value + 1); };
-  const activeFilterCount = [studyYear, semester, subject, college, degree].filter((value) => value.trim()).length + (category !== 'all' ? 1 : 0);
+  const activeFilterCount = [studyYear, semester, subject, college, branch].filter((value) => value.trim()).length + (category !== 'all' ? 1 : 0);
   const openFilterPanel = () => {
-    setDraft({ studyYear, semester, subject, college, degree });
+    setDraft({ studyYear, semester, subject, college, branch });
     setFiltersOpen(true);
   };
   const applyFilterDraft = () => {
     setStudyYear(draft.studyYear.trim()); setSemester(draft.semester.trim());
-    setSubject(draft.subject.trim()); setCollege(draft.college.trim()); setDegree(draft.degree.trim());
+    setSubject(draft.subject.trim()); setCollege(draft.college.trim()); setBranch(draft.branch.trim());
     setFiltersOpen(false);
   };
   const resetAcademicDraft = () => setDraft({ ...EMPTY_DRAFT });
-  const clearAll = () => { setStudyYear(''); setSemester(''); setSubject(''); setCollege(''); setDegree(''); setCategory('all'); setFiltersOpen(false); };
+  const clearAll = () => { setStudyYear(''); setSemester(''); setSubject(''); setCollege(''); setBranch(''); setCategory('all'); setFiltersOpen(false); };
   const removeAppliedFilter = (key: keyof FilterDraft) => {
     if (key === 'studyYear') setStudyYear('');
     else if (key === 'semester') setSemester('');
     else if (key === 'subject') setSubject('');
     else if (key === 'college') setCollege('');
-    else if (key === 'degree') setDegree('');
+    else if (key === 'branch') setBranch('');
   };
   const useMyAcademicDetails = () => setDraft((current) => ({
     ...current,
     college: user.college || current.college,
-    degree: user.degree || current.degree,
+    branch: user.branch || user.degree || current.branch,
     studyYear: user.studyYear || current.studyYear,
   }));
 
@@ -269,7 +269,8 @@ export default function AcademicLibraryScreen() {
             })}
           </ScrollView>
           <ScalePressable accessibilityRole="button" accessibilityLabel="Upload study resource" accessibilityHint="Opens the Study PDF upload form" onPress={() => router.push({ pathname: '/share-resource', params: { source: 'v2' } } as never)} style={styles.addButton}><Ionicons name="add" size={21} color={Colors.textOnPrimary}/></ScalePressable>
-          <ScalePressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Academic filters'} accessibilityHint="Filter by year, semester, subject, college or degree" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
+          <ScalePressable accessibilityRole="button" accessibilityLabel="Open Study Hub" accessibilityHint="Open your private study group" onPress={() => router.push('/study-hub' as never)} style={styles.filterButton}><Ionicons name="people-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
+          <ScalePressable accessibilityRole="button" accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Academic filters'} accessibilityHint="Filter by branch, year, semester, subject or college" accessibilityState={{ expanded: filtersOpen }} onPress={openFilterPanel} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
             <Ionicons name="options-outline" size={20} color={activeFilterCount ? Colors.textPrimary : Colors.textSecondary} />
           </ScalePressable>
         </View>
@@ -277,7 +278,7 @@ export default function AcademicLibraryScreen() {
         {!loading && countAccurate ? <Text accessibilityRole="text" style={styles.countText}>{serverTotal} {serverTotal === 1 ? 'resource' : activeFilterCount ? 'results' : 'resources'}</Text> : null}
         {activeFilterCount > 0 ? <View style={styles.activeFilters}>
           {category !== 'all' ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} category filter`} onPress={() => setCategory('all')} style={styles.appliedChip}><Text style={styles.appliedChipText}>{STUDY_RESOURCE_CATEGORIES.find((entry) => entry.value === category)?.label} ×</Text></Pressable> : null}
-          {([['studyYear', studyYear && `Year ${studyYear}`], ['semester', semester && `Semester ${semester}`], ['subject', subject && `Subject: ${subject}`], ['college', college && `College: ${college}`], ['degree', degree && `Degree: ${degree}`]] as const).filter((entry) => Boolean(entry[1])).map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityLabel={`Remove ${label} filter`} onPress={() => removeAppliedFilter(key)} style={styles.appliedChip}><Text numberOfLines={1} style={styles.appliedChipText}>{label} ×</Text></Pressable>)}
+          {([['studyYear', studyYear && `Year ${studyYear}`], ['semester', semester && `Semester ${semester}`], ['subject', subject && `Subject: ${subject}`], ['college', college && `College: ${college}`], ['branch', branch && `Branch: ${branch}`]] as const).filter((entry) => Boolean(entry[1])).map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityLabel={`Remove ${label} filter`} onPress={() => removeAppliedFilter(key)} style={styles.appliedChip}><Text numberOfLines={1} style={styles.appliedChipText}>{label} ×</Text></Pressable>)}
           <ScalePressable accessibilityRole="button" onPress={clearAll} style={styles.clearAllButton}><Text style={styles.clearAllText}>Clear all</Text></ScalePressable>
         </View> : null}
         {error && items.length ? <View style={styles.inlineError}><Text accessibilityRole="alert" style={styles.stateText}>{error}</Text><ScalePressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={styles.retryText}>Retry</Text></ScalePressable></View> : null}
@@ -295,13 +296,13 @@ export default function AcademicLibraryScreen() {
         <View style={styles.sheet}>
           <View style={styles.sheetHandle} />
           <View style={styles.panelHeader}><Text style={styles.panelTitle}>Filters</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFiltersOpen(false)} style={styles.closeButton}><Ionicons name="close" size={21} color={Colors.textSecondary} /></ScalePressable></View>
-          {user.college || user.degree || user.studyYear ? <ScalePressable accessibilityRole="button" onPress={useMyAcademicDetails} style={styles.useProfile}><Ionicons name="person-outline" size={15} color={Colors.primary}/><Text style={styles.useProfileText}>Use my academic details</Text></ScalePressable> : null}
+          {user.college || user.branch || user.degree || user.studyYear ? <ScalePressable accessibilityRole="button" onPress={useMyAcademicDetails} style={styles.useProfile}><Ionicons name="person-outline" size={15} color={Colors.primary}/><Text style={styles.useProfileText}>Use my academic details</Text></ScalePressable> : null}
           <ScrollView style={styles.filterFields} keyboardShouldPersistTaps="handled">
             {renderFilterField('Study Year', draft.studyYear, 'studyYear', 'number-pad')}
             {renderFilterField('Semester', draft.semester, 'semester')}
             {renderFilterField('Subject', draft.subject, 'subject')}
             {renderFilterField('College', draft.college, 'college')}
-            {renderFilterField('Degree', draft.degree, 'degree')}
+            {renderFilterField('Branch', draft.branch, 'branch')}
           </ScrollView>
           <View style={styles.sheetActions}>
             <ScalePressable accessibilityRole="button" onPress={resetAcademicDraft} style={styles.resetButton}><Text style={styles.resetText}>Reset academic filters</Text></ScalePressable>

@@ -34,7 +34,7 @@ export function ConversationSearch({ value, onChangeText }: { value: string; onC
 }
 
 const filters: { key: InboxFilter; label: string }[] = [
-  { key: 'all', label: 'All' }, { key: 'unread', label: 'Unread' }, { key: 'direct', label: 'Direct' }, { key: 'groups', label: 'Groups' }, { key: 'requests', label: 'Requests' },
+  { key: 'all', label: 'All' }, { key: 'unread', label: 'Unread' }, { key: 'direct', label: 'Direct' }, { key: 'groups', label: 'Groups' }, { key: 'hub', label: 'Hub' }, { key: 'requests', label: 'Requests' },
 ];
 
 export function MessageFilters({ selected, onSelect, pendingCount }: { selected: InboxFilter; onSelect: (filter: InboxFilter) => void; pendingCount: number }) {

@@ -27,7 +27,7 @@ type AcademicDetails = { college: string; degree: string; study_year: string };
 const emptyAcademic: AcademicDetails = { college: '', degree: '', study_year: '' };
 const cleanAcademic = (profile: UserProfile): AcademicDetails => ({
   college: profile.college?.trim() || '',
-  degree: profile.degree?.trim() || '',
+  degree: profile.branch?.trim() || profile.degree?.trim() || '',
   study_year: profile.studyYear?.trim() || '',
 });
 const resourceErrorMessage = (cause: unknown): string => {
@@ -285,7 +285,7 @@ export default function ShareResourceScreen() {
       <View style={styles.scrim}><Pressable accessibilityRole="button" accessibilityLabel="Close academic details" style={StyleSheet.absoluteFill} onPress={() => setAcademicEditorOpen(false)}/>
         <View style={styles.sheet}><View style={styles.handle}/><View style={styles.sheetHeader}><Text style={styles.sheetTitle}>Academic details</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setAcademicEditorOpen(false)}><Ionicons name="close" size={21} color={COLORS.muted}/></Pressable></View>
           <Text style={styles.label}>College or university</Text><TextInput value={academicDraft.college} onChangeText={(value) => setAcademicDraft((current) => ({ ...current, college: value }))} placeholder="College or university" placeholderTextColor={COLORS.placeholder} style={styles.input}/>
-          <Text style={styles.label}>Degree</Text><TextInput value={academicDraft.degree} onChangeText={(value) => setAcademicDraft((current) => ({ ...current, degree: value }))} placeholder="Degree or program" placeholderTextColor={COLORS.placeholder} style={styles.input}/>
+          <Text style={styles.label}>Branch</Text><TextInput value={academicDraft.degree} onChangeText={(value) => setAcademicDraft((current) => ({ ...current, degree: value }))} placeholder="Branch or program" placeholderTextColor={COLORS.placeholder} style={styles.input}/>
           <Text style={styles.label}>Study year</Text><TextInput value={academicDraft.study_year} onChangeText={(value) => setAcademicDraft((current) => ({ ...current, study_year: value.replace(/[^0-9]/g, '') }))} keyboardType="number-pad" placeholder="Study year" placeholderTextColor={COLORS.placeholder} style={styles.input}/>
           <Pressable accessibilityRole="button" onPress={applyAcademicEdit} style={styles.saveAcademic}><Text style={styles.submitText}>Save details</Text></Pressable>
         </View>

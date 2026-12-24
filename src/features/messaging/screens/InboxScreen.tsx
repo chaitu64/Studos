@@ -25,7 +25,7 @@ function formatConversationTime(value: string) {
 }
 
 export default function ChatListScreen() {
-  const params = useLocalSearchParams<{ recipient?: string; intro?: string }>();
+  const params = useLocalSearchParams<{ recipient?: string; intro?: string; hub?: string | string[] }>();
   const { user, conversations, isLoading, dataErrors, refreshAll } = useApp();
   const [selectedTab, setSelectedTab] = useState<InboxFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -50,6 +50,13 @@ export default function ChatListScreen() {
   const [requestPeople, setRequestPeople] = useState<Record<string, Recipient>>({});
   const [requestBusy, setRequestBusy] = useState('');
   const [requestError, setRequestError] = useState('');
+  const hubId = Array.isArray(params.hub) ? params.hub[0] : params.hub;
+
+  useEffect(() => {
+    if (!hubId) return undefined;
+    const timer = setTimeout(() => setSelectedTab('hub'), 0);
+    return () => clearTimeout(timer);
+  }, [hubId]);
 
   const loadRequests = useCallback(async () => {
     if (!chatRequestsEnabled) return;
@@ -199,7 +206,9 @@ export default function ChatListScreen() {
       <MessageFilters selected={selectedTab} onSelect={setSelectedTab} pendingCount={requestRows.received.length} />
       {selectedTab === 'requests' && chatRequestsEnabled ? <RequestSubFilters selected={requestSide} onSelect={setRequestSide} /> : null}
 
-      {selectedTab === 'requests' ? (
+      {selectedTab === 'hub' ? (
+        <MessageEmptyState icon="people-circle-outline" title="Study Hub" description="Your accepted Study Hub is your private place for resources, tasks, progress, and group talk." actionLabel="Open Study Hub" onAction={() => router.push({ pathname: '/study-hub', params: hubId ? { hubId } : {} } as never)} />
+      ) : selectedTab === 'requests' ? (
         !chatRequestsEnabled ? <MessageEmptyState icon="chatbubbles-outline" title="Requests unavailable" description="Message requests are temporarily unavailable." /> : requestsLoading ? <MessageSkeleton count={3} /> : requestError && !activeRequests.length ? <MessageLoadError title="Requests could not load" description={requestError} onRetry={() => void loadRequests()} /> : activeRequests.length ? (
           <View style={styles.requestSection}>
             {requestError ? <InlineRetry message={requestError} onRetry={() => void loadRequests()} /> : null}
