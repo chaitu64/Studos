@@ -113,7 +113,7 @@ export default function V2ContentDetail() {
     finally { setEditBusy(false); }
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }} edges={['top']}>
-    <Header />
+    <Header hideGreeting showBack showSearch={false} />
     <ScrollView contentContainerStyle={{ width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 32 }}>
       {routeLoading ? <DetailPageSkeleton showHeader={false} showImage /> : error ? <Text accessibilityRole="alert" style={{ color: Colors.textPrimary }}>{error}</Text> : item ? <>
         <HomeFeedItem entry={toV2HomeEntry(item)} presentation="detail" onOpen={() => {}} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)} />
