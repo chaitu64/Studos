@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safeBack } from '@/navigation/safeBack';
+import { DetailHeader } from '@/components/navigation/Header';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '@/components/ui/Avatar';
@@ -60,6 +62,7 @@ export default function PostDetailScreen() {
   const [editRoles, setEditRoles] = useState('');
   const [editVisibility, setEditVisibility] = useState<ContentVisibility>('public');
   const [busy, setBusy] = useState(false);
+  const deleteInFlight = useRef(false);
   const [interactionError, setInteractionError] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -204,35 +207,36 @@ export default function PostDetailScreen() {
     finally { setBusy(false); }
   };
   const remove = async () => {
-    if (!post || busy) return;
+    if (!post || busy || deleteInFlight.current) return;
+    deleteInFlight.current = true;
     setActionError('');
     setBusy(true);
     try {
-      await deleteCommunityPost(post.id);
+      const recoverable = await deleteCommunityPost(post.id);
       setDeleteConfirmOpen(false);
       safeBack();
+      appAlert('Post deleted', recoverable
+        ? 'You can restore it from Settings → Recently Deleted.'
+        : 'This content type does not support restoration.');
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Could not delete post. Please try again.');
     } finally {
+      deleteInFlight.current = false;
       setBusy(false);
     }
   };
 
-  if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><DetailPageSkeleton showImage /></SafeAreaView>;
-  if (!post) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.state}><View style={styles.stateIcon}><Ionicons name="cloud-offline-outline" size={24} color={DetailColors.textMuted} /></View><Text style={styles.stateTitle}>Post unavailable</Text><Text style={styles.muted}>{error || 'This post may have been removed.'}</Text><Button title="Try again" onPress={retry} /><Button title="Go back" variant="ghost" onPress={() => safeBack()} /></View></SafeAreaView>;
+  if (loading) return <SafeAreaView style={styles.safe} edges={['top']}><DetailHeader title="Post" /><DetailPageSkeleton showHeader={false} showImage /></SafeAreaView>;
+  if (!post) return <SafeAreaView style={styles.safe} edges={['top']}><DetailHeader title="Post" /><View style={styles.state}><View style={styles.stateIcon}><Ionicons name="cloud-offline-outline" size={24} color={DetailColors.textMuted} /></View><Text style={styles.stateTitle}>Post unavailable</Text><Text style={styles.muted}>{error || 'This post may have been removed.'}</Text><Button title="Try again" onPress={retry} /><Button title="Go back" variant="ghost" onPress={() => safeBack()} /></View></SafeAreaView>;
 
   return <SafeAreaView style={styles.safe} edges={['top']}>
-    <View style={styles.topBar}>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={styles.iconButton}><Ionicons name="arrow-back" size={21} color={DetailColors.textPrimary} /></TouchableOpacity>
-      <Text style={styles.topTitle}>Post</Text>
-      {own ? <View style={styles.ownerActions}>
+    <DetailHeader title="Post" rightAccessory={own ? <View style={styles.ownerActions}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit post" onPress={() => { setActionError(''); setEditing(true); }} style={styles.editPostButton}>
           <Ionicons name="create-outline" size={17} color={DetailColors.textPrimary} />
           <Text style={styles.editPostButtonText}>Edit</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="More post options" accessibilityState={{ expanded: postActionsOpen }} onPress={() => setPostActionsOpen(true)} style={styles.iconButton}><Ionicons name="ellipsis-horizontal" size={21} color={DetailColors.textPrimary} /></TouchableOpacity>
-      </View> : <View style={styles.iconSpacer} />}
-    </View>
+      </View> : undefined} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={DetailColors.accent} colors={[DetailColors.accent]} />}>
       <View style={styles.postContent}>
         <View style={styles.authorRow}>
@@ -240,7 +244,8 @@ export default function PostDetailScreen() {
             <Avatar uri={post.author.avatar} name={post.author.name} size={46} />
             <View style={styles.authorCopy}>
               <Text style={styles.authorName} numberOfLines={1}>{post.author.name}</Text>
-              <Text style={styles.meta} numberOfLines={2}>{post.author.college || post.author.role || 'STUDOS student'}</Text>
+              {post.author.username ? <Text style={{ color: DetailColors.textMuted, fontSize: 11 }}>@{post.author.username}</Text> : null}
+              <Text style={styles.meta} numberOfLines={2}>{formatAcademicInfo({ college: post.author.college, branch: post.author.role }) || 'STUDOS student'}</Text>
               <Text style={styles.authorDate}>{formatDate(post.createdAt)}</Text>
             </View>
           </TouchableOpacity>
@@ -303,6 +308,7 @@ export default function PostDetailScreen() {
                 <View style={styles.commentCopy}>
                   <View style={styles.commentMeta}>
                     <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}><Text style={styles.commentName}>{comment.userName}</Text></TouchableOpacity>
+                    {comment.userUsername ? <Text style={{ color: DetailColors.textMuted, fontSize: 11 }}>@{comment.userUsername}</Text> : null}
                     {comment.userRole ? <Text style={styles.commentRole}> · {comment.userRole}</Text> : null}
                   </View>
                   {editingCommentId === comment.id ? <>
@@ -346,7 +352,7 @@ export default function PostDetailScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Close delete confirmation" style={StyleSheet.absoluteFill} onPress={() => { if (!busy) setDeleteConfirmOpen(false); }} />
         <View style={styles.confirmCard}>
           <Text style={styles.sectionTitle}>Delete this post?</Text>
-          <Text style={styles.confirmText}>This removes the post from your campus feed.</Text>
+          <Text style={styles.confirmText}>This removes the post from your campus feed. If its content type supports recovery, you can restore it from Settings → Recently Deleted.</Text>
           {actionError ? <Text accessibilityRole="alert" style={styles.inlineErrorText}>{actionError}</Text> : null}
           <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => void remove()} style={[styles.deleteButton, busy && styles.disabledButton]}>
             {busy ? <ActivityIndicator size="small" color={DetailColors.textPrimary} /> : null}

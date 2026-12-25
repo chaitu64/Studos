@@ -170,7 +170,7 @@ export const v2IdeaHubRepository = {
       const authorName = raw ? formatStudentName(raw) : 'StudOS member';
       return {
         id: content.id, source: 'v2' as const, isOwn: content.author_id === user.id, visibility: content.visibility === 'private' ? 'private' : 'public',
-        author: { id: raw?.auth_user_id || content.author_id, identity: { type: 'real', id: raw?.auth_user_id || content.author_id }, name: authorName, avatarUrl: raw ? visibleString(raw.avatar_url) : null, college: raw ? visibleString(raw.college) : null, branch: raw ? visibleString(raw.branch) : null, studyYear: raw?.study_year == null ? null : String(raw.study_year) },
+        author: { id: raw?.auth_user_id || content.author_id, identity: { type: 'real', id: raw?.auth_user_id || content.author_id }, name: authorName, username: raw?.username || null, avatarUrl: raw ? visibleString(raw.avatar_url) : null, college: raw ? visibleString(raw.college) : null, branch: raw ? visibleString(raw.branch) : null, studyYear: raw?.study_year == null ? null : String(raw.study_year) },
         title: content.title, description: content.description, problemStatement: detail?.problem_statement || '', proposedSolution: detail?.proposed_solution || '', targetAudience: detail?.target_audience || '',
         category: content.category_id ? categoriesById.get(content.category_id) || null : null, ideaType: detail?.idea_type || null, stage: detail?.stage || null,
         tags: names(tagRows.data || [], 'tag_id', tagsById, content.id), skillsNeeded: requiredSkills, rolesNeeded: detail?.roles_needed || [], collaborationOpen: detail?.collaboration_open || false,
@@ -189,7 +189,10 @@ export const v2IdeaHubRepository = {
     if (!user) throw new Error('Sign in to discover ideas.');
     // Discovery includes the viewer's published ideas too; RLS and content status
     // remain the authority for which rows are visible.
-    return this.page({ ...options, visibility: 'public' });
+    const page = await this.page({ ...options, visibility: 'public' });
+    if (!options.ideaIds?.length) return page;
+    const order = new Map(options.ideaIds.map((id, index) => [id, index]));
+    return { ...page, items: [...page.items].sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)) };
   },
   async detail(id: string): Promise<StudentIdea | null> {
     if (!uuidPattern.test(id)) throw new Error('Invalid V2 idea ID.');

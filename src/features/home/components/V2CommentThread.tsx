@@ -166,7 +166,7 @@ function V2CommentThreadContent({ contentId }: { contentId: string }) {
     return <View key={comment.id} style={[styles.comment, nested && styles.reply]}>
       <Pressable accessibilityRole="link" accessibilityLabel={`View ${authorName}'s profile`} onPress={() => router.push(`/student/real/${comment.author_id}` as never)} style={styles.authorLink}>
         <Avatar uri={authorProfile?.avatar_url || ''} name={authorName} size={32}/>
-        <Text style={styles.authorName}>{authorName}</Text>
+        <View><Text style={styles.authorName}>{authorName}</Text>{authorProfile?.username ? <Text style={{ color: Colors.textMuted, fontSize: 10 }}>@{authorProfile.username}</Text> : null}</View>
       </Pressable>
       {isEditing ? <TextInput accessibilityLabel="Edit comment" multiline maxLength={5000} value={editDraft} onChangeText={setEditDraft} style={styles.input} /> : <Text selectable style={styles.body}>{comment.body}</Text>}
       <View style={styles.actions}>

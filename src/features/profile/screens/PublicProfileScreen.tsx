@@ -31,7 +31,7 @@ import { v2FollowService, type FollowState } from '@/services/v2/profile/v2Follo
 import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
-import { formatBranchForDisplay } from '@/utils/academicDisplay';
+import { formatAcademicInfo, formatBranchForDisplay, formatCollege } from '@/utils/academicDisplay';
 
 const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
 const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -266,7 +266,7 @@ export default function StudentPortfolioScreen() {
   if (!data && privatePreview) {
     const name = [privatePreview.first_name, privatePreview.middle_name, privatePreview.last_name].filter(Boolean).join(' ') || 'StudOS student';
     const requested = followState?.followStatus === 'requested';
-    return <SafeAreaView style={styles.safe} edges={['top']}><ScrollView contentContainerStyle={styles.content}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.brand}>STUDOS</Text><View style={{ width: 22 }}/></View><View style={styles.privatePreview}><Avatar uri={privatePreview.avatar_url || undefined} name={name} size={76}/><Text style={styles.name}>{name}</Text><Text style={styles.academic}>{[privatePreview.college, privatePreview.degree, privatePreview.branch].filter(Boolean).join(' · ')}</Text><Ionicons name="lock-closed-outline" size={24} color={Colors.primary}/><Text style={styles.errorTitle}>Private account</Text><Text style={styles.body}>Send a follow request to see this student’s profile and portfolio.</Text><Pressable accessibilityRole="button" disabled={followBusy} onPress={() => void toggleFollow()} style={styles.privateFollowButton}><Text style={styles.retryText}>{followBusy ? 'Updating…' : requested ? 'Requested · Cancel' : 'Request to follow'}</Text></Pressable></View></ScrollView></SafeAreaView>;
+    return <SafeAreaView style={styles.safe} edges={['top']}><ScrollView contentContainerStyle={styles.content}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.brand}>STUDOS</Text><View style={{ width: 22 }}/></View><View style={styles.privatePreview}><Avatar uri={privatePreview.avatar_url || undefined} name={name} size={76}/><Text style={styles.name}>{name}</Text><Text style={styles.academic}>{formatAcademicInfo({ college: privatePreview.college, degree: privatePreview.degree, branch: privatePreview.branch })}</Text><Ionicons name="lock-closed-outline" size={24} color={Colors.primary}/><Text style={styles.errorTitle}>Private account</Text><Text style={styles.body}>Send a follow request to see this student’s profile and portfolio.</Text><Pressable accessibilityRole="button" disabled={followBusy} onPress={() => void toggleFollow()} style={styles.privateFollowButton}><Text style={styles.retryText}>{followBusy ? 'Updating…' : requested ? 'Requested · Cancel' : 'Request to follow'}</Text></Pressable></View></ScrollView></SafeAreaView>;
   }
   if (!data) return <SafeAreaView style={styles.safe} edges={['top']}><View style={styles.topBar}><Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable></View><View style={styles.errorBox}><Text style={styles.errorTitle}>Profile unavailable</Text><Text style={styles.body}>{error || 'Try again in a moment.'}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable></View></SafeAreaView>;
 
@@ -294,10 +294,36 @@ export default function StudentPortfolioScreen() {
     >
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10} style={styles.backButton}><Ionicons name="chevron-back" size={20} color={Colors.textPrimary}/><Text style={styles.backText}>Students</Text></Pressable>
-        <View style={styles.brandActions}><Text style={styles.brand}>STUDOS</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile' as never)} style={styles.editButton}><Text style={styles.editText}>Edit profile</Text></Pressable> : type === 'real' ? <><Pressable accessibilityRole="button" accessibilityLabel="More student actions" onPress={showStudentActions} hitSlop={8}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textPrimary}/></Pressable></> : null}</View>
+        <View style={styles.brandActions}><Text style={styles.brand}>STUDOS</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile' as never)} style={styles.editButton}><Text style={styles.editText}>Edit profile</Text></Pressable> : type === 'real' ? <><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} hitSlop={8}><Ionicons name="share-outline" size={19} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" accessibilityLabel="More student actions" onPress={showStudentActions} hitSlop={8}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textPrimary}/></Pressable></> : null}</View>
       </View>
 
-      <ProfileIdentityCard name={profile.name} avatar={profile.avatar} username={profile.email ? `@${profile.email.split('@')[0]}` : undefined} bio={profile.shortBio} college={profile.college} branch={formatBranchForDisplay(profile.branch)} degree={profile.degree} gradYear={profile.gradYear} openToTeams={profile.openToTeams} visitorLayout={!isSelf} actions={!isSelf && type === 'real' ? [{ label: following ? 'Unfollow student' : 'Follow student', icon: following ? 'checkmark' : 'person-add-outline', title: following ? 'Unfollow' : 'Follow', onPress: () => void toggleFollow(), disabled: followBusy }, { label: 'Message student', icon: 'chatbubble-ellipses-outline', title: 'Message', onPress: () => void messageStudent(), disabled: messaging }, { label: 'Share profile', icon: 'share-outline', title: 'Share', onPress: () => void shareProfile() }] : isSelf ? [{ label: 'Edit profile', icon: 'pencil-outline', onPress: () => router.push('/(tabs)/profile' as never) }, { label: 'Share profile', icon: 'share-outline', onPress: () => void shareProfile() }] : []} stats={profileStats}/>
+      <ProfileIdentityCard
+        name={profile.name}
+        avatar={profile.avatar}
+        trustScoreAuthUserId={profile.authUserId}
+        username={profile.username ? `@${profile.username}` : undefined}
+        onUsernameLongPress={() => { if (!profile.username) return; const value = `@${profile.username}`; const share = () => Share.share({ message: value }).catch(() => undefined); if (typeof navigator !== 'undefined' && navigator.clipboard) void navigator.clipboard.writeText(value).catch(share); else void share(); }}
+        onAddUsername={isSelf ? () => router.push('/(tabs)/profile' as never) : undefined}
+        bio={profile.shortBio}
+        college={formatCollege(profile.college)}
+        branch={formatBranchForDisplay(profile.branch)}
+        degree={profile.degree}
+        gradYear={profile.gradYear}
+        openToTeams={profile.openToTeams}
+        visitorLayout={!isSelf}
+        actions={!isSelf && type === 'real'
+          ? [
+            { label: following ? 'Unfollow student' : 'Follow student', icon: following ? 'checkmark' : 'person-add-outline', title: following ? 'Following' : 'Follow', onPress: () => void toggleFollow(), disabled: followBusy },
+            { label: 'Message student', icon: 'chatbubble-ellipses-outline', title: 'Message', onPress: () => void messageStudent(), disabled: messaging },
+            { label: 'Share profile', icon: 'share-outline', title: 'Share', onPress: () => void shareProfile() },
+          ]
+          : isSelf ? [
+            { label: 'Edit profile', icon: 'pencil-outline', onPress: () => router.push('/(tabs)/profile' as never) },
+            { label: 'Share profile', icon: 'share-outline', onPress: () => void shareProfile() },
+          ] : []}
+        stats={profileStats}
+      />
+
       {socials.length ? <View style={styles.socials}>{socials.map(({ kind, label, value, icon }) => <Pressable key={kind} accessibilityRole="link" accessibilityLabel={`Open ${label}`} onPress={() => openLink(kind, value)} style={({ pressed }) => [styles.social, pressed && styles.pressed]}><Ionicons name={icon} size={16} color={Colors.textSecondary}/><Text style={styles.socialText}>{label}</Text><Ionicons name="arrow-up-outline" size={12} color={Colors.textMuted}/></Pressable>)}</View> : null}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs}>{(['portfolio', 'experience', 'contributions'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'stats-chart-outline' : tab === 'experience' ? 'briefcase-outline' : 'albums-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : 'Contributions'}</Text></Pressable>)}</ScrollView>

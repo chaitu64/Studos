@@ -159,6 +159,31 @@ export function StudyResourceSkeleton({ count = 6, feedRow = true }: { count?: n
 
 export type SwipeDeckVariant = 'idea' | 'problem' | 'team' | 'talent' | 'service';
 
+/** Card-body-only loading state for ConnectSwipeCardLayout. */
+export function SwipeCardContentSkeleton({ variant = 'idea' }: { variant?: SwipeDeckVariant | 'project' | 'help' }) {
+  return (
+    <SkeletonGroup accessibilityLabel="Loading card" style={[styles.swipeCardBody, styles.swipeContentBody]}>
+      {variant === 'team' ? <>
+        <View style={styles.actionsRow}><Skeleton width={84} height={14} borderRadius={6} phase={0.04}/><Skeleton width={108} height={12} borderRadius={6} phase={0.08}/></View>
+        <Skeleton width="48%" height={12} borderRadius={6} phase={0.1}/>
+      </> : <View style={styles.rowCenter}>
+        <Skeleton width={44} height={44} borderRadius={22} phase={0.04}/>
+        <View style={styles.flexCopy}><Skeleton width="46%" height={14} borderRadius={6} phase={0.08}/><Skeleton width="64%" height={11} borderRadius={5} phase={0.12} style={{ marginTop: 6 }}/></View>
+        <Skeleton width={72} height={24} borderRadius={999} phase={0.15}/>
+      </View>}
+      <Skeleton width="86%" height={22} borderRadius={7} phase={0.22} style={{ marginTop: 10 }}/>
+      <Skeleton width="96%" height={13} borderRadius={5} phase={0.26}/>
+      <Skeleton width="82%" height={13} borderRadius={5} phase={0.3}/>
+      {variant === 'idea' || variant === 'service' || variant === 'talent' || variant === 'project' || variant === 'help' ? <View style={styles.swipeInsetBox}>
+        <Skeleton width={88} height={10} borderRadius={5} phase={0.34}/>
+        <Skeleton width="68%" height={14} borderRadius={6} phase={0.38} style={{ marginTop: 7 }}/>
+        <Skeleton width="88%" height={11} borderRadius={5} phase={0.42} style={{ marginTop: 6 }}/>
+      </View> : null}
+      <View style={styles.chipRow}><Skeleton width={74} height={26} borderRadius={999} phase={0.45}/><Skeleton width={62} height={26} borderRadius={999} phase={0.48}/><Skeleton width={86} height={26} borderRadius={999} phase={0.51}/></View>
+    </SkeletonGroup>
+  );
+}
+
 /**
  * Full-height discovery swipe deck + bottom action dock skeleton matched to
  * Ideas, Problems, Open Roles, Find Talent, and Services cards.
@@ -757,6 +782,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
+  swipeContentBody: { width: '100%', gap: 12, padding: 20 },
   swipePitchRow: {
     flexDirection: 'row',
     gap: 10,

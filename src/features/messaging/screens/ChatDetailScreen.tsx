@@ -442,7 +442,7 @@ function Thread({ id }: { id: string }) {
               >
                 {showSender ? (
                   <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${msg.senderName}'s profile`} onPress={() => router.push(`/student/real/${msg.senderId}` as never)}>
-                    <Text style={styles.senderLabel}>{msg.senderName}</Text>
+                    <Text style={styles.senderLabel}>{msg.senderName}</Text>{msg.senderUsername ? <Text style={{ color: Colors.textMuted, fontSize: 10 }}>@{msg.senderUsername}</Text> : null}
                   </TouchableOpacity>
                 ) : null}
                 <TouchableOpacity activeOpacity={0.92} onLongPress={() => openMessageActions(msg)}>

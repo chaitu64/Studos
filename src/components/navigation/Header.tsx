@@ -170,6 +170,30 @@ export const Header: React.FC<HeaderProps> = ({
   );
 };
 
+/** Compact shared header for pushed detail routes. The Home Header remains unchanged. */
+export function DetailHeader({ title, rightAccessory }: { title: string; rightAccessory?: React.ReactNode }) {
+  return (
+    <View style={detailStyles.container}>
+      <View style={detailStyles.inner}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => safeBack()} style={detailStyles.back}>
+          <Ionicons name="arrow-back" size={21} color={Colors.textPrimary} />
+        </Pressable>
+        <Text accessibilityRole="header" numberOfLines={1} style={detailStyles.title}>{title}</Text>
+        <View style={detailStyles.actions}>{rightAccessory || <View style={detailStyles.placeholder} />}</View>
+      </View>
+    </View>
+  );
+}
+
+const detailStyles = StyleSheet.create({
+  container: { minHeight: 53, paddingHorizontal: HEADER_HORIZONTAL_PADDING, backgroundColor: Colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.border },
+  inner: { width: '100%', maxWidth: 680, minHeight: 52, alignSelf: 'center', flexDirection: 'row', alignItems: 'center' },
+  back: { width: 44, height: 44, alignItems: 'flex-start', justifyContent: 'center' },
+  title: { flex: 1, fontSize: Typography.body, fontWeight: Typography.semiBold, color: Colors.textPrimary },
+  actions: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  placeholder: { width: 44, height: 44 },
+});
+
 const styles = StyleSheet.create({
   container: {
     flexShrink: 0,

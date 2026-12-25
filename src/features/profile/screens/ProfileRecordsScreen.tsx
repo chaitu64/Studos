@@ -9,7 +9,7 @@ import { ListRowSkeleton } from '@/components/ui/Skeleton';
 import { v2ProfileManagementRepository, type ProfileRecord, type RecordKind } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { appAlert } from '@/utils/appAlert';
 
-const labels: Record<RecordKind, string> = { activity: 'All Activity', likes: 'Liked Posts', upvotes: 'Upvoted Posts', comments: 'Comments', 'poll-votes': 'Poll Votes', solutions: 'Problem Solutions', 'tool-reviews': 'Toolkit Reviews', recent: 'Recently Viewed', searches: 'Search History', saved: 'Saved Items', published: 'Published Content', drafts: 'Drafts', archived: 'Archived Content', deleted: 'Recently Deleted', reports: 'Report History', collaborations: 'Workspace Activity', 'service-requests': 'Service Requests', blocked: 'Blocked Accounts', muted: 'Muted Accounts', hidden: 'Hidden Posts', collections: 'Collections' };
+const labels: Record<RecordKind, string> = { activity: 'All Activity', likes: 'Liked Posts', upvotes: 'Upvoted Posts', comments: 'Comments', 'poll-votes': 'Poll Votes', solutions: 'Problem Solutions', 'tool-reviews': 'Toolkit Reviews', recent: 'Recently Viewed', searches: 'Search History', saved: 'Saved Items', published: 'Published Content', drafts: 'Drafts', archived: 'Archived Content', deleted: 'Recently Deleted', reports: 'Report History', 'issue-reports': 'My Reports', collaborations: 'Workspace Activity', 'service-requests': 'Service Requests', blocked: 'Blocked Accounts', muted: 'Muted Accounts', hidden: 'Hidden Posts', collections: 'Collections' };
 const validKinds = new Set(Object.keys(labels));
 
 export default function ProfileRecordsScreen() {
@@ -122,7 +122,7 @@ export default function ProfileRecordsScreen() {
     } catch (cause) { if (__DEV__) console.warn('[Settings records] Collection save failed.', cause); appAlert('Collection not saved', 'Please check your connection and try again.'); }
     finally { setBusy(false); }
   };
-  const deleteCollection = (record: ProfileRecord) => appAlert('Delete collection?', 'Saved items will remain saved to your account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void v2ProfileManagementRepository.deleteCollection(record.key).then(() => { setRows(current => current.filter(item => item.key !== record.key)); }).catch(cause => appAlert('Collection not deleted', cause instanceof Error ? cause.message : 'Please try again.')); } }]);
+  const deleteCollection = (record: ProfileRecord) => appAlert('Delete collection?', 'Saved items will remain saved to your account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void v2ProfileManagementRepository.deleteCollection(record.key).then(() => { setRows(current => current.filter(item => item.key !== record.key)); }).catch(cause => { if (__DEV__) console.warn('[Settings records] Collection delete failed.', cause); appAlert('Collection not deleted', 'Please check your connection and try again.'); }); } }]);
   const addToCollection = async (record: ProfileRecord) => {
     if (!selectedCollection) return;
     setBusy(true);
@@ -143,7 +143,7 @@ export default function ProfileRecordsScreen() {
 
   const title = selectedCollection?.name || labels[kind];
   const clearHistory = kind === 'recent' || kind === 'searches';
-  const clearAll = () => appAlert('Clear history?', 'This removes the history recorded for this account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => { void v2ProfileManagementRepository.clearHistory(kind === 'recent' ? 'views' : 'searches').then(() => { setRows([]); }).catch(cause => appAlert('History not cleared', cause instanceof Error ? cause.message : 'Please try again.')); } }]);
+  const clearAll = () => appAlert('Clear history?', 'This removes the history recorded for this account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => { void v2ProfileManagementRepository.clearHistory(kind === 'recent' ? 'views' : 'searches').then(() => { setRows([]); }).catch(cause => { if (__DEV__) console.warn('[Settings records] History clear failed.', cause); appAlert('History not cleared', 'Please check your connection and try again.'); }); } }]);
   const collectionItemRows = useMemo(() => collectionItems.map(item => {
     const itemId = String(item.item_id);
     const itemKind = String(item.item_kind);
@@ -162,6 +162,8 @@ export default function ProfileRecordsScreen() {
         {kind === 'drafts' ? <Text style={styles.recordSubtitle}>Draft editing is not available here yet.</Text> : null}
         {kind === 'archived' ? <Text style={styles.recordSubtitle}>This archived item has no available detail screen.</Text> : null}
         {kind === 'deleted' ? <Text style={styles.recordSubtitle}>Restore this item before opening it.</Text> : null}
+        {kind === 'collaborations' && !item.route ? <Text style={styles.recordSubtitle}>This activity has no available detail destination.</Text> : null}
+        {kind === 'service-requests' && !item.route ? <Text style={styles.recordSubtitle}>The associated service is no longer available.</Text> : null}
         {item.createdAt ? <Text style={styles.recordDate}>{new Date(item.createdAt).toLocaleDateString()}</Text> : null}
       </Pressable>
       {isCollection ? <View style={styles.actionRow}><Pressable accessibilityRole="button" onPress={() => setCollectionModal({ id: item.key, name: item.title })} style={styles.action}><Text style={styles.actionText}>Rename</Text></Pressable><Pressable accessibilityRole="button" onPress={() => void openCollection(item)} style={styles.action}><Text style={styles.actionText}>Open</Text></Pressable><Pressable accessibilityRole="button" onPress={() => deleteCollection(item)} style={styles.action}><Text style={[styles.actionText, styles.destructive]}>Delete</Text></Pressable></View> : actions.length ? <View style={styles.actionRow}>{actions.map(action => <Pressable key={action.action} accessibilityRole="button" disabled={actionBusy === item.key} onPress={() => void runAction(item, action.action)} style={styles.action}><Text style={[styles.actionText, action.destructive && styles.destructive]}>{actionBusy === item.key ? 'Saving…' : action.label}</Text></Pressable>)}</View> : null}

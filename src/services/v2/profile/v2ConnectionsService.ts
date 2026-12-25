@@ -1,6 +1,7 @@
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
 import type { V2DirectoryProfile } from './v2ProfileDirectoryRepository';
+import { v2ProfileDirectoryRepository } from './v2ProfileDirectoryRepository';
 
 export type ConnectionTab = 'followers' | 'following';
 export type ConnectionRow = V2DirectoryProfile & { isFollowing: boolean; followsViewer: boolean; mutualNames: string[]; mutualCount: number };
@@ -25,12 +26,14 @@ export const v2ConnectionsService = {
       p_search: search.trim() || undefined,
     });
     if (error) throw error;
+    const usernames = await v2ProfileDirectoryRepository.byAuthIds((data || []).map(row => row.auth_user_id));
     const rows: ConnectionRow[] = (data || []).map(row => ({
       id: row.id,
       auth_user_id: row.auth_user_id,
       first_name: row.first_name,
       middle_name: row.middle_name,
       last_name: row.last_name,
+      username: usernames.get(row.auth_user_id)?.username || null,
       college: row.college,
       branch: row.branch,
       degree: row.degree,

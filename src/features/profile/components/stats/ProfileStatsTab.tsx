@@ -155,6 +155,7 @@ export function ProfileStatsTab({ mode, profileUserId, githubUrl, onEditGithub, 
   const openBrowser = (language = 'All Languages') => { setSearch(''); setBrowserLanguage(language); setSortMode('recommended'); setSelected([]); setBrowserOpen(true); };
 
   if (loading) return <View style={styles.loading}><ActivityIndicator color={Colors.primary}/><Text style={styles.muted}>Loading GitHub portfolio…</Text></View>;
+  if (!owner && snapshot && !snapshot.published) return null;
   if (!owner && (!snapshot?.published || !snapshot.analytics) && !publicProjects.length && !githubUrl) return null;
   if (owner && !githubUrl && !snapshot) return <View style={styles.empty}><Text style={styles.muted}>Add a GitHub profile URL to display your analytics and projects.</Text><Pressable onPress={onEditGithub} style={styles.outlineButton}><Text style={styles.actionText}>Edit Profile</Text></Pressable></View>;
 

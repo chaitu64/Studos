@@ -8,8 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { Colors, Typography, Spacing, BorderRadius } from '@/constants/theme';
 import AcademicIdentityFields from '@/components/academic/AcademicIdentityFields';
-import SearchableMultiSelect from '@/components/academic/SearchableMultiSelect';
-import { interestSuggestions, normalizeSelections, skillSuggestions, validProfileUrl } from '@/data/profileOptions';
+import { normalizeSelections, validProfileUrl } from '@/data/profileOptions';
 import { uploadProfileAvatar } from '@/services/shared/profiles/profileMediaService';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
 import { findAcademicProgram } from '@/data/academicCatalog';
@@ -17,9 +16,12 @@ import { Avatar } from '@/components/ui/Avatar';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { AnimatedProgressBar, FadeInSlide, ScalePressable } from '@/components/motion/MotionPrimitives';
 import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate, limitProfileBioInput, profileBioLength } from '@/utils/profileBio';
+import { UsernameInput } from '@/features/profile/components/UsernameInput';
+import { normalizeUsername, validateUsername, usernameSaveError } from '@/utils/username';
+import { ProfileTaxonomyPicker } from '@/features/profile/components/ProfileTaxonomyPicker';
 
-type Fields = { first: string; middle: string; last: string; college: string; degree: string; branch: string; year: string; gradYear: string; duration: string; phone: string; avatar: string; bio: string; skills: string; interests: string; github: string; linkedin: string; portfolio: string; openToTeams: boolean };
-const normalizeList = (value: string) => normalizeSelections(value.split(','));
+type Fields = { first: string; middle: string; last: string; username: string; college: string; degree: string; branch: string; year: string; gradYear: string; duration: string; phone: string; avatar: string; bio: string; skills: string[]; interests: string[]; github: string; linkedin: string; portfolio: string; openToTeams: boolean };
+type TextFieldKey = Exclude<keyof Fields, 'skills' | 'interests' | 'openToTeams'>;
 const realName = (value?: string) => {
   const name = value?.trim() || '';
   return /^(student|user|new user|not provided)$/i.test(name) ? '' : name;
@@ -28,45 +30,12 @@ const fieldsFromUser = (user: ReturnType<typeof useApp>['user']): Fields => {
   const nameParts = realName(user.name).split(/\s+/).filter(Boolean);
   const givenName = realName(user.givenName) || nameParts[0] || '';
   return {
-    first: givenName, middle: realName(user.middleName) || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : ''),
+    first: givenName, middle: realName(user.middleName) || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : ''), username: user.username || '',
     last: realName(user.familyName) || (nameParts.length > 1 ? nameParts[nameParts.length - 1] : ''), college: user.college || '', degree: user.degree || '', branch: user.branch || '',
     year: user.studyYear || '', gradYear: user.gradYear || '', duration: '', phone: user.phoneNumber || '', avatar: user.avatar || '', bio: user.shortBio || '',
-    skills: user.skills.join(', '), interests: user.interests.join(', '), github: user.githubUrl || '', linkedin: user.linkedinUrl || '', portfolio: user.portfolioUrl || '', openToTeams: user.openToTeams || false,
+    skills: [...user.skills], interests: [...user.interests], github: user.githubUrl || '', linkedin: user.linkedinUrl || '', portfolio: user.portfolioUrl || '', openToTeams: user.openToTeams || false,
   };
 };
-
-function academicRecommendations(kind: 'skills' | 'interests', degree: string, branch: string, catalog: string[]) {
-  const context = `${degree} ${branch}`.toLocaleLowerCase('en');
-  const technical = /computer|software|information|data|artificial intelligence|machine learning|cse|aiml|ai&ds|programming|cyber/i.test(context);
-  const engineering = /engineer|electronic|electrical|mechanical|civil|robot|embedded|ece|eee/i.test(context);
-  const business = /business|commerce|management|finance|account|marketing|mba|bba/i.test(context);
-  const design = /design|arts|architecture|media|fashion|visual|ux|ui/i.test(context);
-  const science = /science|biology|chemistry|physics|math|medical|health|pharmacy|nursing/i.test(context);
-  const skillPriority = technical
-    ? ['Python', 'Java', 'SQL', 'React', 'Git', 'JavaScript', 'PostgreSQL', 'Machine Learning']
-    : engineering
-      ? ['Python', 'C', 'C++', 'Arduino', 'ESP32', 'Embedded Systems', 'IoT', 'Git']
-      : business
-        ? ['SQL', 'Python', 'Data Analysis', 'Figma', 'Git', 'JavaScript', 'PostgreSQL', 'Excel']
-        : design
-          ? ['Figma', 'UI/UX Design', 'React', 'JavaScript', 'HTML', 'CSS', 'Git', 'Python']
-          : science
-            ? ['Python', 'SQL', 'Data Analysis', 'Machine Learning', 'TensorFlow', 'PyTorch', 'Git', 'Data Science']
-            : ['Python', 'Java', 'SQL', 'React', 'Git', 'Figma', 'JavaScript', 'PostgreSQL'];
-  const interestPriority = technical
-    ? ['Artificial Intelligence', 'Research', 'Open Source', 'Cybersecurity', 'Web Development', 'App Development', 'Robotics', 'Data Science']
-    : engineering
-      ? ['Robotics', 'Internet of Things', 'Research', 'Open Source', 'Artificial Intelligence', 'Hackathons', 'Cloud Computing', 'Cybersecurity']
-      : business
-        ? ['Entrepreneurship', 'Startups', 'Research', 'Product Design', 'Social Impact', 'Community Building', 'Hackathons', 'Open Source']
-        : design
-          ? ['Product Design', 'UI/UX Design', 'Game Development', 'Research', 'Social Impact', 'Entrepreneurship', 'Open Source', 'Startups']
-          : science
-            ? ['Research', 'Artificial Intelligence', 'Data Science', 'Social Impact', 'Open Source', 'Entrepreneurship', 'Robotics', 'Hackathons']
-            : ['Artificial Intelligence', 'Research', 'Entrepreneurship', 'Open Source', 'Product Design', 'Innovation', 'Hackathons', 'Social Impact'];
-  const prioritized = kind === 'skills' ? skillPriority : interestPriority;
-  return normalizeSelections([...prioritized, ...catalog]).filter((item) => catalog.some((value) => value.toLocaleLowerCase('en') === item.toLocaleLowerCase('en'))).slice(0, 8);
-}
 
 export default function OnboardingRoute() {
   const { session } = useAuth();
@@ -82,6 +51,7 @@ export default function OnboardingRoute() {
   const draftDisabled = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [usernameError, setUsernameError] = useState('');
   const [bioLimitNotice, setBioLimitNotice] = useState('');
   const bioInvalid = !isProfileBioValidForUpdate(fields.bio, user.shortBio);
   const [branchNeedsReview, setBranchNeedsReview] = useState(false);
@@ -106,7 +76,7 @@ export default function OnboardingRoute() {
         try {
           const saved = await AsyncStorage.getItem(`studos:onboarding-draft:${session.user.id}`);
           if (saved) {
-            const draft = JSON.parse(saved) as { savedAt?: number; step?: number; fields?: Partial<Pick<Fields, 'first' | 'college' | 'degree' | 'branch' | 'year' | 'gradYear' | 'duration'>> };
+            const draft = JSON.parse(saved) as { savedAt?: number; step?: number; fields?: Partial<Pick<Fields, 'first' | 'username' | 'college' | 'degree' | 'branch' | 'year' | 'gradYear' | 'duration'>> };
             if (draft.savedAt && Date.now() - draft.savedAt < 14 * 24 * 60 * 60 * 1000 && draft.fields) {
               Object.assign(base, Object.fromEntries(Object.entries(draft.fields).filter(([, value]) => typeof value === 'string')));
               if (draft.step === 2 || draft.step === 3) restoredStep = draft.step;
@@ -128,13 +98,13 @@ export default function OnboardingRoute() {
   useEffect(() => {
     if (!draftReady || editing || !session?.user.id || draftDisabled.current) return;
     const timer = setTimeout(() => {
-      const draft = { savedAt: Date.now(), step, fields: { first: fields.first, college: fields.college, degree: fields.degree, branch: fields.branch, year: fields.year, gradYear: fields.gradYear, duration: fields.duration } };
+      const draft = { savedAt: Date.now(), step, fields: { first: fields.first, username: fields.username, college: fields.college, degree: fields.degree, branch: fields.branch, year: fields.year, gradYear: fields.gradYear, duration: fields.duration } };
       void AsyncStorage.setItem(`studos:onboarding-draft:${session.user.id}`, JSON.stringify(draft)).catch(() => undefined);
     }, 250);
     return () => clearTimeout(timer);
-  }, [draftReady, editing, fields.branch, fields.college, fields.degree, fields.duration, fields.first, fields.gradYear, fields.year, session?.user.id, step]);
+  }, [draftReady, editing, fields.branch, fields.college, fields.degree, fields.duration, fields.first, fields.gradYear, fields.username, fields.year, session?.user.id, step]);
 
-  const set = (key: keyof Fields, value: string) => {
+  const set = (key: TextFieldKey, value: string) => {
     setFields((current) => ({ ...current, [key]: value }));
     if (key === 'avatar') { setAvatarStoragePath(''); setAvatarAsset(null); }
   };
@@ -155,6 +125,7 @@ export default function OnboardingRoute() {
       if (fields.gradYear.trim()) { const year = Number(fields.gradYear); if (!/^\d{4}$/.test(fields.gradYear) || year < new Date().getFullYear() || year > 2200) return 'Enter a graduation year from the current year onward.'; }
     } else if (step === 2) {
       if (!fields.first.trim()) return 'Add your first name.';
+      if (validateUsername(normalizeUsername(fields.username))) return validateUsername(normalizeUsername(fields.username)) || '';
       if (fields.phone.trim() && !/^[+\d().\-\s]{7,20}$/.test(fields.phone.trim())) return 'Enter a valid phone number.';
       if (bioInvalid) return `Shorten your bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving.`;
     } else if (!validProfileUrl('github', fields.github)) return 'Enter a valid GitHub profile URL using https://github.com/username.';
@@ -177,9 +148,10 @@ export default function OnboardingRoute() {
       const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset, session?.user) : avatarStoragePath;
       await updateProfile({
         name: [fields.first.trim(), fields.middle.trim(), fields.last.trim()].filter(Boolean).join(' '),
+        username: normalizeUsername(fields.username) || null,
         givenName: fields.first.trim(), middleName: fields.middle.trim(), familyName: fields.last.trim(),
         college: fields.college.trim(), degree: fields.degree.trim(), branch: fields.branch.trim(), studyYear: fields.year, gradYear: fields.gradYear,
-        phoneNumber: fields.phone.trim(), avatar: avatarAsset ? '' : fields.avatar.trim(), avatarStoragePath: uploadedAvatarPath, shortBio: fields.bio.trim() === user.shortBio.trim() ? user.shortBio : fields.bio.trim(), skills: normalizeList(fields.skills), interests: normalizeList(fields.interests),
+        phoneNumber: fields.phone.trim(), avatar: avatarAsset ? '' : fields.avatar.trim(), avatarStoragePath: uploadedAvatarPath, shortBio: fields.bio.trim() === user.shortBio.trim() ? user.shortBio : fields.bio.trim(), skills: normalizeSelections(fields.skills), interests: normalizeSelections(fields.interests),
         githubUrl: fields.github.trim(), linkedinUrl: fields.linkedin.trim(), portfolioUrl: fields.portfolio.trim(),
         openToTeams: fields.openToTeams,
       });
@@ -188,7 +160,7 @@ export default function OnboardingRoute() {
         await AsyncStorage.removeItem(`studos:onboarding-draft:${session.user.id}`).catch(() => undefined);
       }
       if (editing) router.back(); else router.replace('/(tabs)');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save your profile. Please try again.'); }
+    } catch (cause) { const usernameMessage = usernameSaveError(cause as { code?: string; message?: string; details?: string }); if (usernameMessage) setUsernameError(usernameMessage); setError(usernameMessage || (cause instanceof Error ? cause.message : 'Could not save your profile. Please try again.')); }
     finally { setBusy(false); }
   };
 
@@ -205,15 +177,13 @@ export default function OnboardingRoute() {
     setFields((current) => ({ ...current, avatar: '' }));
   };
 
-  const input = (key: Exclude<keyof Fields, 'openToTeams'>, label: string, numeric = false, multiline = false, placeholder = label.replace(' *', '')) => <View style={styles.field} key={key}><Text style={styles.label}>{label}</Text><TextInput nativeID={`studos-onboarding-${key}`} accessibilityLabel={label} value={fields[key]} onChangeText={(value) => {
+  const input = (key: TextFieldKey, label: string, numeric = false, multiline = false, placeholder = label.replace(' *', '')) => <View style={styles.field} key={key}><Text style={styles.label}>{label}</Text><TextInput nativeID={`studos-onboarding-${key}`} accessibilityLabel={label} value={fields[key]} onChangeText={(value) => {
     if (key !== 'bio') { set(key, value); return; }
     const inputLimit = Math.max(PROFILE_BIO_MAX_LENGTH, profileBioLength(user.shortBio));
     if (profileBioLength(value) > inputLimit) { set('bio', limitProfileBioInput(value, inputLimit)); setBioLimitNotice(`Bio length is limited to ${PROFILE_BIO_MAX_LENGTH} characters. Extra pasted text was removed.`); }
     else { set('bio', value); setBioLimitNotice(''); }
   }} placeholder={placeholder} placeholderTextColor={Colors.textSubtle} keyboardType={numeric ? 'phone-pad' : 'default'} autoCapitalize={numeric ? 'none' : 'sentences'} multiline={multiline} style={[styles.input, multiline && styles.multiline]} />{key === 'bio' ? <Text accessibilityLiveRegion="polite" style={{ color: bioInvalid ? Colors.error : Colors.textMuted, fontSize: 11, marginTop: 4 }}>{profileBioLength(fields.bio)} / {PROFILE_BIO_MAX_LENGTH}{profileBioLength(fields.bio) > PROFILE_BIO_MAX_LENGTH ? bioInvalid ? ` · Shorten before saving (${bioLimitNotice || 'existing bio exceeds the limit'}).` : ' · Existing bio is over the limit. Shorten it to change it; unrelated profile updates can still be saved.' : bioLimitNotice ? ` · ${bioLimitNotice}` : ''}</Text> : null}</View>;
   const stepLabels = ['Academic identity', 'About you', 'Skills & links'];
-  const recommendedSkills = academicRecommendations('skills', fields.degree, fields.branch, skillSuggestions);
-  const recommendedInterests = academicRecommendations('interests', fields.degree, fields.branch, interestSuggestions);
   const progressPercent = Math.round((step / 3) * 100);
 
   return <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView nativeID={step > 1 ? 'studos-onboarding-scroll' : undefined} contentContainerStyle={[styles.content, step > 1 && styles.compactContent]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -240,12 +210,14 @@ export default function OnboardingRoute() {
         {avatarAsset || fields.avatar || avatarStoragePath ? <Pressable accessibilityRole="button" accessibilityLabel="Remove profile photo" disabled={busy} onPress={removeAvatar} style={styles.removePhoto}><Text style={styles.removePhotoText}>Remove photo</Text></Pressable> : null}
       </View>
       {input('first', 'First name *')}{input('middle', 'Middle name')}{input('last', 'Last name')}
+      <UsernameInput value={fields.username} ownAuthId={session?.user.id} original={user.username || ''} onChange={(value) => { set('username', value); setUsernameError(''); }}/>
+      {usernameError ? <Text accessibilityRole="alert" style={{ color: Colors.error, fontSize: 11, marginTop: -8 }}>{usernameError}</Text> : null}
       <View style={styles.field}><View style={styles.phoneLabel}><Text style={styles.label}>Phone number</Text><View style={styles.privateLabel}><Ionicons name="lock-closed" size={11} color={Colors.textMuted}/><Text style={styles.privateText}>Private</Text></View></View><TextInput nativeID="studos-onboarding-phone" accessibilityLabel="Phone number, private" value={fields.phone} onChangeText={(value) => set('phone', value)} placeholder="Phone number" placeholderTextColor={Colors.textSubtle} keyboardType="phone-pad" style={styles.input}/></View>
       {input('bio', 'Bio', false, true, 'Write a short bio')}
     </View> : null}
     {step === 3 ? <View style={styles.form}>
-      <SearchableMultiSelect compactInline label="Skills" values={normalizeList(fields.skills)} suggestions={skillSuggestions} suggestedValues={recommendedSkills} onChange={(values) => set('skills', values.join(', '))}/>
-      <SearchableMultiSelect compactInline label="Interests" values={normalizeList(fields.interests)} suggestions={interestSuggestions} suggestedValues={recommendedInterests} onChange={(values) => set('interests', values.join(', '))}/>
+      <ProfileTaxonomyPicker label="Skills" kind="skill" values={fields.skills} branch={fields.branch} onChange={(values) => setFields((current) => ({ ...current, skills: values }))}/>
+      <ProfileTaxonomyPicker label="Interests" kind="interest" values={fields.interests} branch={fields.branch} onChange={(values) => setFields((current) => ({ ...current, interests: values }))}/>
       <View style={styles.linksSection}><View style={styles.linksHeading}><Text style={styles.linksTitle}>Links</Text><Text style={styles.optionalLabel}>Optional</Text></View>
         <View style={styles.linkField}><Ionicons name="logo-github" size={18} color={Colors.textMuted}/><TextInput nativeID="studos-onboarding-github" accessibilityLabel="GitHub URL" value={fields.github} onChangeText={(value) => set('github', value)} placeholder="github.com/username" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" keyboardType="url" style={styles.linkInput}/></View>
         <View style={styles.linkField}><Ionicons name="logo-linkedin" size={18} color={Colors.textMuted}/><TextInput nativeID="studos-onboarding-linkedin" accessibilityLabel="LinkedIn URL" value={fields.linkedin} onChangeText={(value) => set('linkedin', value)} placeholder="linkedin.com/in/username" placeholderTextColor={Colors.textSubtle} autoCapitalize="none" keyboardType="url" style={styles.linkInput}/></View>

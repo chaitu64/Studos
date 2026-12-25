@@ -16,10 +16,10 @@ class PortfolioData(BaseModel):
 class PortfolioDetailsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    background: str | None = Field(default=None, max_length=1200)
+    background: str | None = None
     strengths: list[str] | None = Field(default=None, max_length=20)
-    career_goals: str | None = Field(default=None, max_length=1200)
-    career_interests: list[str] | None = Field(default=None, max_length=20)
+    career_goals: str | None = None
+    career_interests: list[str] | None = None
     preferred_roles: list[str] | None = Field(default=None, max_length=20)
     cgpa: float | None = Field(default=None, ge=0, le=100)
     cgpa_scale: float | None = Field(default=None, gt=0, le=100)

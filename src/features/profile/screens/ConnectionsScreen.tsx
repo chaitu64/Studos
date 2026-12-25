@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -90,7 +91,8 @@ export default function ConnectionsScreen() {
       </Pressable>
       <Pressable accessibilityRole="button" onPress={() => router.push(studentProfileRoute({ type: 'real', id: item.auth_user_id }) as never)} style={styles.person}>
         <Text numberOfLines={1} style={styles.name}>{name}</Text>
-        <Text numberOfLines={1} style={styles.detail}>{item.college || [item.degree, item.branch].filter(Boolean).join(' · ') || 'StudOS student'}</Text>
+        {item.username ? <Text numberOfLines={1} style={{ color: Colors.textMuted, fontSize: 11 }}>@{item.username}</Text> : null}
+        <Text numberOfLines={1} style={styles.detail}>{formatAcademicInfo({ college: item.college, degree: item.degree, branch: item.branch }) || 'StudOS student'}</Text>
         {item.mutualCount ? <Text numberOfLines={1} style={styles.mutual}>{item.mutualNames.length ? `Followed by ${item.mutualNames[0]}${item.mutualCount > 1 ? ` and ${item.mutualCount - 1} others` : ''}` : `${item.mutualCount} mutual connections`}</Text> : null}
       </Pressable>
       {item.auth_user_id !== session?.user.id ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: busyIds.has(item.auth_user_id) }} disabled={busyIds.has(item.auth_user_id)} onPress={() => void toggleFollow(item)} style={[styles.followButton, item.isFollowing && styles.followingButton]}><Text style={[styles.followText, item.isFollowing && styles.followingText]}>{busyIds.has(item.auth_user_id) ? 'Saving…' : buttonLabel}</Text></Pressable> : null}

@@ -75,6 +75,15 @@ export async function updateOwnerPortfolioDetails(ownerId: string, values: Parti
   await backendWrite<{ saved: boolean }>('/portfolio/details', 'PATCH', values);
 }
 
+export async function saveOwnerPortfolioBackgroundGoals(input: { background: string; strengths: string[]; careerGoals: string }): Promise<void> {
+  const { error } = await v2ReadRepository.schema().rpc('save_portfolio_background_goals', {
+    p_background: input.background,
+    p_strengths: input.strengths,
+    p_career_goals: input.careerGoals,
+  });
+  if (error) throw error;
+}
+
 export async function createOwnerPortfolioProject(ownerId: string, project: FeaturedProjectInput): Promise<void> {
   await assertOwner(ownerId);
   await backendWrite<{ saved: boolean }>('/portfolio/projects', 'POST', {

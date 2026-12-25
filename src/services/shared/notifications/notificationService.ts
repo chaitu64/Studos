@@ -2,6 +2,7 @@ import type { NotificationItem } from '../../../types/index';
 import { requireSupabase } from '../supabase';
 import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { V2_NOTIFICATION_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
+import { v2ProfileDirectoryRepository } from '../../v2/profile/v2ProfileDirectoryRepository';
 
 const typeFor = (value: string): NotificationItem['type'] => {
   if (value === 'team_invitation') return 'team_invite';
@@ -15,6 +16,42 @@ function requireReadWriteApproval() {
   }
 }
 const PAGE_SIZE = 40;
+const preferenceForEvent: Record<string, string> = {
+  content_reaction: 'notify_reactions',
+  comment_reaction: 'notify_reactions',
+  content_comment: 'notify_comments',
+  collaboration_request: 'notify_collaborations',
+  collaboration_accepted: 'notify_collaborations',
+  collaboration_rejected: 'notify_collaborations',
+  team_application: 'notify_team_requests',
+  team_invitation: 'notify_team_requests',
+  team_invitation_accepted: 'notify_team_requests',
+  team_invitation_declined: 'notify_team_requests',
+  service_interest: 'notify_services',
+  service_accepted: 'notify_services',
+  service_declined: 'notify_services',
+  connect_invitation: 'notify_collaborations',
+  connect_invitation_accepted: 'notify_collaborations',
+  connect_invitation_declined: 'notify_collaborations',
+  follow: 'notify_followers',
+};
+
+const collaborationEventTypes = ['collaboration_request', 'collaboration_accepted', 'collaboration_rejected'];
+
+function preferenceDisabled(preferences: Record<string, unknown> | null, eventType: string, entityType?: string | null): boolean {
+  if (eventType.startsWith('collaboration_') && entityType === 'team_opening') {
+    return preferences?.notify_team_requests === false;
+  }
+  const preference = preferenceForEvent[eventType];
+  return preference ? preferences?.[preference] === false : false;
+}
+
+function disabledNotificationEvents(preferences: Record<string, unknown>): string[] {
+  return [...new Set(Object.entries(preferenceForEvent)
+    .filter(([, key]) => preferences[key] === false)
+    .filter(([eventType]) => !collaborationEventTypes.includes(eventType))
+    .map(([eventType]) => eventType))];
+}
 
 export const notificationService = {
   subscribe(userId: string, refresh: () => void) {
@@ -43,26 +80,42 @@ export const notificationService = {
     if (authError) throw authError;
     if (!user) return { items: [], hasMore: false, unreadCount: 0 };
     const v2 = v2ReadRepository.schema();
-    const [notificationRows, preferenceRow, unreadResult] = await Promise.all([
+    const [notificationRows, preferenceRow] = await Promise.all([
       v2.from('my_activity_notifications')
         .select('id,recipient_id,actor_id,actor_name,actor_avatar_url,event_type,entity_type,entity_id,content_id,title,body,target_path,is_read,created_at')
         .eq('recipient_id', user.id).order('created_at', { ascending: false }).order('id', { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1),
       v2.from('my_profile_preferences').select('preferences').maybeSingle(),
-      v2.from('notifications').select('id', { count: 'exact', head: true }).eq('recipient_id', user.id).eq('is_read', false).neq('event_type', 'message'),
     ]);
     if (notificationRows.error) {
       if (__DEV__) console.warn('[STUDOS notifications] Activity feed query failed.', { code: notificationRows.error.code, message: notificationRows.error.message });
       throw notificationRows.error;
     }
     if (preferenceRow.error) throw preferenceRow.error;
-    if (unreadResult.error) throw unreadResult.error;
-    const count = unreadResult.count;
     const preferences = preferenceRow.data?.preferences as Record<string, unknown> | null;
     if (preferences?.in_app_notifications === false) return { items: [], hasMore: false, unreadCount: 0 };
+    let unreadQuery = v2.from('notifications').select('id', { count: 'exact', head: true })
+      .eq('recipient_id', user.id).eq('is_read', false).neq('event_type', 'message');
+    const disabledEvents = disabledNotificationEvents(preferences || {});
+    if (disabledEvents.length) unreadQuery = unreadQuery.not('event_type', 'in', `(${disabledEvents.join(',')})`);
+    const collaborationDisabled = preferences?.notify_collaborations === false;
+    const teamRequestsDisabled = preferences?.notify_team_requests === false;
+    if (collaborationDisabled && teamRequestsDisabled) {
+      unreadQuery = unreadQuery.not('event_type', 'in', `(${collaborationEventTypes.join(',')})`);
+    } else if (collaborationDisabled) {
+      unreadQuery = unreadQuery.or(`event_type.not.in.(${collaborationEventTypes.join(',')}),entity_type.eq.team_opening`);
+    } else if (teamRequestsDisabled) {
+      unreadQuery = unreadQuery.or(`event_type.not.in.(${collaborationEventTypes.join(',')}),entity_type.neq.team_opening`);
+    }
+    const { count, error: unreadError } = await unreadQuery;
+    if (unreadError) throw unreadError;
     const rows = notificationRows.data || [];
+    const actors = await v2ProfileDirectoryRepository.byAuthIds([...new Set(rows.map(row => row.actor_id).filter((id): id is string => Boolean(id)))]);
     return {
-      items: rows.filter(row => row.event_type !== 'message' || preferences?.notify_messages !== false).map(row => ({
+      items: rows.filter(row => {
+        if (row.event_type === 'message') return preferences?.notify_messages !== false;
+        return !preferenceDisabled(preferences, row.event_type || '', row.entity_type);
+      }).map(row => ({
         id: row.id || '',
         type: typeFor(row.event_type || ''),
         title: row.actor_name || 'StudOS',
@@ -73,6 +126,7 @@ export const notificationService = {
         actionUrl: row.target_path || undefined,
         avatar: row.actor_avatar_url || undefined,
         actorId: row.actor_id || undefined,
+        actorUsername: row.actor_id ? actors.get(row.actor_id)?.username || null : null,
         eventType: row.event_type || undefined,
         entityType: row.entity_type || undefined,
         entityId: row.entity_id || undefined,

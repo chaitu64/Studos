@@ -46,7 +46,7 @@ interface AppContextType {
   toggleSavePost: (id: string) => Promise<void>;
   addPostComment: (postId: string, text: string) => Promise<CommunityPostComment>;
   editCommunityPost: (id: string, patch: Partial<CommunityPost>) => Promise<void>;
-  deleteCommunityPost: (id: string) => Promise<void>;
+  deleteCommunityPost: (id: string) => Promise<boolean>;
   applyToCollaborate: (postId: string, note: string, role?: string) => Promise<{ success: boolean; message: string }>;
   refreshAll: (updatedProfile?: UserProfile) => Promise<void>;
   updateProfile: (updated: Partial<UserProfile>) => Promise<UserProfile>;
@@ -420,8 +420,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const deleteCommunityPost = async (id: string) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to delete a community post.');
-    await postService.remove(id);
+    const result = await postService.remove(id);
     setCommunityPosts((previous) => previous.filter((post) => post.id !== id));
+    return result.recoverable;
   };
 
   const toggleLikePost = async (id: string) => {

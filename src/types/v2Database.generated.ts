@@ -2376,6 +2376,27 @@ export type Database = {
         }
         Relationships: []
       }
+      profile_taxonomy_options: {
+        Row: {
+          domain_key: string
+          domain_label: string
+          option_type: string
+          label: string
+        }
+        Insert: {
+          domain_key: string
+          domain_label: string
+          option_type: string
+          label: string
+        }
+        Update: {
+          domain_key?: string
+          domain_label?: string
+          option_type?: string
+          label?: string
+        }
+        Relationships: []
+      }
       profile_portfolio_details: {
         Row: {
           background: string | null
@@ -3819,6 +3840,39 @@ export type Database = {
         }
         Relationships: []
       }
+      grabcad_portfolio_cache: {
+        Row: {
+          analytics: Json
+          fetched_at: string
+          grabcad_username: string
+          profile_url: string
+          projects: Json
+          published: boolean
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          analytics?: Json
+          fetched_at?: string
+          grabcad_username: string
+          profile_url: string
+          projects?: Json
+          published?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          analytics?: Json
+          fetched_at?: string
+          grabcad_username?: string
+          profile_url?: string
+          projects?: Json
+          published?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       work_completions: {
         Row: {
           confirmed_a_at: string | null
@@ -4281,9 +4335,41 @@ export type Database = {
       }
     }
     Functions: {
+      get_public_profile_career_interests: {
+        Args: { p_user_ids: string[] }
+        Returns: { auth_user_id: string; career_interests: string[] }[]
+      }
+      save_portfolio_background_goals: {
+        Args: { p_background: string; p_strengths: string[]; p_career_goals: string }
+        Returns: undefined
+      }
+      get_profile_trust_summaries: {
+        Args: { p_user_ids: string[] }
+        Returns: {
+          user_id: string
+          trust_score: number | null
+          score_status: string
+          simulated: boolean
+          completed_works: number | null
+          review_count: number | null
+          average_peer_rating: number | null
+          project_evidence_score: number | null
+          peer_review_score: number | null
+          reliability_score: number | null
+          confidence: string | null
+        }[]
+      }
       recommend_contents_v1: {
         Args: { p_surface: string; p_kind: string | null; p_limit: number; p_offset: number; p_personalized: boolean }
         Returns: { content_id: string; content_type: string; rank_score: number; reason: string | null }[]
+      }
+      grabcad_snapshot: {
+        Args: { p_user_id: string }
+        Returns: Json
+      }
+      grabcad_publish: {
+        Args: { p_published: boolean }
+        Returns: boolean
       }
       accept_problem_solution: {
         Args: { p_problem_id: string; p_solution_id: string }

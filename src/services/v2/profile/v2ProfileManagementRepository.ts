@@ -3,7 +3,7 @@ import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2ProfileDirectoryRepository } from './v2ProfileDirectoryRepository';
 
 export type ProfileRecord = { key: string; title: string; subtitle?: string; kind: string; createdAt?: string; route?: string; status?: string; raw: Record<string, unknown> };
-export type RecordKind = 'activity' | 'likes' | 'upvotes' | 'comments' | 'poll-votes' | 'solutions' | 'tool-reviews' | 'recent' | 'searches' | 'saved' | 'published' | 'drafts' | 'archived' | 'deleted' | 'reports' | 'collaborations' | 'service-requests' | 'blocked' | 'muted' | 'hidden' | 'collections';
+export type RecordKind = 'activity' | 'likes' | 'upvotes' | 'comments' | 'poll-votes' | 'solutions' | 'tool-reviews' | 'recent' | 'searches' | 'saved' | 'published' | 'drafts' | 'archived' | 'deleted' | 'reports' | 'issue-reports' | 'collaborations' | 'service-requests' | 'blocked' | 'muted' | 'hidden' | 'collections';
 const PAGE_SIZE = 30;
 
 function contentRoute(contentType: string | null, id: string | null) {
@@ -38,6 +38,8 @@ export const v2ProfileManagementRepository = {
       table = 'search_history'; ordering = 'last_searched_at'; query = v2.from('search_history').select('query,last_searched_at', { count: 'exact' });
     } else if (kind === 'reports') {
       table = 'my_reports'; ordering = 'created_at'; query = v2.from('my_reports').select('*', { count: 'exact' });
+    } else if (kind === 'issue-reports') {
+      table = 'app_issue_reports'; ordering = 'created_at'; query = v2.from('app_issue_reports').select('id,category,title,description,screen,status,created_at,updated_at', { count: 'exact' });
     } else if (kind === 'collaborations' || kind === 'service-requests') {
       table = 'my_collaboration_activity'; ordering = 'occurred_at'; query = v2.from('my_collaboration_activity').select('*', { count: 'exact' });
       if (kind === 'service-requests') query = query.ilike('activity_type', '%service%');
@@ -72,7 +74,7 @@ export const v2ProfileManagementRepository = {
     } else {
       return { rows: [], count: 0, hasMore: false };
     }
-    if (search.trim() && ['my_activity', 'my_saved_items', 'my_content', 'my_recently_viewed', 'my_reports'].includes(table)) query = query.ilike('title', `%${search.trim().replace(/[%_,]/g, ' ')}%`);
+    if (search.trim() && ['my_activity', 'my_saved_items', 'my_content', 'my_recently_viewed', 'my_reports', 'app_issue_reports'].includes(table)) query = query.ilike('title', `%${search.trim().replace(/[%_,]/g, ' ')}%`);
     const { data, count, error } = await query.order(ordering, { ascending: false }).range(offset, offset + PAGE_SIZE - 1);
     if (error) throw error;
     const relatedTargets = new Map<string, { title: string; description?: string; route: string }>();
@@ -117,8 +119,10 @@ export const v2ProfileManagementRepository = {
       const contentType = row.content_type || row.kind;
       const related = relatedTargets.get(String(row.item_id || ''));
       const title = row.title || row.query || row.name || related?.title || (kind === 'service-requests' ? 'Service request' : kind === 'collaborations' ? 'Collaboration activity' : 'Saved item');
-      const subtitle = row.detail || row.description || row.reason || related?.description || row.status || row.target_type;
-      const route = ['collections', 'reports', 'blocked', 'muted', 'drafts', 'archived'].includes(kind)
+      const subtitle = kind === 'issue-reports'
+        ? [row.category, row.status, row.description].filter(Boolean).join(' · ')
+        : row.detail || row.description || row.reason || related?.description || row.status || row.target_type;
+      const route = ['collections', 'reports', 'issue-reports', 'blocked', 'muted', 'drafts', 'archived'].includes(kind)
         ? undefined
         : row.item_kind === 'tool' || contentType === 'tool'
         ? `/toolkit/${row.target_id || contentId}`

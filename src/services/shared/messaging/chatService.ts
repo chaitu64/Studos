@@ -84,27 +84,28 @@ export const chatService = {
         lastMessage: row.last_message_preview || '',
         lastMessageTime: row.last_message_at || row.created_at,
         // The V2 contract does not provide a verified unread aggregate.
-        subtitle: isDirect ? [peer?.branch, peer?.college].filter(Boolean).join(' · ') : `${otherIds.length + 1} members`,
+        subtitle: isDirect ? [peer?.username ? `@${peer.username}` : '', peer?.branch, peer?.college].filter(Boolean).join(' · ') : `${otherIds.length + 1} members`,
         membersCount: isDirect ? undefined : otherIds.length + 1,
       };
     });
   },
 
-  async messageRecipients(query = '', page = 0): Promise<{ items: { id: string; name: string; avatar: string; college: string; branch: string; degree: string }[]; hasMore: boolean }> {
+  async messageRecipients(query = '', page = 0): Promise<{ items: { id: string; name: string; username: string | null; avatar: string; college: string; branch: string; degree: string }[]; hasMore: boolean }> {
     const { user, v2 } = await currentUser();
     const cleaned = query.trim().replace(/[%(),.*]/g, ' ').replace(/\s+/g, ' ').slice(0, 80);
+    const usernameSearch = cleaned.startsWith('@');
     let request = v2.from('profiles')
       .select('id,auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,avatar_url,onboarding_completed')
       .neq('auth_user_id', user.id).eq('onboarding_completed', true);
-    for (const term of cleaned.split(' ').filter(Boolean).slice(0, 5)) {
+    for (const term of (usernameSearch ? [cleaned.slice(1)] : cleaned.split(' ')).filter(Boolean).slice(0, 5)) {
       const pattern = `%${term}%`;
-      request = request.or(['first_name', 'middle_name', 'last_name', 'college', 'branch', 'degree'].map((field) => `${field}.ilike.${pattern}`).join(','));
+      request = request.or((usernameSearch ? ['username'] : ['first_name', 'middle_name', 'last_name', 'username', 'college', 'branch', 'degree']).map((field) => `${field}.ilike.${pattern}`).join(','));
     }
     const result = await request.order('first_name').order('auth_user_id').range(Math.max(0, page) * 30, Math.max(0, page) * 30 + 29);
     if (result.error) throw result.error;
     const rows = result.data || [];
     return { items: rows.map((profile) => ({
-      id: profile.auth_user_id, name: displayName(profile), avatar: profile.avatar_url || '',
+      id: profile.auth_user_id, name: displayName(profile), username: profile.username || null, avatar: profile.avatar_url || '',
       college: profile.college || '', branch: profile.branch || '', degree: profile.degree || '',
     })), hasMore: rows.length === 30 };
   },
@@ -112,7 +113,7 @@ export const chatService = {
   async messageRecipientsByIds(ids: string[]) {
     const profiles = await v2ProfileDirectoryRepository.byAuthOrProfileIds(ids);
     return Object.fromEntries([...profiles].map(([id, profile]) => [id, {
-      id, name: displayName(profile), avatar: profile.avatar_url || '',
+      id, name: displayName(profile), username: profile.username || null, avatar: profile.avatar_url || '',
       college: profile.college || '', branch: profile.branch || '', degree: profile.degree || '',
     }]));
   },
@@ -266,7 +267,7 @@ export const chatService = {
     const reactionRows = reactions.data || [];
     return rows.map((row) => ({
       id: row.id, conversationId: row.conversation_id, senderId: row.sender_id,
-      senderName: displayName(profiles.get(row.sender_id)), senderAvatar: profiles.get(row.sender_id)?.avatar_url || '',
+      senderName: displayName(profiles.get(row.sender_id)), senderUsername: profiles.get(row.sender_id)?.username || null, senderAvatar: profiles.get(row.sender_id)?.avatar_url || '',
       text: hiddenIds.has(row.id) ? 'Message deleted for you' : row.deleted_at ? 'This message was deleted' : row.body,
       timestamp: row.created_at, isCurrentUser: row.sender_id === user.id,
       editedAt: row.edited_at || undefined, deletedAt: row.deleted_at || undefined, isDeleted: Boolean(row.deleted_at),

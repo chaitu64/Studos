@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { formatBranch } from '@/utils/academicDisplay';
 import {
   ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Share,
   ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
@@ -168,6 +169,7 @@ export default function IdeaDetailScreen() {
           id: c.id,
           userId: c.authorId,
           userName: c.authorName,
+          userUsername: c.authorUsername,
           userAvatar: c.avatarUrl || '',
           userRole: c.branch || '',
           content: c.body,
@@ -509,7 +511,7 @@ export default function IdeaDetailScreen() {
                     <Avatar uri={c.avatarUrl || ''} name={c.name} size={34} />
                     <View style={styles.collaboratorInfo}>
                       <Text style={styles.collaboratorName}>{c.name}</Text>
-                      <Text style={styles.collaboratorRole}>{c.role || c.branch || 'Collaborator'}</Text>
+                      <Text style={styles.collaboratorRole}>{c.role || formatBranch(c.branch) || 'Collaborator'}</Text>
                     </View>
                   </TouchableOpacity>
                 ))}
@@ -527,7 +529,7 @@ export default function IdeaDetailScreen() {
                 </TouchableOpacity>
                 <View style={styles.commentContent}>
                   <View style={styles.commentHeader}>
-                    <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}><Text style={styles.commentName}>{comment.userName}</Text></TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="link" accessibilityLabel={`View ${comment.userName}'s profile`} onPress={openAuthor}><Text style={styles.commentName}>{comment.userName}</Text></TouchableOpacity>{comment.userUsername ? <Text style={{ color: Colors.textMuted, fontSize: 10 }}>@{comment.userUsername}</Text> : null}
                     <Text style={styles.commentTime}>{relativeTime(comment.createdAt)}</Text>
                   </View>
                   <Text selectable style={styles.commentText}>{comment.content}</Text>

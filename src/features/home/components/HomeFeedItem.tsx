@@ -36,7 +36,7 @@ type Props = {
   onSaveIdea?: () => void;
   onLike?: () => void;
   onSavePost?: () => void;
-  onDeletePost?: () => void;
+  onDeletePost?: () => Promise<boolean>;
   canDeletePost?: boolean;
   onAddComment?: (entry: HomeFeedEntry, text: string) => Promise<CommunityPostComment | null>;
   onShare?: () => void;
@@ -239,7 +239,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
         <View style={styles.authorCopy}>
           <Text style={styles.authorName} numberOfLines={1}>{author.name}</Text>
           {author.username ? <Text style={{ color: Colors.textMuted, fontSize: 10, lineHeight: 13 }}>@{author.username}</Text> : null}
-          <Text style={styles.authorMeta} numberOfLines={1}>{[author.academic, relativeTime(entry.createdAt)].filter(Boolean).join(' Â· ')}</Text>
+          <Text style={styles.authorMeta} numberOfLines={1}>{[author.academic, relativeTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
         </View>
       </Pressable>
       {session?.user.id && authorId && authorId !== session.user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={visibleFollowState?.followStatus === 'requested' ? 'Cancel follow request' : visibleFollowState?.followStatus === 'following' ? 'Unfollow account' : 'Follow account'} accessibilityState={{ disabled: followBusy }} disabled={followBusy} onPress={() => { void toggleFollow(); }} style={[styles.feedFollowButton, (visibleFollowState?.followStatus === 'following' || visibleFollowState?.followStatus === 'requested') && styles.feedFollowingButton]}>
@@ -377,11 +377,11 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
             <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode(null)} style={styles.postMenuCancel}><Text style={styles.postMenuCancelText}>Cancel</Text></TouchableOpacity>
           </> : postMenuMode === 'delete' ? <>
             <Text style={styles.postMenuTitle}>Delete post?</Text>
-            <Text style={styles.postMenuMessage}>This removes the post from the feed. If its content type supports recovery, you can restore it from Settings â†’ Recently Deleted.</Text>
+            <Text style={styles.postMenuMessage}>This removes the post from the feed. If its content type supports recovery, you can restore it from Settings → Recently Deleted.</Text>
             <View style={styles.postMenuButtons}>
               <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode('options')} style={styles.postMenuSecondaryButton}><Text style={styles.postMenuCancelText}>Cancel</Text></TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" disabled={busyAction === `delete:${entry.id}`} onPress={() => { setPostMenuMode(null); onDeletePost?.(); }} style={[styles.postMenuDeleteButton, busyAction === `delete:${entry.id}` && styles.postMenuDisabled]}>
-                <Text style={styles.postMenuDeleteButtonText}>{busyAction === `delete:${entry.id}` ? 'Deletingâ€¦' : 'Delete post'}</Text>
+              <TouchableOpacity accessibilityRole="button" disabled={busyAction === `delete:${entry.id}`} onPress={() => { void (async () => { if (await onDeletePost?.()) setPostMenuMode(null); })(); }} style={[styles.postMenuDeleteButton, busyAction === `delete:${entry.id}` && styles.postMenuDisabled]}>
+                <Text style={styles.postMenuDeleteButtonText}>{busyAction === `delete:${entry.id}` ? 'Deleting…' : 'Delete post'}</Text>
               </TouchableOpacity>
             </View>
           </> : postMenuMode === 'save-unavailable' ? <>

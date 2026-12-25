@@ -18,6 +18,8 @@ import { subscribeSavedContentChanges } from '@/services/shared/events/savedCont
 import { DiscoveryItem } from '@/components/discovery/DiscoverySwipeCard';
 import { runSingleFlight } from '@/services/v2/services/submissionGuard.mjs';
 import { ConnectDiscoveryContent } from '@/features/connect/components/ConnectDiscoveryContent';
+import { toV2HomeEntry } from '@/services/v2/content/v2FeedAdapter';
+import type { V2FeedItem } from '@/services/v2/content/v2FeedRepository';
 import { servicePublishingDiagnostic, servicePublishingErrorMessage } from '@/services/v2/services/v2ServicePublishingErrors.mjs';
 import { appAlert } from '@/utils/appAlert';
 
@@ -288,6 +290,7 @@ export default function ConnectExperience() {
       onToggleAvailability={toggleServiceAvailability}
       onToggleSave={(service) => { const post = postFromService(service); void toggleServiceSave({ kind: 'post', id: post.id, post }); }}
       onInterest={(service) => { const post = postFromService(service); beginRequest({ kind: 'post', id: post.id, post }); }}
+      onContentInterest={(item: V2FeedItem) => { const entry = toV2HomeEntry(item); if (entry.kind === 'post') beginRequest({ kind: 'post', id: item.content.id, post: entry.data }); }}
       onRefresh={onRefresh}
       loading={serviceState === 'loading'}
       error={serviceState === 'error' ? serviceError : ''}

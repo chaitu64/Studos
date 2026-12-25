@@ -73,7 +73,7 @@ async function mapServices(rows: ServiceContent[]): Promise<StudentService[]> {
     // separately authorized evidence lookup is unavailable.
     if (__DEV__) console.warn('[V2 services] Optional portfolio evidence could not be loaded', { code: (cause as any)?.code, message: cause instanceof Error ? cause.message : 'Request failed', details: (cause as any)?.details, hint: (cause as any)?.hint });
   }
-  const profiles = new Map((profileResult.data || []).map((profile: Pick<Profile, 'auth_user_id' | 'first_name' | 'middle_name' | 'last_name' | 'college' | 'branch' | 'degree' | 'study_year' | 'avatar_url' | 'bio'>) => [profile.auth_user_id, profile]));
+  const profiles = new Map((profileResult.data || []).map((profile: Pick<Profile, 'auth_user_id' | 'first_name' | 'middle_name' | 'last_name' | 'username' | 'college' | 'branch' | 'degree' | 'study_year' | 'avatar_url' | 'bio'>) => [profile.auth_user_id, profile]));
   const categories = new Map((categoryResult.data || []).map((category: Pick<Category, 'id' | 'name' | 'slug' | 'parent_id'>) => [category.id, category]));
   const saved = new Set((bookmarkQuery.data || []).map((item) => item.content_id));
   return rows.flatMap((row) => {
@@ -85,6 +85,7 @@ async function mapServices(rows: ServiceContent[]): Promise<StudentService[]> {
       identity: { type: 'real', id: row.author_id },
       isDemo: false,
       name: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'STUDOS member',
+      username: profile?.username || null,
       avatar: profile?.avatar_url || '',
       college: profile?.college || '', degree: profile?.degree || '', branch: profile?.branch || '',
       studyYear: profile?.study_year == null ? '' : String(profile.study_year),
@@ -219,6 +220,7 @@ export const v2StudentServicesRepository = {
       const counterparty: StudentSpotlight = {
         id: otherId, identity: { type: 'real', id: otherId }, isDemo: false,
         name: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'STUDOS member',
+        username: profile?.username || null,
         avatar: profile?.avatar_url || '', college: profile?.college || '', degree: profile?.degree || '', branch: profile?.branch || '',
         studyYear: profile?.study_year == null ? '' : String(profile.study_year), branchYear: [profile?.college, profile?.degree, profile?.branch].filter(Boolean).join(' · '),
         role: profile?.branch || profile?.degree || 'Student', intro: profile?.bio || '', skills: [], currentWork: '',
