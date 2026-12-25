@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect, useLocalSearchParams, useScrollToTop } from 'expo-router';
 import { FadeInSlide, ScalePressable } from '@/components/motion/MotionPrimitives';
@@ -47,7 +47,6 @@ import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity'
 import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
-import { formatBranchForDisplay } from '@/utils/academicDisplay';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
@@ -65,7 +64,6 @@ function portfolioFiltersFor(section: string) {
 }
 
 export default function ProfileScreen() {
-  const isDesktop = useWindowDimensions().width >= 768;
   const { user, updateProfile, dataErrors, refreshAll } = useApp();
   const { session } = useAuth();
   const routeParams = useLocalSearchParams<{ edit?: string; section?: string; filter?: string }>();
@@ -292,7 +290,6 @@ export default function ProfileScreen() {
   }), [section, loadPortfolio, loadSaved]);
   useEffect(() => subscribeV2InteractionInvalidations((event) => { if (section === 'saved' && event.action === 'bookmark') void loadSaved(); }), [section, loadSaved]);
 
-  const academicDetails = [formatBranchForDisplay(user.branch), formatInstitutionName(user.college), [user.degree, user.studyYear ? `Year ${user.studyYear}` : '', user.gradYear ? `Class of ${user.gradYear}` : ''].filter(Boolean).join(' · ')].filter(Boolean);
   const allActivity = useMemo(() => [...new Map(Object.values(portfolioData?.activity || {}).flat().map((item) => [`${item.kind}:${item.id}`, item])).values()].sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')), [portfolioData]);
   const visibleActivity = activeFilter === 'All' ? allActivity : allActivity.filter((item) => {
     const kindMap: Record<string, string[]> = { Ideas: ['idea'], Stories: ['post'], Achievements: ['achievement'], Projects: ['post'], Problems: ['problem', 'problem_solution'], 'Help Requests': ['help'], Services: ['service'], 'My PDFs': ['resource'], Polls: ['post'], 'Team Openings': ['team'], Teams: ['team'], Collaborations: ['collaboration'], Contributions: ['problem_solution'] };
