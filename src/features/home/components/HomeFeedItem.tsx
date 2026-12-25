@@ -13,6 +13,8 @@ import { subscribeSavedContentChanges } from '@/services/shared/events/savedCont
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { appAlert } from '@/utils/appAlert';
+import { useAuth } from '@/context/AuthContext';
+import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 
 export type HomeFeedEntry =
   | { kind: 'idea'; id: string; createdAt: string; data: StudentIdea }
@@ -63,6 +65,7 @@ function relativeTime(value: string) {
 
 export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentation = 'feed', busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onDeletePost, canDeletePost, onAddComment, onShare, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
   const { width, height } = useWindowDimensions();
+  const { session } = useAuth();
   const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
   const [measuredDescription, setMeasuredDescription] = useState<{ text: string; lineCount: number } | null>(null);
   const [commentOpen, setCommentOpen] = useState(false);
@@ -70,6 +73,9 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
   const [commentBusy, setCommentBusy] = useState(false);
   const [commentError, setCommentError] = useState('');
   const [postMenuMode, setPostMenuMode] = useState<'options' | 'delete' | 'save-unavailable' | null>(null);
+  const [followState, setFollowState] = useState<FollowState | null>(null);
+  const [followStateAuthorId, setFollowStateAuthorId] = useState('');
+  const [followBusy, setFollowBusy] = useState(false);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
   const idea = entry.kind === 'idea' ? entry.data : null;
@@ -99,6 +105,27 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
     : post ? { name: post.author?.name || 'STUDOS member', avatar: post.author?.avatar || '', college: formatInstitutionName(post.author?.college), branch: post.author?.role || '' }
       : service ? { name: service.provider?.name || 'STUDOS member', avatar: service.provider?.avatar || '', college: formatInstitutionName(service.provider?.college), branch: service.provider?.branch || service.provider?.degree || '' }
       : communityRecord?.author ? { name: communityRecord.author.name || 'STUDOS member', avatar: communityRecord.author.avatar || '', college: communityRecord.author.college || '', branch: communityRecord.author.branch || '' } : null;
+  const authorId = idea?.author?.id || post?.author?.id || service?.provider?.id || ('authorId' in (communityRecord || {}) ? communityRecord?.authorId : '') || communityRecord?.author?.id || '';
+  useEffect(() => {
+    let active = true;
+    if (!session?.user.id || !authorId || authorId === session.user.id) return () => { active = false; };
+    void v2FollowService.state(authorId).then((state) => { if (active) { setFollowState(state); setFollowStateAuthorId(authorId); } }).catch(() => { if (active) { setFollowState(null); setFollowStateAuthorId(authorId); } });
+    return () => { active = false; };
+  }, [authorId, session?.user.id]);
+  const visibleFollowState = followStateAuthorId === authorId ? followState : null;
+  const toggleFollow = async () => {
+    if (!authorId || !session?.user.id || authorId === session.user.id || followBusy) return;
+    setFollowBusy(true);
+    try {
+      const enabled = visibleFollowState?.followStatus !== 'following' && visibleFollowState?.followStatus !== 'requested';
+      setFollowState(await v2FollowService.setFollowing(authorId, enabled));
+      setFollowStateAuthorId(authorId);
+    } catch (cause) {
+      appAlert('Could not update follow', cause instanceof Error ? cause.message : 'Please try again.');
+    } finally {
+      setFollowBusy(false);
+    }
+  };
   if (!author) return null;
 
   const isDetail = presentation === 'detail';
@@ -117,9 +144,6 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
   const tagKeys = new Set<string>();
   const tags = rawTags.filter((tag) => { const key = tag.trim().replace(/^#/, '').toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
   const isPrivate = idea?.visibility === 'private' || post?.visibility === 'private' || service?.visibility === 'private' || communityRecord?.visibility === 'private';
-  const shareAction = onShare && !isPrivate
-    ? <Action label="Share" icon="share-social-outline" showLabel onPress={onShare}/>
-    : null;
   const isSaved = v2Record ? interactions.bookmarked : savedOverride ?? (idea ? idea.isSavedByViewer : post ? Boolean(post.isSaved) : service ? Boolean(service.isSavedByViewer) : entry.kind === 'problem' ? Boolean(entry.data.engagement?.isSaved) : entry.kind === 'help' ? Boolean(entry.data.isSavedByViewer) : false);
   const reactionSelected = v2Record ? interactions.reaction : Boolean(post?.isLiked);
   const likeCount = v2Record ? interactions.reactionCount ?? post?.likesCount : post?.likesCount;
@@ -137,6 +161,12 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
         : entry.kind === 'problem' ? onSaveProblem
           : entry.kind === 'help' ? onSaveHelp
             : onSaveService;
+  const shareAction = onShare && !isPrivate
+    ? <Action label="Share" icon="share-social-outline" onPress={onShare}/>
+    : null;
+  const saveAction = entry.kind === 'post' && onToggleSave
+    ? <Action label={isSaved ? 'Remove saved post' : 'Save post'} icon={isSaved ? 'bookmark' : 'bookmark-outline'} selected={isSaved} busy={busyAction === `save:${entry.id}`} onPress={onToggleSave}/>
+    : null;
   const saveFromMenu = () => {
     if (!onToggleSave) {
       setPostMenuMode('save-unavailable');
@@ -206,6 +236,9 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
           <Text style={styles.authorMeta} numberOfLines={1}>{[author.college, author.branch, relativeTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
         </View>
       </Pressable>
+      {session?.user.id && authorId && authorId !== session.user.id ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={visibleFollowState?.followStatus === 'requested' ? 'Cancel follow request' : visibleFollowState?.followStatus === 'following' ? 'Unfollow account' : 'Follow account'} accessibilityState={{ disabled: followBusy }} disabled={followBusy} onPress={() => { void toggleFollow(); }} style={[styles.feedFollowButton, (visibleFollowState?.followStatus === 'following' || visibleFollowState?.followStatus === 'requested') && styles.feedFollowingButton]}>
+        <Text style={[styles.feedFollowText, (visibleFollowState?.followStatus === 'following' || visibleFollowState?.followStatus === 'requested') && styles.feedFollowingText]}>{followBusy ? 'Saving…' : visibleFollowState?.followStatus === 'requested' ? 'Requested' : visibleFollowState?.followStatus === 'following' ? 'Following' : 'Follow'}</Text>
+      </TouchableOpacity> : null}
       <View style={styles.labels}>
         {isPrivate ? <View accessibilityLabel="Private content" style={styles.privateBadge}><Ionicons name="lock-closed" size={10} color={Colors.textMuted}/><Text style={styles.privateText}>Private</Text></View> : null}
         <View style={styles.headerActions}>
@@ -274,28 +307,28 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
     /> : post?.type === 'poll' ? <FeedActionRow layout="split" left={<>
       {onLike && post.likesAvailable !== false ? <Action label="Like" icon={likeIcon} value={likeValue} busy={busyAction === 'like'} selected={post.isLiked} onPress={onLike}/> : null}
       {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
-    </>} right={shareAction}/> : post?.type === 'project' ? <FeedActionRow layout="split"
+    </>} right={<View style={styles.actionRightGroup}>{shareAction}{saveAction}</View>}/> : post?.type === 'project' ? <FeedActionRow layout="split"
       left={<>
         {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
         {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
       </>}
-      right={<View style={styles.actionRightGroup}><Action label="View Project" icon="open-outline" primary showLabel onPress={onOpen}/>{shareAction}</View>}
+      right={<View style={styles.actionRightGroup}><Action label="View Project" icon="open-outline" primary showLabel onPress={onOpen}/>{shareAction}{saveAction}</View>}
     /> : post?.type === 'idea' ? <FeedActionRow layout="split"
       left={<>
         {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
         {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
       </>}
-      right={<View style={styles.actionRightGroup}>{onCollaborate ? <Action label="Collaborate" icon="people-outline" primary showLabel onPress={onCollaborate}/> : null}{shareAction}</View>}
+      right={<View style={styles.actionRightGroup}>{onCollaborate ? <Action label="Collaborate" icon="people-outline" primary showLabel onPress={onCollaborate}/> : null}{shareAction}{saveAction}</View>}
     /> : post?.type === 'event_collab' ? <FeedActionRow layout="split"
       left={<>
         {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
         {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
       </>}
-      right={<View style={styles.actionRightGroup}>{onCollaborate ? <Action label="Offer Help" icon="hand-right-outline" primary showLabel onPress={onCollaborate}/> : null}{shareAction}</View>}
+      right={<View style={styles.actionRightGroup}>{onCollaborate ? <Action label="Offer Help" icon="hand-right-outline" primary showLabel onPress={onCollaborate}/> : null}{shareAction}{saveAction}</View>}
     /> : post ? <FeedActionRow layout="split" left={<>
         {v2ControlsEnabled || (onLike && post.likesAvailable !== false) ? <Action label={v2Record ? v2ReactionLabel : 'Like'} icon={v2ReactionIcon} value={reactionValue} busy={interactions.pending || busyAction === 'like'} selected={reactionSelected} onPress={v2Record ? () => { void toggleV2Reaction(); } : onLike}/> : null}
       {v2Record || post.commentsAvailable !== false ? <Action label="Comment" icon="chatbubble-outline" value={v2Record ? interactions.commentCount : post.commentsCount} onPress={onOpen}/> : null}
-    </>} right={shareAction}/> : service ? <FeedActionRow layout="split"
+    </>} right={<View style={styles.actionRightGroup}>{shareAction}{saveAction}</View>}/> : service ? <FeedActionRow layout="split"
       left={<>
         <Action label="Details" icon="arrow-forward" showLabel onPress={onServiceDetails || onOpen}/>
       </>}
@@ -420,6 +453,10 @@ const styles = StyleSheet.create({
   authorCopy: { flex: 1, minWidth: 0 },
   authorName: { color: Colors.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: Typography.semiBold },
   authorMeta: { color: Colors.textMuted, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  feedFollowButton: { minHeight: 28, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 9, borderRadius: 8, backgroundColor: Colors.primarySubtle },
+  feedFollowingButton: { backgroundColor: Colors.surfaceElevated },
+  feedFollowText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold },
+  feedFollowingText: { color: Colors.textSecondary },
   timestamp: { color: Colors.textSubtle, fontSize: 11, lineHeight: 15, marginTop: 1 },
   labels: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headerActions: { alignItems: 'center', gap: 3 },

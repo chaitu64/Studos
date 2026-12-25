@@ -12,13 +12,21 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { requireSupabase } from '@/services/shared/supabase';
 import type { UserProfile } from '@/types';
 import { appAlert } from '@/utils/appAlert';
-import { formatBranchForDisplay } from '@/utils/academicDisplay';
 
 type Details = { background: string | null; strengths: string[]; career_goals: string | null; career_interests: string[]; preferred_roles: string[]; cgpa: number | null; cgpa_scale: number; cgpa_public: boolean; education_notes: string | null };
 type Project = { id: string; source_type?: string; title: string; summary: string | null; role_title: string | null; technologies: string[] | null; project_url: string | null; demo_url: string | null; visibility: string; position: number };
-type EducationRecord = { id: string; institution_name: string; qualification: string; field_of_study: string; start_date: string | null; end_date: string | null; description: string; visibility: string };
-type FormKind = 'background' | 'education' | 'project' | 'interests' | 'leadership';
+type FormKind = 'background' | 'project' | 'interests' | 'leadership';
 const empty: Details = { background: null, strengths: [], career_goals: null, career_interests: [], preferred_roles: [], cgpa: null, cgpa_scale: 10, cgpa_public: false, education_notes: null };
+function parseCareerGoals(value: string | null) {
+  if (!value) return { shortTerm: '', longTerm: '' };
+  if (value.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(value) as { shortTerm?: unknown; longTerm?: unknown };
+      return { shortTerm: typeof parsed.shortTerm === 'string' ? parsed.shortTerm : '', longTerm: typeof parsed.longTerm === 'string' ? parsed.longTerm : '' };
+    } catch {}
+  }
+  return { shortTerm: value, longTerm: '' };
+}
 function normalizeGithubRepositoryUrl(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return '';
@@ -37,7 +45,7 @@ function normalizeProjectDemoUrl(value: string): string | null {
   } catch { return null; }
 }
 const options: { kind: FormKind; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { kind: 'background', label: 'Background & Goals', icon: 'person-outline' }, { kind: 'education', label: 'Education & CGPA', icon: 'school-outline' },
+  { kind: 'background', label: 'Goals', icon: 'person-outline' },
   { kind: 'project', label: 'Featured Project', icon: 'code-slash-outline' }, { kind: 'interests', label: 'Career Interests', icon: 'compass-outline' },
 ];
 function logPortfolioError(cause: unknown) {
@@ -53,11 +61,8 @@ function portfolioActionError(cause: unknown) {
 export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onEditGithub, onEditProfile }: { user: UserProfile; ownerId?: string; profileUserId?: string; mode?: 'owner' | 'public'; onEditGithub?: () => void; onEditProfile?: () => void }) {
   const isOwner = mode === 'owner' && Boolean(ownerId);
   const [details, setDetails] = useState<Details>(empty); const [projects, setProjects] = useState<Project[]>([]);
-  const [education, setEducation] = useState<EducationRecord[]>([]);
   const [publicPortfolioAvailable, setPublicPortfolioAvailable] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true); const [loadError, setLoadError] = useState(''); const [picker, setPicker] = useState(false); const [form, setForm] = useState<FormKind | null>(null); const [githubOpen, setGithubOpen] = useState(mode === 'public');
-  const [educationEditor, setEducationEditor] = useState<EducationRecord | null | undefined>(undefined);
-  const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [resumeAvailable, setResumeAvailable] = useState(false);
   const [resumeBusy, setResumeBusy] = useState(false);
   const load = useCallback(async () => {
@@ -69,13 +74,12 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
           if (result.error) throw result.error;
           return result.data;
         });
-        const portfolio = data && typeof data === 'object' ? data as { details?: Partial<Details>; projects?: Project[]; education?: EducationRecord[] } : null;
+        const portfolio = data && typeof data === 'object' ? data as { details?: Partial<Details>; projects?: Project[] } : null;
         setPublicPortfolioAvailable(Boolean(portfolio));
-        if (!portfolio) { setDetails(empty); setProjects([]); setEducation([]); }
+        if (!portfolio) { setDetails(empty); setProjects([]); }
         else {
           setDetails({ ...empty, ...(portfolio.details || {}), cgpa: null, cgpa_scale: 10, cgpa_public: false, education_notes: null });
           setProjects(Array.isArray(portfolio.projects) ? portfolio.projects : []);
-          setEducation(Array.isArray(portfolio.education) ? portfolio.education : []);
         }
       } catch (error) { logPortfolioError(error); setLoadError('Couldn’t load your portfolio. Please try again.'); }
       finally { setLoading(false); }
@@ -86,12 +90,6 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     try {
       const portfolio = await readOwnerPortfolio(ownerId!);
       setDetails({ ...empty, ...(portfolio.details || {}) }); setProjects(portfolio.projects);
-      const educationRows = await retryPortfolioRead('education history', async () => {
-        const result = await v2ReadRepository.schema().from('profile_education_history').select('*').eq('user_id', ownerId!).order('start_date', { ascending: false, nullsFirst: false });
-        if (result.error) throw result.error;
-        return result.data || [];
-      });
-      setEducation(educationRows);
       const { data: resumeRows, error: resumeError } = await requireSupabase().storage.from('studos-media').list(`${ownerId}/profile-private`, { search: 'resume.pdf', limit: 1 });
       if (resumeError) logPortfolioError(resumeError);
       setResumeAvailable((resumeRows || []).some(file => file.name === 'resume.pdf'));
@@ -100,6 +98,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   }, [isOwner, mode, ownerId, profileUserId]);
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
   const hasBackground = Boolean(details.background || details.career_goals || details.strengths?.length);
+  const careerGoals = parseCareerGoals(details.career_goals);
   const roles = details.preferred_roles || [];
   const interests = Array.from(new Set([...(details.career_interests || []), ...((user.interests || []).map((interest) => interest.trim()).filter(Boolean))]));
   const resumePath = `${ownerId}/profile-private/resume.pdf`;
@@ -138,26 +137,6 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
       finally { setResumeBusy(false); }
     })(); } },
   ]);
-  const saveEducation = async (record: Omit<EducationRecord, 'id' | 'visibility'>, id?: string) => {
-    if (!ownerId) throw new Error('Your profile could not be verified.');
-    const db = v2ReadRepository.schema();
-    const values = { institution_name: record.institution_name.trim(), qualification: record.qualification.trim(), field_of_study: record.field_of_study.trim(), start_date: record.start_date || null, end_date: record.end_date || null, description: record.description.trim() };
-    const result = id
-      ? await db.from('profile_education_history').update(values).eq('id', id).eq('user_id', ownerId)
-      : await db.from('profile_education_history').insert({ ...values, user_id: ownerId });
-    if (result.error) throw result.error;
-    setEducationEditor(undefined); void load();
-  };
-  const deleteEducation = async (id: string) => {
-    try {
-      const { error } = await v2ReadRepository.schema().from('profile_education_history').delete().eq('id', id).eq('user_id', ownerId!);
-      if (error) throw error;
-      await load();
-    } catch (cause) {
-      logPortfolioError(cause);
-      appAlert('Could not remove education', 'Please try again.');
-    }
-  };
   const deleteProject = (project: Project) => appAlert('Remove project?', `Remove “${project.title}” from your portfolio?`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: () => { void (async () => {
@@ -180,32 +159,35 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
       {resumeAvailable ? <><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void pickResume()}><Text style={styles.actionText}>{resumeBusy ? 'Saving…' : 'Replace'}</Text></Pressable><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void downloadResume()}><Text style={styles.actionText}>Download</Text></Pressable><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={removeResume}><Text style={styles.muted}>Remove</Text></Pressable></> : <Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void pickResume()}><Text style={styles.actionText}>{resumeBusy ? 'Saving…' : 'Upload'}</Text></Pressable>}
     </View> : null}
 
-    {!loading && !loadError && (isOwner || hasBackground) ? <Section title="Background & Goals" onEdit={isOwner && hasBackground ? () => setForm('background') : undefined}>
-      {hasBackground ? <><Text style={styles.body}>{details.background}</Text>{details.strengths?.length ? <Chips values={details.strengths}/>: null}{details.career_goals ? <View style={styles.goal}><Text style={styles.label}>CAREER GOAL</Text><Text style={styles.body}>{details.career_goals}</Text></View> : null}</> : <Empty owner={isOwner} onAdd={() => setForm('background')} text="Add a short background, strengths and career goals."/>}
+    {!loading && !loadError && (isOwner || hasBackground) ? <Section title="Goals">
+      {hasBackground ? <>
+        {details.background ? <Text style={styles.body}>{details.background}</Text> : null}
+        {details.strengths?.length ? <Chips values={details.strengths}/> : null}
+        <View style={styles.goal}>
+          <Text style={styles.goalTitle}>Short-Term Goals</Text>
+          <Text style={styles.goalDescription}>Immediate, actionable goals you plan to pursue in the near future, such as building skills or completing projects.</Text>
+          <Text style={styles.body}>{careerGoals.shortTerm || (isOwner ? 'Add your short-term goals.' : 'No short-term goals have been shared yet.')}</Text>
+        </View>
+        <View style={styles.goal}>
+          <Text style={styles.goalTitle}>Long-Term Goals</Text>
+          <Text style={styles.goalDescription}>Broader aspirations that guide your long-term direction, such as career milestones or the impact you want to make.</Text>
+          <Text style={styles.body}>{careerGoals.longTerm || (isOwner ? 'Add your long-term goals.' : 'No long-term goals have been shared yet.')}</Text>
+        </View>
+      </> : <Empty owner={isOwner} onAdd={() => setForm('background')} text="Add short-term and long-term goals."/>}
     </Section> : null}
 
-    {!loading && !loadError && (isOwner || Boolean(user.degree || user.college || details.cgpa != null || details.education_notes || education.length)) ? <Section title="Education" onEdit={isOwner ? () => setForm('education') : undefined}>
-      <Text style={styles.degree}>{[user.degree, formatBranchForDisplay(user.branch)].filter(Boolean).join(' · ') || 'Degree not added'}</Text>
-      <Text style={styles.muted}>{[user.college, user.studyYear && `Year ${user.studyYear}`, user.gradYear && `Graduation ${user.gradYear}`].filter(Boolean).join(' · ') || 'College details not added'}</Text>
-      {details.cgpa != null && (mode === 'owner' || details.cgpa_public) ? <Text style={styles.cgpa}>CGPA <Text style={styles.body}>{details.cgpa} / {details.cgpa_scale || 10}</Text></Text> : null}
-      {details.education_notes ? <Text style={styles.body}>{details.education_notes}</Text> : null}
-      {!user.degree && !user.college && details.cgpa == null ? <Empty owner={isOwner} onAdd={() => setForm('education')} text="Add optional CGPA and education notes."/> : null}
-      {education.map(item => <View key={item.id} style={styles.educationRow}><View style={styles.educationCopy}><Text style={styles.degree}>{item.qualification}</Text><Text style={styles.muted}>{[item.institution_name, item.field_of_study, item.start_date, item.end_date].filter(Boolean).join(' · ')}</Text>{item.description ? <Text style={styles.body}>{item.description}</Text> : null}</View>{isOwner ? <View style={styles.recordActions}><Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.qualification}`} onPress={() => setEducationEditor(item)}><Ionicons name="create-outline" size={18} color={Colors.textMuted}/></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Remove ${item.qualification}`} onPress={() => appAlert('Remove education?', 'This education record will be removed from your profile.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => void deleteEducation(item.id) }])}><Ionicons name="trash-outline" size={17} color={Colors.textMuted}/></Pressable></View> : null}</View>)}
-      {isOwner ? <Pressable accessibilityRole="button" onPress={() => setEducationEditor(null)} style={styles.inlineAction}><Ionicons name="add-circle-outline" size={17} color={Colors.primary}/><Text style={styles.actionText}>Add education history</Text></Pressable> : null}
+    {!loading && !loadError && (isOwner || projects.length > 0) ? <Section title="Featured Projects">
+      {projects.length ? projects.map(project => <View key={project.id} style={styles.project}><View style={styles.projectHead}><Text style={styles.projectTitle}>{project.title}</Text>{isOwner && project.source_type === 'manual' ? <View style={styles.recordActions}><Pressable accessibilityRole="button" accessibilityLabel={`Remove ${project.title}`} onPress={() => deleteProject(project)}><Ionicons name="trash-outline" size={17} color={Colors.textMuted}/></Pressable></View> : null}</View>{project.summary ? <Text style={styles.body}>{project.summary}</Text> : null}{project.role_title ? <Text style={styles.muted}>Contribution · {project.role_title}</Text> : null}{project.technologies?.length ? <Chips values={project.technologies}/>: null}<View style={styles.links}>{project.project_url ? <Pressable accessibilityRole="link" accessibilityLabel={`Open GitHub repository for ${project.title}`} onPress={() => void Linking.openURL(project.project_url!)}><Text style={styles.link}>GitHub repository · {project.project_url}</Text></Pressable> : null}{project.demo_url ? <Pressable accessibilityRole="link" accessibilityLabel={`Open live demo for ${project.title}`} onPress={() => void Linking.openURL(project.demo_url!)}><Text style={styles.link}>Live demo · {project.demo_url}</Text></Pressable> : null}</View></View>) : <Empty owner={isOwner} onAdd={() => setForm('project')} text="Feature up to three projects you have worked on."/>}
     </Section> : null}
 
-    {!loading && !loadError && (isOwner || projects.length > 0) ? <Section title="Featured Projects" onEdit={isOwner ? () => setForm('project') : undefined}>
-      {projects.length ? projects.map(project => <View key={project.id} style={styles.project}><View style={styles.projectHead}><Text style={styles.projectTitle}>{project.title}</Text>{isOwner && project.source_type === 'manual' ? <View style={styles.recordActions}><Pressable accessibilityRole="button" accessibilityLabel={`Edit ${project.title}`} onPress={() => { setEditingProject(project); setForm('project'); }}><Ionicons name="create-outline" size={18} color={Colors.textMuted}/></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Remove ${project.title}`} onPress={() => deleteProject(project)}><Ionicons name="trash-outline" size={17} color={Colors.textMuted}/></Pressable></View> : null}</View>{project.summary ? <Text style={styles.body}>{project.summary}</Text> : null}{project.role_title ? <Text style={styles.muted}>Contribution · {project.role_title}</Text> : null}{project.technologies?.length ? <Chips values={project.technologies}/>: null}<View style={styles.links}>{project.project_url ? <Pressable accessibilityRole="link" accessibilityLabel={`Open GitHub repository for ${project.title}`} onPress={() => void Linking.openURL(project.project_url!)}><Text style={styles.link}>GitHub repository · {project.project_url}</Text></Pressable> : null}{project.demo_url ? <Pressable accessibilityRole="link" accessibilityLabel={`Open live demo for ${project.title}`} onPress={() => void Linking.openURL(project.demo_url!)}><Text style={styles.link}>Live demo · {project.demo_url}</Text></Pressable> : null}</View></View>) : <Empty owner={isOwner} onAdd={() => setForm('project')} text="Feature up to three projects you have worked on."/>}
-    </Section> : null}
-
-    {!loading && !loadError && (isOwner || roles.length > 0 || interests.length > 0) ? <Section title="Career Interests" onEdit={isOwner ? () => setForm('interests') : undefined}>
+    {!loading && !loadError && (isOwner || roles.length > 0 || interests.length > 0) ? <Section title="Career Interests">
       {roles.length || interests.length ? <><Chips values={roles}/><Chips values={interests}/></> : <Empty owner={isOwner} onAdd={() => setForm('interests')} text="Choose your preferred roles and areas of interest."/>}
     </Section> : null}
 
-    {!loading && !loadError && (isOwner || user.skills.length > 0) ? <Section title="Technical Skills" onEdit={isOwner ? onEditProfile : undefined}>
+    {!loading && !loadError && (isOwner || user.skills.length > 0) ? <Section title="Technical Skills">
       {user.skills.length ? <Chips values={user.skills}/> : <Empty owner={isOwner} onAdd={onEditProfile || (() => undefined)} text="Add technical skills in Edit Profile."/>}
     </Section> : null}
-    {!loading && !loadError && (isOwner || user.githubUrl || user.linkedinUrl || user.portfolioUrl) ? <Section title="Professional Links" onEdit={isOwner ? onEditProfile : undefined}>
+    {!loading && !loadError && (isOwner || user.githubUrl || user.linkedinUrl || user.portfolioUrl) ? <Section title="Professional Links">
       {([['GitHub', user.githubUrl], ['LinkedIn', user.linkedinUrl], ['Portfolio', user.portfolioUrl]] as const).filter(([, url]) => Boolean(url)).map(([label, url]) => <Pressable key={label} accessibilityRole="link" onPress={() => void Linking.openURL(url!)} style={styles.professionalLink}><Text style={styles.link}>{label}</Text><Text numberOfLines={1} style={[styles.muted, styles.professionalLinkUrl]}>{url}</Text><Ionicons name="open-outline" size={15} color={Colors.textMuted}/></Pressable>)}
       {isOwner && !user.githubUrl && !user.linkedinUrl && !user.portfolioUrl ? <Empty owner onAdd={onEditProfile || (() => undefined)} text="Add professional links in Edit Profile."/> : null}
     </Section> : null}
@@ -221,16 +203,16 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
         {options.map(item => <Pressable key={item.kind} accessibilityRole="button" onPress={() => { setPicker(false); setForm(item.kind); }} style={styles.option}><Ionicons name={item.icon} size={19} color={Colors.primary}/><Text style={styles.optionText}>{item.label}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable>)}
       </View></View>
     </Modal>
-    <PortfolioForm key={`${form}:${editingProject?.id || 'new'}:${JSON.stringify(details)}`} kind={form} details={details} githubUrl={user.githubUrl || ''} project={editingProject || undefined} ownerId={ownerId} onClose={() => { setForm(null); setEditingProject(null); }} onSaved={() => { setForm(null); setEditingProject(null); void load(); }}/>
-    <EducationEditor key={educationEditor === undefined ? 'closed' : educationEditor?.id || 'new'} visible={educationEditor !== undefined} initial={educationEditor || undefined} onClose={() => setEducationEditor(undefined)} onSave={saveEducation}/>
+    <PortfolioForm key={`${form}:${JSON.stringify(details)}`} kind={form} details={details} githubUrl={user.githubUrl || ''} ownerId={ownerId} onClose={() => setForm(null)} onSaved={() => { setForm(null); void load(); }}/>
   </View>;
 }
 
 function PortfolioForm({ kind, details, githubUrl, project, ownerId, onClose, onSaved }: { kind: FormKind | null; details: Details; githubUrl: string; project?: Project; ownerId?: string; onClose: () => void; onSaved: () => void }) {
   const title = options.find(item => item.kind === kind)?.label || '';
-  const [background, setBackground] = useState(details.background || ''); const [strengths, setStrengths] = useState(details.strengths?.join(', ') || ''); const [goals, setGoals] = useState(details.career_goals || ''); const [cgpa, setCgpa] = useState(details.cgpa == null ? '' : String(details.cgpa)); const [scale, setScale] = useState(details.cgpa_scale == null ? '10' : String(details.cgpa_scale)); const [publicCgpa, setPublicCgpa] = useState(details.cgpa_public); const [notes, setNotes] = useState(details.education_notes || ''); const [roles, setRoles] = useState(details.preferred_roles?.join(', ') || ''); const [career, setCareer] = useState(details.career_interests?.join(', ') || ''); const [projectTitle, setProjectTitle] = useState(project?.title || '');
+  const initialCareerGoals = parseCareerGoals(details.career_goals);
+  const [shortTermGoals, setShortTermGoals] = useState(initialCareerGoals.shortTerm); const [longTermGoals, setLongTermGoals] = useState(initialCareerGoals.longTerm); const [roles, setRoles] = useState(details.preferred_roles?.join(', ') || ''); const [career, setCareer] = useState(details.career_interests?.join(', ') || ''); const [projectTitle, setProjectTitle] = useState(project?.title || '');
   const [saving, setSaving] = useState(false); const [saveError, setSaveError] = useState(''); const [projectSummary, setProjectSummary] = useState(project?.summary || ''); const [projectRole, setProjectRole] = useState(project?.role_title || ''); const [projectTech, setProjectTech] = useState(project?.technologies?.join(', ') || ''); const [githubProjectUrl, setGithubProjectUrl] = useState(project?.project_url || ''); const [demoUrl, setDemoUrl] = useState(project?.demo_url || '');
-  const values = kind === 'background' ? [['Background', background, setBackground], ['Strengths · comma separated', strengths, setStrengths], ['Career goals', goals, setGoals]] as const : kind === 'education' ? [['CGPA · optional', cgpa, setCgpa], ['CGPA scale', scale, setScale], ['Education notes', notes, setNotes]] as const : kind === 'interests' ? [['Preferred roles · comma separated', roles, setRoles], ['Career interests · comma separated', career, setCareer]] as const : kind === 'project' ? [['Project title', projectTitle, setProjectTitle]] as const : [];
+  const values = kind === 'background' ? [['Short-Term Goals', shortTermGoals, setShortTermGoals], ['Long-Term Goals', longTermGoals, setLongTermGoals]] as const : kind === 'interests' ? [['Preferred roles · comma separated', roles, setRoles], ['Career interests · comma separated', career, setCareer]] as const : kind === 'project' ? [['Project title', projectTitle, setProjectTitle]] as const : [];
   const openGithubProfile = async () => {
     const url = normalizeProfileUrl('github', githubUrl);
     if (!url) {
@@ -263,11 +245,8 @@ function PortfolioForm({ kind, details, githubUrl, project, ownerId, onClose, on
         return;
       }
       const payload: Partial<Details> = kind === 'background'
-        ? { background: background.trim() || null, strengths: split(strengths), career_goals: goals.trim() || null }
-        : kind === 'education'
-          ? { cgpa: cgpa.trim() ? Number(cgpa) : null, cgpa_scale: scale.trim() ? Number(scale) : 10, cgpa_public: publicCgpa, education_notes: notes.trim() || null }
-          : { preferred_roles: split(roles), career_interests: split(career) };
-      if (payload.cgpa != null && (!Number.isFinite(payload.cgpa) || (payload.cgpa_scale != null && payload.cgpa > payload.cgpa_scale))) throw new Error('Enter a valid CGPA within its scale.');
+        ? { career_goals: JSON.stringify({ shortTerm: shortTermGoals.trim(), longTerm: longTermGoals.trim() }) }
+        : { preferred_roles: split(roles), career_interests: split(career) };
       if (!ownerId) throw new Error('Your profile could not be verified.');
       await updateOwnerPortfolioDetails(ownerId, payload); onSaved();
     } catch (error) {
@@ -280,48 +259,19 @@ function PortfolioForm({ kind, details, githubUrl, project, ownerId, onClose, on
   };
   return <Modal visible={Boolean(kind)} transparent animationType="slide" onRequestClose={onClose}><View style={styles.scrim}><View style={[styles.sheet, styles.formSheet]}><ScrollView keyboardShouldPersistTaps="handled"><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.close}><Ionicons name="close" size={20} color={Colors.textSecondary}/></Pressable></View>
     {kind === 'project' ? <Text style={styles.muted}>{project ? 'Update your manually entered project.' : 'Project details are saved to your Supabase portfolio.'}</Text> : null}
-    {values.map(([label, value, setter]) => <View key={label} style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={setter} multiline={label !== 'CGPA · optional' && label !== 'CGPA scale'} keyboardType={label.startsWith('CGPA') ? 'decimal-pad' : 'default'} placeholder="Enter your information" placeholderTextColor={Colors.textSubtle} style={styles.input}/></View>)}
+    {values.map(([label, value, setter]) => <View key={label} style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={setter} multiline={label !== 'Project title'} keyboardType="default" placeholder="Enter your information" placeholderTextColor={Colors.textSubtle} style={styles.input}/></View>)}
     {kind === 'project' ? <>{[['Summary', projectSummary, setProjectSummary], ['Your role', projectRole, setProjectRole], ['Technologies · comma separated', projectTech, setProjectTech], ['GitHub repository URL · optional', githubProjectUrl, setGithubProjectUrl], ['Demo URL · optional', demoUrl, setDemoUrl]].map(([label, value, setter]) => <React.Fragment key={label as string}><View style={styles.field}><Text style={styles.label}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (text: string) => void} multiline={label === 'Summary'} autoCapitalize="none" keyboardType={label as string === 'GitHub repository URL · optional' || label as string === 'Demo URL · optional' ? 'url' : 'default'} placeholder={label as string === 'GitHub repository URL · optional' ? 'https://github.com/owner/repository' : 'Enter your information'} placeholderTextColor={Colors.textSubtle} style={styles.input}/></View>{label === 'GitHub repository URL · optional' ? <Pressable accessibilityRole="link" accessibilityLabel="Open my GitHub profile" onPress={() => void openGithubProfile()} style={styles.inlineAction}><Ionicons name="logo-github" size={17} color={Colors.primary}/><Text style={styles.actionText}>Open my GitHub profile</Text><Ionicons name="open-outline" size={15} color={Colors.primary}/></Pressable> : null}</React.Fragment>)}</> : null}
-    {kind === 'education' ? <><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: publicCgpa }} onPress={() => setPublicCgpa(value => !value)} style={styles.checkRow}><Ionicons name={publicCgpa ? 'checkbox' : 'square-outline'} size={20} color={Colors.primary}/><Text style={styles.body}>Make my CGPA visible on my public profile</Text></Pressable></> : null}
     {kind === 'leadership' ? <Pressable accessibilityRole="button" onPress={() => { onClose(); router.push('/profile/add-work' as never); }} style={styles.inlineAction}><Text style={styles.actionText}>Open Experience form</Text></Pressable> : null}
     {saveError ? <Text accessibilityRole="alert" style={styles.notice}>{saveError}</Text> : null}
     {kind !== 'leadership' ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving }} disabled={saving} onPress={() => void save()} style={[styles.saveButton, saving && styles.disabled]}><Text style={styles.saveText}>{saving ? 'Saving…' : kind === 'project' ? project ? 'Update project' : 'Save project' : 'Save details'}</Text></Pressable> : null}
   </ScrollView></View></View></Modal>;
 }
 
-function EducationEditor({ visible, initial, onClose, onSave }: { visible: boolean; initial?: EducationRecord; onClose: () => void; onSave: (record: Omit<EducationRecord, 'id' | 'visibility'>, id?: string) => Promise<void> }) {
-  const [institution, setInstitution] = useState(initial?.institution_name || '');
-  const [qualification, setQualification] = useState(initial?.qualification || '');
-  const [field, setField] = useState(initial?.field_of_study || '');
-  const [startDate, setStartDate] = useState(initial?.start_date || '');
-  const [endDate, setEndDate] = useState(initial?.end_date || '');
-  const [description, setDescription] = useState(initial?.description || '');
-  const [saving, setSaving] = useState(false);
-  const [errorText, setErrorText] = useState('');
-  const submit = async () => {
-    if (!institution.trim() || !qualification.trim()) { setErrorText('Institution and qualification are required.'); return; }
-    const validDate = (value: string) => !value || /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
-    if (!validDate(startDate) || !validDate(endDate)) { setErrorText('Use YYYY-MM-DD for dates.'); return; }
-    if (startDate && endDate && startDate > endDate) { setErrorText('End date must be on or after the start date.'); return; }
-    setSaving(true); setErrorText('');
-    try { await onSave({ institution_name: institution, qualification, field_of_study: field, start_date: startDate || null, end_date: endDate || null, description }, initial?.id); }
-    catch (cause) {
-      if (__DEV__) console.warn('[Profile portfolio] education save failed', { message: cause instanceof Error ? cause.message : 'Unknown error', code: (cause as { code?: string } | null)?.code });
-      setErrorText('Couldn’t save education. Please try again.');
-    }
-    finally { setSaving(false); }
-  };
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><View style={styles.scrim}><View style={[styles.sheet, styles.formSheet]}><ScrollView keyboardShouldPersistTaps="handled"><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{initial ? 'Edit education' : 'Add education'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.close}><Ionicons name="close" size={20} color={Colors.textSecondary}/></Pressable></View>
-    {([['Institution', institution, setInstitution], ['Qualification', qualification, setQualification], ['Field of study', field, setField], ['Start date · YYYY-MM-DD', startDate, setStartDate], ['End date · YYYY-MM-DD', endDate, setEndDate], ['Description', description, setDescription]] as const).map(([label, value, setter]) => <View key={label} style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={setter} placeholder="Optional" placeholderTextColor={Colors.textSubtle} style={styles.input}/></View>)}
-    {errorText ? <Text accessibilityRole="alert" style={styles.notice}>{errorText}</Text> : null}<Pressable accessibilityRole="button" disabled={saving} onPress={() => void submit()} style={[styles.saveButton, saving && styles.disabled]}><Text style={styles.saveText}>{saving ? 'Saving…' : 'Save education'}</Text></Pressable>
-  </ScrollView></View></View></Modal>;
-}
-
-function Section({ title, children, onEdit, headerAction }: { title: string; children: React.ReactNode; onEdit?: () => void; headerAction?: React.ReactNode }) { return <View style={styles.section}><View style={styles.sectionHead}><Text style={styles.sectionTitle}>{title}</Text><View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>{headerAction}{onEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${title}`} onPress={onEdit} style={styles.edit}><Ionicons name="create-outline" size={17} color={Colors.textMuted}/></Pressable> : null}</View></View>{children}</View>; }
+function Section({ title, children, headerAction }: { title: string; children: React.ReactNode; headerAction?: React.ReactNode }) { return <View style={styles.section}><View style={styles.sectionHead}><Text style={styles.sectionTitle}>{title}</Text>{headerAction ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>{headerAction}</View> : null}</View>{children}</View>; }
 function Empty({ owner, onAdd, text }: { owner: boolean; onAdd: () => void; text: string }) { return <View style={styles.empty}><Text style={styles.muted}>{owner ? text : 'No details have been shared here yet.'}</Text>{owner ? <Pressable accessibilityRole="button" onPress={onAdd} style={styles.inlineAction}><Ionicons name="add-circle-outline" size={17} color={Colors.primary}/><Text style={styles.actionText}>Add details</Text></Pressable> : null}</View>; }
 function Chips({ values }: { values: string[] }) { return <View style={styles.chips}>{values.map(value => <View key={value} style={styles.chip}><Text style={styles.chipText}>{value}</Text></View>)}</View>; }
 
 const styles = StyleSheet.create({
   resumeActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }, resumeButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 }, resumeRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, paddingHorizontal: 10, borderRadius: 10, backgroundColor: Colors.surface }, resumeRowLabel: { flex: 1, minWidth: 110, color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, loadError: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }, retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 }, professionalLink: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border }, professionalLinkUrl: { flex: 1, minWidth: 0 }, githubLinkCard: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: Colors.surfaceSubtle, borderWidth: 1, borderColor: Colors.border, overflow: 'hidden' }, githubLinkText: { flex: 1, minWidth: 0 },
-  root: { width: '100%', maxWidth: 940, alignSelf: 'center', gap: 12, paddingTop: 12, paddingBottom: 28 }, pageHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 3 }, pageCopy: { gap: 3 }, pageTitle: { ...TextStyles.title2, color: Colors.textPrimary }, subtitle: { color: Colors.textMuted, fontSize: 12 }, addButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, borderRadius: BorderRadius.md, backgroundColor: Colors.primary }, addText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, section: { gap: 10, paddingHorizontal: 0, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.divider, backgroundColor: Colors.background }, sectionHead: { minHeight: 27, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, sectionTitle: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.semiBold }, edit: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, body: { color: Colors.textSecondary, fontSize: 13, lineHeight: 20 }, muted: { color: Colors.textMuted, fontSize: 12, lineHeight: 18 }, degree: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, cgpa: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold, marginTop: 3 }, label: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold, letterSpacing: .6 }, goal: { gap: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.border }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, chip: { paddingHorizontal: 9, paddingVertical: 6, borderWidth: 1, borderColor: Colors.border, borderRadius: 18, backgroundColor: Colors.surfaceElevated }, chipText: { color: Colors.textSecondary, fontSize: 11 }, empty: { gap: 8 }, educationRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: Colors.border }, educationCopy: { flex: 1, gap: 3 }, recordActions: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 5 }, project: { gap: 7, paddingVertical: 11, borderTopWidth: 1, borderTopColor: Colors.border }, projectHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, projectTitle: { flex: 1, color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.semiBold }, links: { gap: 4 }, link: { color: Colors.primary, fontSize: 11 }, inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 2 }, actionText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, disclosure: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, notice: { color: Colors.warning, fontSize: 12, lineHeight: 18, padding: 12, borderRadius: 10, backgroundColor: Colors.warningSubtle }, scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, sheet: { width: '100%', maxWidth: 680, maxHeight: '86%', alignSelf: 'center', padding: 18, paddingBottom: 30, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surfaceElevated }, formSheet: { maxHeight: '92%' }, sheetHead: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }, sheetTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, option: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 7, borderTopWidth: 1, borderTopColor: Colors.border }, optionText: { flex: 1, color: Colors.textPrimary, fontSize: 13 }, field: { gap: 6, marginTop: 13 }, input: { minHeight: 46, maxHeight: 140, padding: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface, textAlignVertical: 'top' }, checkRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 10 }, blocker: { color: Colors.warning, fontSize: 11, lineHeight: 16, marginTop: 15 }, saveButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', marginTop: 10, borderRadius: 11, backgroundColor: Colors.primary }, saveText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, disabled: { opacity: .5 },
+  root: { width: '100%', maxWidth: 940, alignSelf: 'center', gap: 12, paddingTop: 12, paddingBottom: 28 }, pageHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 3 }, pageCopy: { gap: 3 }, pageTitle: { ...TextStyles.title2, color: Colors.textPrimary }, subtitle: { color: Colors.textMuted, fontSize: 12 }, addButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, borderRadius: BorderRadius.md, backgroundColor: Colors.primary }, addText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, section: { gap: 10, paddingHorizontal: 0, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.divider, backgroundColor: Colors.background }, sectionHead: { minHeight: 27, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, sectionTitle: { color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.semiBold }, edit: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, body: { color: Colors.textSecondary, fontSize: 13, lineHeight: 20 }, muted: { color: Colors.textMuted, fontSize: 12, lineHeight: 18 }, degree: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, cgpa: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold, marginTop: 3 }, label: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold, letterSpacing: .6 }, goal: { gap: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: Colors.border }, goalTitle: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, goalDescription: { color: Colors.textMuted, fontSize: 12, lineHeight: 18 }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, chip: { paddingHorizontal: 9, paddingVertical: 6, borderWidth: 1, borderColor: Colors.border, borderRadius: 18, backgroundColor: Colors.surfaceElevated }, chipText: { color: Colors.textSecondary, fontSize: 11 }, empty: { gap: 8 }, educationRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: Colors.border }, educationCopy: { flex: 1, gap: 3 }, recordActions: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 5 }, project: { gap: 7, paddingVertical: 11, borderTopWidth: 1, borderTopColor: Colors.border }, projectHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, projectTitle: { flex: 1, color: Colors.textPrimary, fontSize: 16, fontWeight: Typography.semiBold }, links: { gap: 4 }, link: { color: Colors.primary, fontSize: 11 }, inlineAction: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 2 }, actionText: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, disclosure: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, notice: { color: Colors.warning, fontSize: 12, lineHeight: 18, padding: 12, borderRadius: 10, backgroundColor: Colors.warningSubtle }, scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, sheet: { width: '100%', maxWidth: 680, maxHeight: '86%', alignSelf: 'center', padding: 18, paddingBottom: 30, borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: Colors.surfaceElevated }, formSheet: { maxHeight: '92%' }, sheetHead: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }, sheetTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, option: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 7, borderTopWidth: 1, borderTopColor: Colors.border }, optionText: { flex: 1, color: Colors.textPrimary, fontSize: 13 }, field: { gap: 6, marginTop: 13 }, input: { minHeight: 46, maxHeight: 140, padding: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.surface, textAlignVertical: 'top' }, checkRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 10 }, blocker: { color: Colors.warning, fontSize: 11, lineHeight: 16, marginTop: 15 }, saveButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', marginTop: 10, borderRadius: 11, backgroundColor: Colors.primary }, saveText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, disabled: { opacity: .5 },
 });
