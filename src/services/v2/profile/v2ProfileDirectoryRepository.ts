@@ -6,6 +6,7 @@ export type V2DirectoryProfile = {
   first_name: string | null;
   middle_name: string | null;
   last_name: string | null;
+  username?: string | null;
   college: string | null;
   branch: string | null;
   degree: string | null;
@@ -20,7 +21,7 @@ export type V2RecommendedDirectoryProfile = V2RecentDirectoryProfile & {
   interests: string[] | null;
 };
 
-const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
+const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,username,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
 const recommendationColumns = `${safeColumns},skills,interests,created_at` as const;
 const contentStopWords = new Set(['about', 'after', 'also', 'because', 'from', 'have', 'into', 'more', 'over', 'that', 'their', 'this', 'with', 'your']);
 const recommendationPageSize = 500;
@@ -74,7 +75,7 @@ export const v2ProfileDirectoryRepository = {
     const safeLimit = Math.min(20, Math.max(1, Math.floor(limit)));
     const v2 = v2ReadRepository.schema();
     const [viewerResult, contentResult] = await Promise.all([
-      v2.from('profiles').select('skills,interests').eq('auth_user_id', excludeAuthId).maybeSingle(),
+      v2.from('profiles').select('username,skills,interests').eq('auth_user_id', excludeAuthId).maybeSingle(),
       v2.from('contents').select('id,title,description')
         .eq('author_id', excludeAuthId).eq('status', 'published').is('deleted_at', null).neq('visibility', 'private')
         .order('published_at', { ascending: false }).limit(30),

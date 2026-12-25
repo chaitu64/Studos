@@ -23,7 +23,8 @@ begin
   end if;
 
   update studos_v2.profiles
-  set first_name = p_profile ->> 'first_name',
+  set username = nullif(p_profile ->> 'username', ''),
+      first_name = p_profile ->> 'first_name',
       middle_name = p_profile ->> 'middle_name',
       last_name = p_profile ->> 'last_name',
       college = p_profile ->> 'college',

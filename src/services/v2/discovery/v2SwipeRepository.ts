@@ -32,7 +32,7 @@ export const v2SwipeRepository = {
     const categoryIds = [...new Set(contents.map((row) => row.category_id).filter((value): value is string => Boolean(value)))];
     const [teamOpeningDetails, profiles, skillRows, contentTagRows, contentLinks, ownProfileSkills, categories] = await Promise.all([
       v2.from('team_opening_details').select('content_id,team_id,event_name,event_url,role_title,positions_available,application_deadline,opening_status,event_organizer,event_format,event_location,event_starts_at,event_ends_at,preparation_starts_at,preparation_ends_at,project_summary,project_stage,responsibilities,required_skills,preferred_skills,hours_per_week_min,hours_per_week_max,meeting_schedule,attendance_requirements,eligibility_requirements,team_expectations,credit_and_ownership_terms,expense_terms,application_instructions').in('content_id', ids),
-      v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch,study_year').in('auth_user_id', authorIds),
+      v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,username,avatar_url,college,degree,branch,study_year').in('auth_user_id', authorIds),
       v2.from('content_skills').select('content_id,skill_id,relationship_type').in('content_id', ids).in('relationship_type', ['required', 'offered']),
       v2.from('content_tags').select('content_id,tag_id').in('content_id', ids),
       v2.from('content_links').select('content_id,url,position').in('content_id', ids).order('position'),
@@ -54,7 +54,7 @@ export const v2SwipeRepository = {
     const teamOwnerIds = [...new Set((teams.data || []).map((team) => team.owner_id).filter((id): id is string => Boolean(id)))];
     const missingOwnerIds = teamOwnerIds.filter((id) => !authorIds.includes(id));
     const ownerProfiles = missingOwnerIds.length
-      ? await v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch,study_year').in('auth_user_id', missingOwnerIds)
+      ? await v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,username,avatar_url,college,degree,branch,study_year').in('auth_user_id', missingOwnerIds)
       : { data: [], error: null };
     if (ownerProfiles.error) throw ownerProfiles.error;
     const teamMemberRows = teamIds.length ? await v2.from('team_members').select('team_id,user_id').in('team_id', teamIds) : { data: [], error: null };
@@ -132,7 +132,7 @@ export const v2SwipeRepository = {
         createdAt: content.published_at || content.created_at,
         author: {
           id: leaderId, identity: { type: 'real' as const, id: leaderId },
-          name: formatStudentName(profile), avatar: profile.avatar_url || '', college: profile.college || '',
+          name: formatStudentName(profile), username: profile.username || null, avatar: profile.avatar_url || '', college: profile.college || '',
           degree: profile.degree || '', branch: profile.branch || '', studyYear: profile.study_year == null ? '' : String(profile.study_year),
         },
       };

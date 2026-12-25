@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 import { FlatList, Modal, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import * as ExpoLinking from 'expo-linking';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,11 +30,13 @@ import { toV2HomeEntry } from '@/services/v2/content/v2FeedAdapter';
 import { runV2Diagnostics } from '@/services/v2/core/v2Diagnostics';
 import { v2ProfileDirectoryRepository, type V2RecommendedDirectoryProfile } from '@/services/v2/profile/v2ProfileDirectoryRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
+import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { notifyV2CommentChanged } from '@/hooks/v2/useV2Interactions';
 import { appAlert } from '@/utils/appAlert';
 import { subscribeCreatedContent } from '@/features/create/createEvents';
 
 type FeedFilter = 'All' | 'Posts' | 'Ideas' | 'Problems' | 'Builds' | 'Help Needed' | 'Services' | 'Polls';
+type HomeFeedTab = 'for-you' | 'following';
 type FeedSource = 'ideas' | 'problems' | 'help' | 'posts' | 'services';
 type ShareRecipient = { id: string; name: string; avatar: string; college: string; branch: string };
 const SOURCES: FeedSource[] = ['ideas', 'problems', 'help', 'posts', 'services'];
@@ -59,9 +62,9 @@ function postFilter(post: CommunityPost): FeedFilter | null {
 }
 
 export default function HomeScreen() {
-  const v2Home = isV2Enabled('V2_HOME_FEED');
-  const v2Ideas = isV2Enabled('V2_IDEA_HUB');
   const { session } = useAuth();
+  const v2Home = Boolean(session?.user.id) || isV2Enabled('V2_HOME_FEED');
+  const v2Ideas = isV2Enabled('V2_IDEA_HUB');
   const insets = useSafeAreaInsets();
   const accountId = session?.user.id || null;
   const { width } = useWindowDimensions();
@@ -70,9 +73,12 @@ export default function HomeScreen() {
   const [problems, setProblems] = useState<StudentProblem[]>([]);
   const [helpRequests, setHelpRequests] = useState<StudentHelpRequest[]>([]);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const deletingPostIds = useRef(new Set<string>());
   const [services, setServices] = useState<StudentService[]>([]);
   const [v2Items, setV2Items] = useState<V2FeedItem[]>([]);
   const [v2HasMore, setV2HasMore] = useState(true);
+  const [feedTab, setFeedTab] = useState<HomeFeedTab>('for-you');
+  const recommendationOffset = useRef(0);
   const v2Cursor = useRef<V2FeedCursor | null>(null);
   const filter: FeedFilter = 'All';
   const [newProfiles, setNewProfiles] = useState<V2RecommendedDirectoryProfile[]>([]);
@@ -147,25 +153,48 @@ export default function HomeScreen() {
 
   const loadPage = useCallback(async (reset: boolean) => {
     if (!reset && loadingMoreRef.current) return;
-    if (v2Home) {
+    if ((v2Home || feedTab === 'for-you') && accountId) {
       if (!reset && !v2HasMore) return;
       if (reset) { setLoading(true); setRefreshing(true); }
       else { loadingMoreRef.current = true; setLoadingMore(true); }
       const version = ++requestVersion.current;
       try {
-        const page = await v2FeedRepository.page({ cursor: reset ? null : v2Cursor.current, limit: PAGE_SIZE });
+        const offset = reset ? 0 : recommendationOffset.current;
+        let page: { items: V2FeedItem[]; hasMore: boolean; nextOffset: number };
+        if (feedTab === 'following') {
+          const followed = await v2FeedRepository.followingPage({ offset, limit: PAGE_SIZE });
+          page = { ...followed, nextOffset: offset + PAGE_SIZE };
+        } else {
+          page = await v2FeedRepository.recommended({ surface: 'home', offset, limit: PAGE_SIZE, refresh: reset });
+          // The chronological V2 feed remains the safe fallback when the
+          // recommendation service has no eligible content or is unavailable.
+          if (!page.items.length && reset) {
+            const fallback = await v2FeedRepository.page({ limit: PAGE_SIZE });
+            page = { items: fallback.items, hasMore: fallback.hasMore, nextOffset: PAGE_SIZE };
+          }
+        }
         if (version !== requestVersion.current) return false;
         setV2Items((previous) => {
           const byId = new Map((reset ? [] : previous).map((item) => [item.content.id, item]));
           page.items.forEach((item) => byId.set(item.content.id, item));
           return [...byId.values()];
         });
-        v2Cursor.current = page.nextCursor;
+        recommendationOffset.current = page.nextOffset;
         setV2HasMore(page.hasMore);
         setSourceErrors({});
         if (reset) { lastLoaded.current = Date.now(); loadedFilter.current = filter; loadedUser.current = accountId; }
         return true;
       } catch (cause) {
+        if (feedTab === 'for-you' && reset && version === requestVersion.current) {
+          try {
+            const fallback = await v2FeedRepository.page({ limit: PAGE_SIZE });
+            setV2Items(fallback.items);
+            setV2HasMore(fallback.hasMore);
+            recommendationOffset.current = PAGE_SIZE;
+            setSourceErrors({});
+            return true;
+          } catch { /* Keep the primary recommendation error below. */ }
+        }
         if (version === requestVersion.current) setSourceErrors({ posts: cause instanceof Error ? cause.message : 'V2 feed could not be loaded.' });
         return false;
       } finally {
@@ -240,7 +269,7 @@ export default function HomeScreen() {
       loadedFilter.current = filter;
       loadedUser.current = accountId;
     }
-  }, [accountId, filter, v2Home, v2HasMore]);
+  }, [accountId, feedTab, filter, v2Home, v2HasMore]);
 
   useEffect(() => subscribeCreatedContent(() => {
     lastLoaded.current = 0;
@@ -327,9 +356,8 @@ export default function HomeScreen() {
     if (entry.kind !== 'post') return null;
     if (!requireAuth('Sign in to comment on posts.')) return null;
     const post = entry.data;
-    const contentId = await postService.resolveContentId(post.id);
-    const comment = await postService.addComment(contentId, text);
-    notifyV2CommentChanged(contentId);
+    const comment = await postService.addComment(post.id, text);
+    notifyV2CommentChanged(post.id);
     if (!v2Home) setPosts((rows) => rows.map((row) => row.id === post.id ? { ...row, commentsCount: (row.commentsCount || 0) + 1 } : row));
     return comment;
   };
@@ -441,6 +469,26 @@ export default function HomeScreen() {
     }).finally(() => setBusyAction(null));
   };
 
+  const hideRecommendedPost = async (post: CommunityPost, notInterested = false) => {
+    if (!requireAuth('Sign in to manage your feed.')) return;
+    const prior = v2Items;
+    try {
+      await v2ProfileManagementRepository.setHidden(post.id, true);
+      setV2Items((items) => items.filter((item) => item.content.id !== post.id));
+      appAlert(notInterested ? 'Feedback saved' : 'Post hidden', 'You can change this from your hidden content settings.', [{ text: 'Undo', onPress: async () => { try { await v2ProfileManagementRepository.setHidden(post.id, false); setV2Items(prior); } catch (cause) { appAlert('Could not undo', cause instanceof Error ? cause.message : 'Please try again.'); } } }, { text: 'Done' }]);
+    } catch (cause) { appAlert('Could not update your feed', cause instanceof Error ? cause.message : 'Please try again.'); }
+  };
+
+  const muteRecommendedAuthor = async (post: CommunityPost) => {
+    if (!requireAuth('Sign in to manage your feed.')) return;
+    const prior = v2Items;
+    try {
+      await v2ProfileManagementRepository.setMute(post.author.id, true);
+      setV2Items((items) => items.filter((item) => item.content.author_id !== post.author.id));
+      appAlert('Author muted', 'Their posts will no longer appear in your feed.', [{ text: 'Undo', onPress: async () => { try { await v2ProfileManagementRepository.setMute(post.author.id, false); setV2Items(prior); } catch (cause) { appAlert('Could not undo', cause instanceof Error ? cause.message : 'Please try again.'); } } }, { text: 'Done' }]);
+    } catch (cause) { appAlert('Could not mute author', cause instanceof Error ? cause.message : 'Please try again.'); }
+  };
+
   const onServiceSave = async (service: StudentService) => {
     if (!requireAuth('Sign in to save services.') || busyAction) return;
     const previous = Boolean(service.isSavedByViewer);
@@ -504,7 +552,7 @@ export default function HomeScreen() {
     if (!requireAuth('Sign in to contact this student.') || busyAction) return;
     if (service.provider.id === session?.user.id) return;
     setBusyAction(`contact:${service.id}`);
-    try { router.push({ pathname: '/messages', params: { recipient: service.provider.id, intro: `Hi, I’m interested in your service: ${service.title}.` } }); }
+    try { router.push({ pathname: '/messages', params: { recipient: service.provider.id, intro: `Hi, Iâ€™m interested in your service: ${service.title}.` } }); }
     catch (cause) { appAlert('Could not contact provider', cause instanceof Error ? cause.message : 'Please try again.'); }
     finally { setBusyAction(null); }
   };
@@ -563,6 +611,10 @@ export default function HomeScreen() {
     canDeletePost={item.kind === 'post' && item.data.author.id === accountId}
     onAddComment={item.kind === 'post' ? addFeedComment : undefined}
     onShare={() => { setShareRecipients([]); setShareLoading(true); setShareError(''); setSharingEntry(item); }}
+    onNotInterested={item.kind === 'post' && item.data.metadata?.v2Preview === true ? () => void hideRecommendedPost(item.data, true) : undefined}
+    onHidePost={item.kind === 'post' && item.data.metadata?.v2Preview === true ? () => void hideRecommendedPost(item.data) : undefined}
+    onMuteAuthor={item.kind === 'post' && item.data.metadata?.v2Preview === true ? () => void muteRecommendedAuthor(item.data) : undefined}
+    onReportPost={item.kind === 'post' && item.data.metadata?.v2Preview === true ? () => appAlert('Report this post', 'Your report is sent privately to the moderation team.', [...(['spam', 'misleading', 'inappropriate', 'other'] as const).map((reason) => ({ text: reason[0].toUpperCase() + reason.slice(1), onPress: () => { void v2ReadRepository.schema().rpc('submit_report', { p_target_type: 'content', p_target_id: item.id, p_reason: reason }).then(({ error }) => error ? appAlert('Report not sent', error.message) : appAlert('Report sent', 'Thank you for helping keep StudOS useful.')); } })), { text: 'Cancel', style: 'cancel' }]) : undefined}
     onCollaborate={!v2Home && item.kind === 'post' ? () => { setCollaborationPost(item.data); setCollaborationNote(''); } : undefined}
     onVoteProblem={!v2Home && item.kind === 'problem' ? () => void onProblemVote(item.data) : undefined}
     onDiscussProblem={!v2Home && item.kind === 'problem' ? () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: item.id, discussion: '1' } } as never) : undefined}
@@ -581,6 +633,9 @@ export default function HomeScreen() {
   const listHeader = <View
     style={[styles.discoveryHeader, { maxWidth: Math.min(width, 452) }]}
   >
+    <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 2, paddingBottom: 12 }}>
+      {([['for-you', 'For You'], ['following', 'Following']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: feedTab === value }} onPress={() => { if (feedTab === value) return; setFeedTab(value); recommendationOffset.current = 0; v2Cursor.current = null; setV2HasMore(true); setV2Items([]); setLoading(true); setRefreshing(false); lastLoaded.current = 0; }} style={{ minHeight: 34, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 17, backgroundColor: feedTab === value ? Colors.primary : Colors.surface }}><Text style={{ color: feedTab === value ? Colors.textOnPrimary : Colors.textMuted, fontSize: 11, fontWeight: Typography.semiBold }}>{label}</Text></Pressable>)}
+    </View>
     <View style={styles.newPeopleSection}>
       <View style={styles.newPeopleHeading}>
         <View style={styles.newPeopleHeadingCopy}>
@@ -588,7 +643,7 @@ export default function HomeScreen() {
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/search', params: { tab: 'Students' } } as never)} style={styles.seeAllButton}>
-            <Text style={styles.seeAllText}>See all →</Text>
+            <Text style={styles.seeAllText}>See all â†’</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -628,8 +683,8 @@ export default function HomeScreen() {
                 </Pressable>;
               })}
             </ScrollView>
-            {newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles}><Text style={styles.newPeopleError}>Could not refresh suggestions · Tap to retry</Text></TouchableOpacity> : null}
-          </> : newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles} style={styles.newPeopleStatusButton}><Text style={styles.newPeopleError}>Could not load suggestions · Tap to retry</Text></TouchableOpacity>
+            {newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles}><Text style={styles.newPeopleError}>Could not refresh suggestions Â· Tap to retry</Text></TouchableOpacity> : null}
+          </> : newProfilesError ? <TouchableOpacity accessibilityRole="button" onPress={retryNewProfiles} style={styles.newPeopleStatusButton}><Text style={styles.newPeopleError}>Could not load suggestions Â· Tap to retry</Text></TouchableOpacity>
             : <Text style={styles.newPeopleStatus}>No matching profiles to show yet.</Text>}
     </View>
   </View>;
@@ -652,8 +707,8 @@ export default function HomeScreen() {
       maxToRenderPerBatch={6}
       windowSize={7}
       removeClippedSubviews={Platform.OS === 'android'}
-      ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldn’t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => session ? router.push('/create' as never) : router.push('/login' as never)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
-      ListFooterComponent={loading ? <View /> : loadingMore ? <FeedLoadingState/> : visibleErrors.length > 0 && entries.length > 0 ? <TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.partialError}><Text style={styles.partialErrorText}>{`${visibleErrors.map(([source]) => source === 'help' ? 'Help Needed' : source[0].toUpperCase() + source.slice(1)).join(', ')} could not refresh. Showing previously loaded items · Retry`}</Text></TouchableOpacity> : anyMore ? <View style={styles.footerSpace}/> : <View style={styles.footerSpace}/>}
+      ListEmptyComponent={loading ? <FeedLoadingState/> : visibleErrors.length ? <View style={styles.emptyState}><Ionicons name="cloud-offline-outline" size={27} color={Colors.textMuted}/><Text style={styles.emptyText}>We couldnâ€™t load this feed. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.emptyAction}><Text style={styles.retryText}>Retry</Text></TouchableOpacity></View> : <View style={styles.emptyState}><Ionicons name="people-outline" size={28} color={Colors.primary}/><Text style={styles.emptyTitle}>Your community starts here</Text><Text style={styles.emptyText}>Share a thought, idea or project to get the conversation going.</Text><TouchableOpacity accessibilityRole="button" onPress={() => session ? router.push('/create' as never) : router.push('/login' as never)} style={styles.emptyAction}><Text style={styles.retryText}>Create your first post</Text></TouchableOpacity></View>}
+      ListFooterComponent={loading ? <View /> : loadingMore ? <FeedLoadingState/> : visibleErrors.length > 0 && entries.length > 0 ? <TouchableOpacity accessibilityRole="button" onPress={retryLoad} style={styles.partialError}><Text style={styles.partialErrorText}>{`${visibleErrors.map(([source]) => source === 'help' ? 'Help Needed' : source[0].toUpperCase() + source.slice(1)).join(', ')} could not refresh. Showing previously loaded items Â· Retry`}</Text></TouchableOpacity> : anyMore ? <View style={styles.footerSpace}/> : <View style={styles.footerSpace}/>}
     />
     <TouchableOpacity
       accessibilityRole="button"
@@ -671,7 +726,7 @@ export default function HomeScreen() {
           <Text style={styles.sheetTitle}>Request to collaborate</Text>
           <Text style={styles.emptyText}>{collaborationPost?.title}</Text>
           <TextInput accessibilityLabel="Collaboration request message" value={collaborationNote} onChangeText={setCollaborationNote} placeholder="Introduce yourself and what you can contribute" placeholderTextColor={Colors.textMuted} multiline maxLength={600} style={styles.collaborationInput}/>
-          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: collaborationBusy || !collaborationNote.trim() }} disabled={collaborationBusy || !collaborationNote.trim()} onPress={() => void submitCollaborationRequest()} style={styles.sendRequest}><Text style={styles.sendRequestText}>{collaborationBusy ? 'Sending…' : 'Send request'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: collaborationBusy || !collaborationNote.trim() }} disabled={collaborationBusy || !collaborationNote.trim()} onPress={() => void submitCollaborationRequest()} style={styles.sendRequest}><Text style={styles.sendRequestText}>{collaborationBusy ? 'Sendingâ€¦' : 'Send request'}</Text></TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" onPress={() => setCollaborationPost(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
         </View>
       </View>
@@ -683,7 +738,7 @@ export default function HomeScreen() {
           <Text style={styles.sheetTitle}>Share post</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: shareBusy }} disabled={shareBusy} onPress={() => void shareWithEveryone()} style={styles.shareEveryone}>
             <View style={styles.shareEveryoneIcon}><Ionicons name="share-social-outline" size={18} color={Colors.primary}/></View>
-            <View style={styles.shareRecipientCopy}><Text style={styles.shareRecipientName}>Share with everyone</Text><Text style={styles.shareRecipientMeta}>Open your device’s share options</Text></View>
+            <View style={styles.shareRecipientCopy}><Text style={styles.shareRecipientName}>Share with everyone</Text><Text style={styles.shareRecipientMeta}>Open your deviceâ€™s share options</Text></View>
             <Ionicons name="chevron-forward" size={18} color={Colors.textMuted}/>
           </TouchableOpacity>
           <Text style={styles.shareSectionTitle}>People you follow</Text>
@@ -695,12 +750,12 @@ export default function HomeScreen() {
                     <Avatar uri={recipient.avatar} name={recipient.name} size={38}/>
                     <View style={styles.shareRecipientCopy}>
                       <Text numberOfLines={1} style={styles.shareRecipientName}>{recipient.name}</Text>
-                      <Text numberOfLines={1} style={styles.shareRecipientMeta}>{[recipient.college, recipient.branch].filter(Boolean).join(' · ') || 'STUDOS student'}</Text>
+                      <Text numberOfLines={1} style={styles.shareRecipientMeta}>{formatAcademicInfo({ college: recipient.college, branch: recipient.branch }) || 'STUDOS student'}</Text>
                     </View>
                     <Ionicons name="paper-plane-outline" size={17} color={Colors.textMuted}/>
                   </TouchableOpacity>)}
                 </ScrollView>
-                : <Text style={styles.shareStatus}>You’re not following any students yet.</Text>}
+                : <Text style={styles.shareStatus}>Youâ€™re not following any students yet.</Text>}
           <TouchableOpacity accessibilityRole="button" onPress={() => setSharingEntry(null)} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
         </View>
       </View>

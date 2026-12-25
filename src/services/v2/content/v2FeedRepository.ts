@@ -4,6 +4,7 @@ import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2InteractionRepository } from '../interactions/v2InteractionRepository';
 import { v2ProfileDirectoryRepository } from '../profile/v2ProfileDirectoryRepository';
 import { resolveContentPhoto } from './contentMediaService';
+import { preserveRecommendationOrder } from './recommendationOrdering';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type Kind = Content['content_type'];
@@ -21,7 +22,7 @@ type Achievement = Tables<{ schema: 'studos_v2' }, 'achievement_details'>;
 export type V2FeedCursor = { publishedAt: string; id: string };
 export type V2FeedItem = {
   content: Content;
-  author: { id: string; name: string; avatar: string; college: string; branch: string };
+  author: { id: string; name: string; username: string | null; avatar: string; college: string; branch: string };
   project?: Project;
   idea?: Idea;
   poll?: Poll;
@@ -42,12 +43,15 @@ export type V2FeedItem = {
   // No safe batched aggregate is exported. Do not show zero as a real count.
   reactionCount: number | null;
   commentCount: number | null;
+  recommendationReason?: string | null;
 };
 type V2FeedPage = { items: V2FeedItem[]; nextCursor: V2FeedCursor | null; hasMore: boolean };
 
 const CONTENT_COLUMNS = 'id,author_id,content_type,title,description,category_id,visibility,institution_id,status,created_at,published_at,deleted_at';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOME_KINDS: Kind[] = ['story', 'achievement', 'project', 'poll', 'idea', 'help_request', 'problem', 'service'];
+const recommendationCache = new Map<string, { expiresAt: number; value: { items: V2FeedItem[]; hasMore: boolean; nextOffset: number } }>();
+let recommendationCacheUserId: string | null = null;
 
 function cursorFilter(cursor: V2FeedCursor) {
   if (!uuid.test(cursor.id) || !Number.isFinite(Date.parse(cursor.publishedAt))) throw new Error('Invalid V2 feed cursor.');
@@ -57,14 +61,16 @@ function cursorFilter(cursor: V2FeedCursor) {
 
 async function feedExclusions(userId: string) {
   const v2 = v2ReadRepository.schema();
-  const [mutes, hidden] = await Promise.all([
+  const [mutes, hidden, blocked] = await Promise.all([
     v2.from('user_mutes').select('muted_id').eq('user_id', userId),
     v2.from('hidden_contents').select('content_id').eq('user_id', userId),
+    v2.rpc('list_my_blocked_accounts'),
   ]);
   if (mutes.error) throw mutes.error;
   if (hidden.error) throw hidden.error;
+  if (blocked.error) throw blocked.error;
   return {
-    authors: [...new Set((mutes.data || []).map(row => row.muted_id))],
+    authors: [...new Set([...(mutes.data || []).map(row => row.muted_id), ...(blocked.data || []).map(row => row.blocked_id)])],
     content: [...new Set((hidden.data || []).map(row => row.content_id))],
   };
 }
@@ -138,7 +144,7 @@ async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]
       : 'StudOS member';
     return {
       content,
-      author: { id: content.author_id, name, avatar: profile?.avatar_url || '', college: profile?.college || '', branch: profile?.branch || '' },
+      author: { id: content.author_id, name, username: profile?.username || null, avatar: profile?.avatar_url || '', college: profile?.college || '', branch: profile?.branch || '' },
       project: projectsById.get(content.id), idea: ideasById.get(content.id), poll: pollsById.get(content.id),
       help: helpsById.get(content.id), problem: problemsById.get(content.id), service: servicesById.get(content.id), teamOpening: openingsById.get(content.id), achievement: achievementsById.get(content.id),
       pollOptions: (options.data || []).filter((row) => row.poll_id === content.id).sort((a, b) => a.position - b.position),
@@ -155,6 +161,60 @@ async function enrich(contents: Content[], userId: string): Promise<V2FeedItem[]
 }
 
 export const v2FeedRepository = {
+  invalidateRecommendations(userId?: string) {
+    if (!userId) { recommendationCache.clear(); return; }
+    for (const key of recommendationCache.keys()) if (key.startsWith(`${userId}:`)) recommendationCache.delete(key);
+  },
+  async followingPage(options: { offset?: number; limit?: number } = {}): Promise<{ items: V2FeedItem[]; hasMore: boolean }> {
+    const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in before reading followed posts.');
+    const limit = Math.min(20, Math.max(1, options.limit || 20));
+    const offset = Math.max(0, options.offset || 0);
+    const v2 = v2ReadRepository.schema();
+    const { data: follows, error: followsError } = await v2.from('follows').select('following_id').eq('follower_id', user.id);
+    if (followsError) throw followsError;
+    const authors = [...new Set((follows || []).map((row) => row.following_id))];
+    if (!authors.length) return { items: [], hasMore: false };
+    const exclusions = await feedExclusions(user.id);
+    let query = v2.from('contents').select(CONTENT_COLUMNS).eq('status', 'published').eq('visibility', 'public').is('deleted_at', null)
+      .in('author_id', authors).in('content_type', HOME_KINDS)
+      .order('published_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + limit);
+    query = excludeFromFeed(query, exclusions);
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = (data || []) as Content[];
+    return { items: await enrich(rows.slice(0, limit), user.id), hasMore: rows.length > limit };
+  },
+  /** Fetch recommendation IDs first, then batch-load complete visible content. The RPC order is authoritative. */
+  async recommended(options: { surface: 'home' | 'connect' | 'study'; kind?: string | null; offset?: number; limit?: number; refresh?: boolean } ): Promise<{ items: V2FeedItem[]; hasMore: boolean; nextOffset: number }> {
+    const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
+    if (authError) throw authError;
+    if (!user) throw new Error('Sign in before loading recommendations.');
+    if (recommendationCacheUserId !== user.id) { recommendationCache.clear(); recommendationCacheUserId = user.id; }
+    const offset = Math.max(0, options.offset || 0);
+    const limit = Math.min(20, Math.max(1, options.limit || 20));
+    const cacheKey = `${user.id}:${options.surface}:${options.kind || '*'}:${offset}:${limit}`;
+    const cached = recommendationCache.get(cacheKey);
+    if (!options.refresh && cached && cached.expiresAt > Date.now()) return cached.value;
+    const { data, error } = await v2ReadRepository.schema().rpc('recommend_contents_v1', {
+      p_surface: options.surface, p_kind: options.kind || null, p_limit: limit, p_offset: offset, p_personalized: true,
+    });
+    if (error) throw error;
+    const unique = new Map<string, { content_id: string; reason: string | null }>();
+    for (const row of (data || []) as { content_id: string; content_type: string; rank_score: number; reason: string | null }[]) {
+      if (row.content_id && !unique.has(row.content_id)) unique.set(row.content_id, { content_id: row.content_id, reason: row.reason });
+    }
+    const recommendations = [...unique.values()];
+    const loaded = await this.byIds(recommendations.map((row) => row.content_id));
+    const visible = new Map(loaded.map((item) => [item.content.id, item]));
+    const ordered = preserveRecommendationOrder(recommendations.map((row) => row.content_id), [...visible.values()], (item) => item.content.id);
+    const reasons = new Map(recommendations.map((row) => [row.content_id, row.reason]));
+    const items = ordered.map((item) => ({ ...item, recommendationReason: reasons.get(item.content.id) || null }));
+    const result = { items, hasMore: (data || []).length >= limit, nextOffset: offset + limit };
+    recommendationCache.set(cacheKey, { expiresAt: Date.now() + 30_000, value: result });
+    return result;
+  },
   async page(options: { cursor?: V2FeedCursor | null; kind?: Kind; authorId?: string; limit?: number } = {}): Promise<V2FeedPage> {
     const { data: { user }, error: authError } = await requireSupabase().auth.getUser();
     if (authError) throw authError;
@@ -162,7 +222,7 @@ export const v2FeedRepository = {
     const exclusions = await feedExclusions(user.id);
     const limit = Math.min(20, Math.max(1, options.limit || 20));
     let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
-      .eq('status', 'published').is('deleted_at', null).in('content_type', options.kind === 'team_opening' ? ['team_opening'] : HOME_KINDS)
+      .eq('status', 'published').eq('visibility', 'public').is('deleted_at', null).in('content_type', options.kind === 'team_opening' ? ['team_opening'] : HOME_KINDS)
       .order('published_at', { ascending: false }).order('id', { ascending: false }).limit(limit + 1);
     query = excludeFromFeed(query, exclusions);
     if (options.kind) query = query.eq('content_type', options.kind);
@@ -184,7 +244,7 @@ export const v2FeedRepository = {
     if (!user) throw new Error('Sign in before reading V2 content.');
     const exclusions = await feedExclusions(user.id);
     let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
-      .in('id', ids.slice(0, 100)).eq('status', 'published').is('deleted_at', null);
+      .in('id', ids.slice(0, 100)).eq('status', 'published').eq('visibility', 'public').is('deleted_at', null);
     query = excludeFromFeed(query, exclusions);
     const { data, error } = await query;
     if (error) throw error;
@@ -197,7 +257,7 @@ export const v2FeedRepository = {
     if (!user) throw new Error('Sign in before reading V2 content.');
     const exclusions = await feedExclusions(user.id);
     let query = v2ReadRepository.schema().from('contents').select(CONTENT_COLUMNS)
-      .eq('id', id).eq('status', 'published').is('deleted_at', null);
+      .eq('id', id).eq('status', 'published').eq('visibility', 'public').is('deleted_at', null);
     query = excludeFromFeed(query, exclusions);
     const { data, error } = await query.maybeSingle();
     if (error) throw error;

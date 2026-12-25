@@ -20,8 +20,12 @@ import { IdeasDiscovery } from '@/features/ideas/components/IdeasDiscovery';
 import { ProblemSwipeExperience } from '@/features/connect/components/ProblemSwipeExperience';
 import { appAlert } from '@/utils/appAlert';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
+import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
+import { toV2HomeEntry } from '@/services/v2/content/v2FeedAdapter';
+import type { V2FeedItem } from '@/services/v2/content/v2FeedRepository';
+import { HomeFeedItem } from '@/features/home/components/HomeFeedItem';
 
-type Tab = 'ideas' | 'problems' | 'roles' | 'talent' | 'find' | 'mine' | 'requests';
+type Tab = 'ideas' | 'problems' | 'roles' | 'talent' | 'find' | 'projects' | 'help' | 'mine' | 'requests';
 type Direction = 'received' | 'sent';
 type Props = {
   initialCategory?: 'ideas' | 'find' | 'roles' | 'talent';
@@ -98,6 +102,18 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   const [ideaCategories, setIdeaCategories] = useState<string[]>([]);
   const [problemCategories, setProblemCategories] = useState<string[]>([]);
   const [problemCreateTrigger, setProblemCreateTrigger] = useState(0);
+  const [recommendedContentIds, setRecommendedContentIds] = useState<string[]>([]);
+  const [recommendedContent, setRecommendedContent] = useState<V2FeedItem[]>([]);
+
+  useEffect(() => {
+    const kind = tab === 'find' ? 'service' : tab === 'roles' ? 'team_opening' : tab === 'ideas' ? 'idea' : tab === 'problems' ? 'problem' : tab === 'projects' ? 'project' : tab === 'help' ? 'help_request' : null;
+    if (!kind || tab === 'talent') return;
+    let active = true;
+    void v2FeedRepository.recommended({ surface: 'connect', kind, limit: 20 }).then((page) => {
+      if (active) { setRecommendedContentIds(page.items.map((item) => item.content.id)); setRecommendedContent(page.items); }
+    }).catch(() => { if (active) setRecommendedContentIds([]); });
+    return () => { active = false; };
+  }, [tab, user.id]);
 
   useEffect(() => { const timer = setTimeout(() => setTab(initialCategory), 0); return () => clearTimeout(timer); }, [initialCategory]);
 
@@ -141,12 +157,15 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
       if (maximum != null && (!Number.isFinite(maximum) || service.startingPrice == null || service.startingPrice > maximum)) return false;
       return true;
     });
-    return tab === 'find' ? rankByProfile(filtered, recommendationProfile, (service) => ({
+    const profileRanked = tab === 'find' ? rankByProfile(filtered, recommendationProfile, (service) => ({
       skills: [...service.skills, ...service.provider.skills],
       tags: [service.category || ''],
       text: [service.title, service.description, service.provider.role, service.provider.intro, ...(service.portfolioEvidence || []).map((work) => `${work.title} ${work.description}`)],
     })) : filtered;
-  }, [category, maxPrice, minPrice, myServices, recommendationProfile, requestableServices, search, services, tab, user.id]);
+    if (tab !== 'find' || !recommendedContentIds.length) return profileRanked;
+    const order = new Map(recommendedContentIds.map((id, index) => [id, index]));
+    return [...profileRanked].sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+  }, [category, maxPrice, minPrice, myServices, recommendationProfile, recommendedContentIds, requestableServices, search, services, tab, user.id]);
 
   const deckScope = `${tab}|${search}|${category}|${minPrice}|${maxPrice}`;
   const passedIds = passedDeck.scope === deckScope ? passedDeck.ids : new Set<string>();
@@ -203,7 +222,7 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
   return <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 10) + 74 }]}>
     <View style={styles.toolbar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabs} accessibilityLabel="Service sections">
-        {([['ideas', 'Ideas'], ['problems', 'Challenges'], ['roles', 'Find Teams'], ['talent', 'Find Members'], ['find', 'Services']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></ScalePressable>)}
+        {([['ideas', 'Ideas'], ['problems', 'Challenges'], ['projects', 'Projects'], ['help', 'Help'], ['roles', 'Find Teams'], ['talent', 'Find Members'], ['find', 'Services']] as const).map(([value, label]) => <ScalePressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => selectTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text numberOfLines={1} style={[styles.tabText, tab === value && styles.tabTextActive]}>{label}</Text></ScalePressable>)}
       </ScrollView>
       <View style={styles.toolbarActions}>
         <ScalePressable accessibilityRole="button" accessibilityLabel={`Search ${tab === 'roles' ? 'open roles' : tab === 'talent' ? 'students' : tab === 'ideas' ? 'ideas' : tab === 'problems' ? 'problems' : 'services'}`} onPress={() => setSearchOpen(true)} style={styles.toolbarIcon}><Ionicons name="search-outline" size={20} color={Colors.textSecondary}/></ScalePressable>
@@ -213,6 +232,8 @@ export function ConnectDiscoveryContent({ initialCategory = 'ideas', initialSear
 
     <View style={[styles.categoryDeck, tab !== 'ideas' && styles.hidden]}><IdeasDiscovery search={search} category={ideaCategory} onCategoriesChange={updateIdeaCategories} onOpenCreate={() => router.push({ pathname: '/ideahub/submit', params: { source: 'v2' } } as never)}/></View>
     <View style={[styles.categoryDeck, tab !== 'problems' && styles.hidden]}><ProblemSwipeExperience search={search} category={problemCategory} onCategoryChange={setProblemCategory} onCategoriesChange={updateProblemCategories} createTrigger={problemCreateTrigger}/></View>
+    <ScrollView style={[styles.categoryDeck, tab !== 'projects' && styles.hidden]} contentContainerStyle={{ paddingBottom: 20 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void v2FeedRepository.recommended({ surface: 'connect', kind: 'project', limit: 20, refresh: true }).then((page) => setRecommendedContent(page.items)).catch(() => undefined).finally(() => setRefreshing(false)); }} tintColor={Colors.primary}/>}>{recommendedContent.filter((item) => item.content.content_type === 'project').map((item) => { const entry = toV2HomeEntry(item); return <HomeFeedItem key={item.content.id} entry={entry} onOpen={() => router.push({ pathname: '/post/[id]', params: { id: item.content.id } } as never)} onCardPress={() => router.push({ pathname: '/post/[id]', params: { id: item.content.id } } as never)} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)}/>; })}</ScrollView>
+    <ScrollView style={[styles.categoryDeck, tab !== 'help' && styles.hidden]} contentContainerStyle={{ paddingBottom: 20 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void v2FeedRepository.recommended({ surface: 'connect', kind: 'help_request', limit: 20, refresh: true }).then((page) => setRecommendedContent(page.items)).catch(() => undefined).finally(() => setRefreshing(false)); }} tintColor={Colors.primary}/>}>{recommendedContent.filter((item) => item.content.content_type === 'help_request').map((item) => { const entry = toV2HomeEntry(item); return <HomeFeedItem key={item.content.id} entry={entry} onOpen={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'help', id: item.content.id } } as never)} onCardPress={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'help', id: item.content.id } } as never)} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)}/>; })}</ScrollView>
 
     <View testID="services-marketplace-deck" style={[styles.deckArea, tab !== 'find' && styles.hidden]}>
       {loading ? <View style={connectDeckStyles.deck}><SwipeDeckSkeleton variant="service" /></View> : error ? <EmptyPanel title="Services could not be loaded" message={error} actionLabel="Retry" onAction={onRetry}/> : currentService ? <>

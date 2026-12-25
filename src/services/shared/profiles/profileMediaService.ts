@@ -1,3 +1,4 @@
+import type { User } from '@supabase/supabase-js';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { requireSupabase } from '../supabase';
 
@@ -7,10 +8,9 @@ const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 const signedUrlRequests = new Map<string, Promise<string>>();
 
-export async function uploadProfileAvatar(asset: ImagePickerAsset): Promise<string> {
+export async function uploadProfileAvatar(asset: ImagePickerAsset, authenticatedUser?: User | null): Promise<string> {
   const db = requireSupabase();
-  const { data: { user }, error: authError } = await db.auth.getUser();
-  if (authError) throw authError;
+  const user = authenticatedUser?.id ? authenticatedUser : (await db.auth.getUser()).data.user;
   if (!user) throw new Error('Sign in to upload a profile image.');
   const filename = asset.fileName || asset.uri.split(/[?#]/)[0].split('/').pop() || '';
   const extension = filename.split('.').pop()?.toLowerCase();

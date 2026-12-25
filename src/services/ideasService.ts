@@ -15,6 +15,7 @@ type IdeaAuthor = {
   id: string;
   identity: StudentIdentity;
   name: string;
+  username?: string | null;
   avatarUrl: string | null;
   college: string | null;
   branch: string | null;
@@ -59,6 +60,7 @@ type IdeaComment = {
   ideaId: string;
   authorId: string;
   authorName: string;
+  authorUsername: string | null;
   avatarUrl: string | null;
   branch: string | null;
   createdAt: string;
@@ -191,27 +193,27 @@ export async function getIdeaComments(id: string): Promise<IdeaComment[]> {
   const rows = await v2InteractionRepository.comments(id, { limit: 100 });
   const authors = [...new Set(rows.map((row) => row.author_id))];
   const [{ data: profiles, error }, { data: { user } }] = await Promise.all([
-    authors.length ? v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,branch').in('auth_user_id', authors) : Promise.resolve({ data: [], error: null }),
+    authors.length ? v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,username,avatar_url,branch').in('auth_user_id', authors) : Promise.resolve({ data: [], error: null }),
     db.auth.getUser(),
   ]);
   if (error) throw error;
   const byId = new Map((profiles || []).map((row) => [row.auth_user_id, row]));
-  return rows.map((row) => { const profile = byId.get(row.author_id); return { id: row.id, ideaId: id, authorId: row.author_id, authorName: formatStudentName(profile), avatarUrl: profile?.avatar_url || null, branch: profile?.branch || null, createdAt: row.created_at, body: row.body, isMine: row.author_id === user?.id }; });
+  return rows.map((row) => { const profile = byId.get(row.author_id); return { id: row.id, ideaId: id, authorId: row.author_id, authorName: formatStudentName(profile), authorUsername: profile?.username || null, avatarUrl: profile?.avatar_url || null, branch: profile?.branch || null, createdAt: row.created_at, body: row.body, isMine: row.author_id === user?.id }; });
 }
 export async function addIdeaComment(id: string, content: string): Promise<IdeaComment> {
   const commentId = await v2InteractionRepository.createComment(id, content);
   const row = await v2InteractionRepository.comment(commentId);
   if (!row) throw new Error('Comment was saved but is unavailable.');
-  const { data: profile, error } = await v2ReadRepository.schema().from('profiles').select('first_name,middle_name,last_name,avatar_url,branch').eq('auth_user_id', row.author_id).maybeSingle();
+  const { data: profile, error } = await v2ReadRepository.schema().from('profiles').select('first_name,middle_name,last_name,username,avatar_url,branch').eq('auth_user_id', row.author_id).maybeSingle();
   if (error) throw error;
-  return { id: row.id, ideaId: id, authorId: row.author_id, authorName: formatStudentName(profile), avatarUrl: profile?.avatar_url || null, branch: profile?.branch || null, createdAt: row.created_at, body: row.body, isMine: true };
+  return { id: row.id, ideaId: id, authorId: row.author_id, authorName: formatStudentName(profile), authorUsername: profile?.username || null, avatarUrl: profile?.avatar_url || null, branch: profile?.branch || null, createdAt: row.created_at, body: row.body, isMine: true };
 }
 export async function deleteIdeaComment(commentId: string): Promise<void> { await v2InteractionRepository.removeComment(commentId); }
 export async function requestIdeaCollaboration(id: string, message: string): Promise<string> { return v2CollaborationRepository.submit({ source: 'v2', id, contentType: 'idea' }, null, message); }
 export async function getIdeaCollaborators(id: string): Promise<IdeaCollaborator[]> {
   const rows = await v2CollaborationRepository.confirmedCollaborators({ source: 'v2', id, contentType: 'idea' });
   if (!rows.length) return [];
-  const { data, error } = await v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,branch').in('auth_user_id', rows.map((row) => row.userId));
+  const { data, error } = await v2ReadRepository.schema().from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,avatar_url,branch').in('auth_user_id', rows.map((row) => row.userId));
   if (error) throw error;
   const profiles = new Map((data || []).map((row) => [row.auth_user_id, row]));
   return rows.flatMap((row) => { const profile = profiles.get(row.userId); return profile ? [{ id: row.userId, name: formatStudentName(profile), avatarUrl: profile.avatar_url || null, branch: profile.branch || null, skills: [], role: row.role, joinedAt: row.joinedAt || '' }] : []; });

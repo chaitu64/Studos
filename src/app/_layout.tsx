@@ -117,6 +117,7 @@ export default function RootLayout() {
           <Stack.Screen name="chat/room/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="messages" options={{ headerShown: false }} />
           <Stack.Screen name="search/index" options={{ headerShown: false }} />
+          <Stack.Screen name="hashtag/[tag]" options={{ headerShown: false }} />
           <Stack.Screen name="settings/index" options={{ headerShown: false }} />
           <Stack.Screen name="settings/records" options={{ headerShown: false }} />
           <Stack.Screen name="profile/connections" options={{ headerShown: false }} />

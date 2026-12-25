@@ -48,7 +48,7 @@ interface AppContextType {
   editCommunityPost: (id: string, patch: Partial<CommunityPost>) => Promise<void>;
   deleteCommunityPost: (id: string) => Promise<void>;
   applyToCollaborate: (postId: string, note: string, role?: string) => Promise<{ success: boolean; message: string }>;
-  refreshAll: () => Promise<void>;
+  refreshAll: (updatedProfile?: UserProfile) => Promise<void>;
   updateProfile: (updated: Partial<UserProfile>) => Promise<UserProfile>;
   toggleUpvoteIdea: (id: string) => Promise<void>;
   toggleBookmarkIdea: (id: string) => Promise<void>;
@@ -70,6 +70,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const sessionRef = useRef(session);
   const loadedData = useRef<{ ownerId: string | null; keys: Set<string> }>({ ownerId: null, keys: new Set() });
   const inFlightDataRequests = useRef(new Map<string, Promise<unknown>>());
+  const profileUpdateRequest = useRef<Promise<UserProfile> | null>(null);
   const ownerVersion = useRef(0);
   const [readyOwnerId, setReadyOwnerId] = useState<string | null>(null);
   const readyOwnerIdRef = useRef<string | null>(null);
@@ -223,8 +224,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsLoading(false);
   }, [userId, pathname]);
 
-  const refreshAll = useCallback(async () => {
-    await Promise.all([loadData(true), refreshProfileRouteState()]);
+  const refreshAll = useCallback(async (updatedProfile?: UserProfile) => {
+    await Promise.all([loadData(true), refreshProfileRouteState(updatedProfile)]);
   }, [loadData, refreshProfileRouteState]);
 
   useEffect(() => { const timer = setTimeout(() => { void loadData(); }, 0); return () => clearTimeout(timer); }, [loadData]);
@@ -293,10 +294,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateProfile = async (updated: Partial<UserProfile>) => {
     if (!session || !supabaseConfigured) throw new Error('Sign in to edit your profile.');
-    const refreshed = await updateStudentProfile(session.user.id, updated, user);
-    setUserState(refreshed);
-    await refreshProfileRouteState(refreshed);
-    return refreshed;
+    if (profileUpdateRequest.current) return profileUpdateRequest.current;
+    const request = (async () => {
+      const refreshed = await updateStudentProfile(session.user.id, updated, user, session.user);
+      setUserState(refreshed);
+      // AuthContext owns the canonical profile snapshot used by routing and all
+      // profile consumers. Apply the database-confirmed profile immediately.
+      await refreshProfileRouteState(refreshed);
+      return refreshed;
+    })();
+    profileUpdateRequest.current = request;
+    try { return await request; }
+    finally { if (profileUpdateRequest.current === request) profileUpdateRequest.current = null; }
   };
 
   const toggleUpvoteIdea = async (id: string) => {
