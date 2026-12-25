@@ -49,6 +49,7 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
 import { githubPortfolioRepository } from '@/features/profile/services/githubPortfolioRepository';
 import { formatBranchForDisplay } from '@/utils/academicDisplay';
+import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate, limitProfileBioInput, profileBioLength } from '@/utils/profileBio';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
@@ -93,6 +94,8 @@ export default function ProfileScreen() {
   const [firstName, setFirstName] = useState(user.givenName ?? initialNameParts[0] ?? '');
   const [middleName, setMiddleName] = useState(user.middleName || (initialNameParts.length > 2 ? initialNameParts.slice(1, -1).join(' ') : ''));
   const [lastName, setLastName] = useState(user.familyName ?? (initialNameParts.length > 1 ? initialNameParts[initialNameParts.length - 1] : ''));
+  const [bio, setBio] = useState(user.shortBio);
+  const [bioLimitNotice, setBioLimitNotice] = useState('');
   const [college, setCollege] = useState(user.college);
   const [degree, setDegree] = useState(user.degree);
   const [branch, setBranch] = useState(user.branch || '');
@@ -308,6 +311,17 @@ export default function ProfileScreen() {
   });
   const visibleActivityErrors = Object.entries(portfolioData?.sectionErrors || {}).filter(([key]) => portfolioFiltersFor(activeFilter).includes(key));
 
+  const changeBio = (value: string) => {
+    const inputLimit = Math.max(PROFILE_BIO_MAX_LENGTH, profileBioLength(user.shortBio));
+    if (profileBioLength(value) > inputLimit) {
+      setBio(limitProfileBioInput(value, inputLimit));
+      setBioLimitNotice(`Bio length is limited to ${PROFILE_BIO_MAX_LENGTH} characters. Extra pasted text was removed.`);
+    } else {
+      setBio(value);
+      setBioLimitNotice('');
+    }
+  };
+
   const updateAcademicField = (key: 'college' | 'degree' | 'branch' | 'studyYear' | 'graduationYear' | 'programDuration', value: string) => {
     if (key === 'college') setCollege(value);
     else if (key === 'degree') setDegree(value);
@@ -322,6 +336,7 @@ export default function ProfileScreen() {
     if (!validProfileUrl('github', github)) { appAlert('Check GitHub URL', 'Enter a valid GitHub profile URL using https://github.com/username.'); return; }
     if (!validProfileUrl('linkedin', linkedin)) { appAlert('Check LinkedIn URL', 'Enter a valid LinkedIn profile URL.'); return; }
     if (!validProfileUrl('portfolio', portfolio) || (avatarUrl.trim() && !validHttps(avatarUrl))) { appAlert('Check your links', 'Portfolio and image links must use HTTPS.'); return; }
+    if (!isProfileBioValidForUpdate(bio, user.shortBio)) { appAlert('Bio too long', `Shorten your bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving.`); return; }
     if (avatarAsset && !V2_PROFILE_DATABASE_WRITES_APPROVED) { appAlert('Profile updates unavailable', 'Your profile image was not uploaded because profile database updates are disabled.'); return; }
     setProfileSaving(true);
     try {
@@ -331,6 +346,7 @@ export default function ProfileScreen() {
       const refreshed = await updateProfile({
         name: [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' '),
         givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
+        shortBio: bio.trim() === user.shortBio.trim() ? user.shortBio : bio.trim(),
         college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
       });
       if (github.trim() && github.trim() !== (user.githubUrl || '')) void githubPortfolioRepository.sync().catch(() => undefined);
@@ -357,6 +373,7 @@ export default function ProfileScreen() {
     if (!session) { router.push('/login' as never); return; }
     const nameParts = profileNameParts(user.name);
     setFirstName(user.givenName ?? nameParts[0] ?? ''); setMiddleName(user.middleName || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')); setLastName(user.familyName ?? (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
+    setBio(user.shortBio); setBioLimitNotice('');
     setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setProgramDuration(''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setInterests(user.interests.join(', '));
     setGithub(user.githubUrl || ''); setLinkedin(user.linkedinUrl || ''); setPortfolio(user.portfolioUrl || ''); setEditing(true);
   };
@@ -458,6 +475,7 @@ export default function ProfileScreen() {
           <Input label="First name" value={firstName} onChangeText={setFirstName}/>
           <Input label="Middle name (optional)" value={middleName} onChangeText={setMiddleName}/>
           <Input label="Last name" value={lastName} onChangeText={setLastName}/>
+          <Input label="Bio" value={bio} onChangeText={changeBio} multiline inputStyle={{ minHeight: 84 }} helperText={`${profileBioLength(bio)} / ${PROFILE_BIO_MAX_LENGTH}${profileBioLength(bio) > PROFILE_BIO_MAX_LENGTH ? isProfileBioValidForUpdate(bio, user.shortBio) ? ' · Existing bio is over the limit. Shorten it to change it.' : ' · Shorten before saving.' : bioLimitNotice ? ` · ${bioLimitNotice}` : ''}`}/>
           <AcademicIdentityFields college={college} degree={degree} branch={branch} studyYear={year} graduationYear={gradYear} programDuration={programDuration} onChange={updateAcademicField}/>
           <Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/>
           <SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/>
