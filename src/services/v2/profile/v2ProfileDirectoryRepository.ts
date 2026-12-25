@@ -7,6 +7,7 @@ export type V2DirectoryProfile = {
   first_name: string | null;
   middle_name: string | null;
   last_name: string | null;
+  username?: string | null;
   college: string | null;
   branch: string | null;
   degree: string | null;
@@ -21,7 +22,7 @@ export type V2RecommendedDirectoryProfile = V2RecentDirectoryProfile & {
   interests: string[] | null;
 };
 
-const safeColumns = 'id,auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
+const safeColumns = 'id,auth_user_id,first_name,middle_name,last_name,username,college,branch,degree,study_year,avatar_url,onboarding_completed' as const;
 const recommendationColumns = `${safeColumns},skills,interests,created_at` as const;
 const contentStopWords = new Set(['about', 'after', 'also', 'because', 'from', 'have', 'into', 'more', 'over', 'that', 'their', 'this', 'with', 'your']);
 const recommendationPageSize = 500;

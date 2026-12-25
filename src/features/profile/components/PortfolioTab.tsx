@@ -12,10 +12,11 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { requireSupabase } from '@/services/shared/supabase';
 import type { UserProfile } from '@/types';
 import { appAlert } from '@/utils/appAlert';
-import { formatBranchForDisplay } from '@/utils/academicDisplay';
+import { formatAcademicInfo } from '../../../utils/academicDisplay';
+import type { GitHubRepository } from '@/features/profile/services/githubPortfolioRepository';
 
 type Details = { background: string | null; strengths: string[]; career_goals: string | null; career_interests: string[]; preferred_roles: string[]; cgpa: number | null; cgpa_scale: number; cgpa_public: boolean; education_notes: string | null };
-type Project = { id: string; source_type?: string; title: string; summary: string | null; role_title: string | null; technologies: string[] | null; project_url: string | null; demo_url: string | null; visibility: string; position: number };
+type Project = { id: string; source_type?: string; github_repository_id?: number | null; github_repository_full_name?: string | null; title: string; summary: string | null; role_title: string | null; technologies: string[] | null; project_url: string | null; demo_url: string | null; visibility: string; position: number };
 type EducationRecord = { id: string; institution_name: string; qualification: string; field_of_study: string; start_date: string | null; end_date: string | null; description: string; visibility: string };
 type FormKind = 'background' | 'education' | 'project' | 'interests' | 'leadership';
 const empty: Details = { background: null, strengths: [], career_goals: null, career_interests: [], preferred_roles: [], cgpa: null, cgpa_scale: 10, cgpa_public: false, education_notes: null };
@@ -194,8 +195,8 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     </Section> : null}
 
     {!loading && !loadError && (isOwner || Boolean(user.degree || user.college || details.cgpa != null || details.education_notes || education.length)) ? <Section title="Education" onEdit={isOwner ? () => setForm('education') : undefined}>
-      <Text style={styles.degree}>{[user.degree, formatBranchForDisplay(user.branch)].filter(Boolean).join(' · ') || 'Degree not added'}</Text>
-      <Text style={styles.muted}>{[user.college, user.studyYear && `Year ${user.studyYear}`, user.gradYear && `Graduation ${user.gradYear}`].filter(Boolean).join(' · ') || 'College details not added'}</Text>
+      <Text style={styles.degree}>{formatAcademicInfo({ degree: user.degree, branch: user.branch }, { includeCollege: false, includeYear: false, includeGradYear: false }) || 'Degree not added'}</Text>
+      <Text style={styles.muted}>{formatAcademicInfo({ college: user.college, studyYear: user.studyYear, gradYear: user.gradYear }, { includeDegree: false, includeBranch: false }) || 'College details not added'}</Text>
       {details.cgpa != null && (mode === 'owner' || details.cgpa_public) ? <Text style={styles.cgpa}>CGPA <Text style={styles.body}>{details.cgpa} / {details.cgpa_scale || 10}</Text></Text> : null}
       {details.education_notes ? <Text style={styles.body}>{details.education_notes}</Text> : null}
       {!user.degree && !user.college && details.cgpa == null ? <Empty owner={isOwner} onAdd={() => setForm('education')} text="Add optional CGPA and education notes."/> : null}
@@ -214,15 +215,14 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     {!loading && !loadError && (isOwner || user.skills.length > 0) ? <Section title="Technical Skills" onEdit={isOwner ? onEditProfile : undefined}>
       {user.skills.length ? <Chips values={user.skills}/> : <Empty owner={isOwner} onAdd={onEditProfile || (() => undefined)} text="Add technical skills in Edit Profile."/>}
     </Section> : null}
-    {!loading && !loadError && (isOwner || user.githubUrl || user.linkedinUrl || user.portfolioUrl) ? <Section title="Professional Links" onEdit={isOwner ? onEditProfile : undefined}>
-      {([['GitHub', user.githubUrl], ['LinkedIn', user.linkedinUrl], ['Portfolio', user.portfolioUrl]] as const).filter(([, url]) => Boolean(url)).map(([label, url]) => <Pressable key={label} accessibilityRole="link" onPress={() => void Linking.openURL(url!)} style={styles.professionalLink}><Text style={styles.link}>{label}</Text><Text numberOfLines={1} style={[styles.muted, styles.professionalLinkUrl]}>{url}</Text><Ionicons name="open-outline" size={15} color={Colors.textMuted}/></Pressable>)}
-      {isOwner && !user.githubUrl && !user.linkedinUrl && !user.portfolioUrl ? <Empty owner onAdd={onEditProfile || (() => undefined)} text="Add professional links in Edit Profile."/> : null}
+    {!loading && !loadError && (Boolean(user.linkedinUrl || user.portfolioUrl) || (isOwner && !user.githubUrl)) ? <Section title="Professional Links" onEdit={isOwner ? onEditProfile : undefined}>
+      {([['LinkedIn', user.linkedinUrl], ['Portfolio', user.portfolioUrl]] as const).filter(([, url]) => Boolean(url)).map(([label, url]) => <Pressable key={label} accessibilityRole="link" onPress={() => void Linking.openURL(url!)} style={styles.professionalLink}><Text style={styles.link}>{label}</Text><Text numberOfLines={1} style={[styles.muted, styles.professionalLinkUrl]}>{url}</Text><Ionicons name="open-outline" size={15} color={Colors.textMuted}/></Pressable>)}
+      {isOwner && !user.linkedinUrl && !user.portfolioUrl ? <Empty owner onAdd={onEditProfile || (() => undefined)} text="Add professional links in Edit Profile."/> : null}
     </Section> : null}
 
     {!loading && !loadError && (mode === 'owner' || Boolean(user.githubUrl)) ? <Section title="GitHub Portfolio" headerAction={<Pressable accessibilityRole={normalizeProfileUrl('github', user.githubUrl || '') ? 'link' : 'button'} accessibilityLabel="Open GitHub" onPress={() => { const url = normalizeProfileUrl('github', user.githubUrl || ''); if (url) void Linking.openURL(url); else onEditGithub?.(); }} style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, borderRadius: 9, backgroundColor: Colors.primarySubtle }}><Ionicons name="logo-github" size={15} color={Colors.primary}/><Text style={{ color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold }}>{normalizeProfileUrl('github', user.githubUrl || '') ? 'Open GitHub' : 'Add GitHub'}</Text></Pressable>}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: githubOpen }} onPress={() => setGithubOpen(value => !value)} style={styles.disclosure}><Text style={styles.muted}>Optional · linked GitHub profile analytics</Text><Ionicons name={githubOpen ? 'chevron-up' : 'chevron-down'} size={18} color={Colors.textMuted}/></Pressable>
-      {user.githubUrl && normalizeProfileUrl('github', user.githubUrl) ? <Pressable accessibilityRole="link" accessibilityLabel="Open GitHub profile" onPress={() => void Linking.openURL(normalizeProfileUrl('github', user.githubUrl!)!)} style={styles.githubLinkCard}><Ionicons name="logo-github" size={17} color={Colors.primary}/><Text numberOfLines={2} style={[styles.link, styles.githubLinkText]}>GitHub profile · {normalizeProfileUrl('github', user.githubUrl)}</Text><Ionicons name="open-outline" size={15} color={Colors.textMuted}/></Pressable> : null}
-      {githubOpen ? <ProfileStatsTab mode={mode} profileUserId={profileUserId || ownerId} githubUrl={user.githubUrl} onEditGithub={onEditGithub}/> : null}
+      {githubOpen ? <ProfileStatsTab key={`${mode}:${profileUserId || ownerId || ''}`} mode={mode} profileUserId={profileUserId || ownerId} githubUrl={user.githubUrl} onEditGithub={onEditGithub} projectCount={projects.length} importedRepositoryIds={projects.map((project) => project.github_repository_id).filter((id): id is number => typeof id === 'number')} publicProjects={projects.filter((project) => project.source_type === 'github').map((project): GitHubRepository => ({ id: project.github_repository_id ?? null, name: project.title, full_name: project.github_repository_full_name || project.title, description: project.summary, html_url: project.project_url || '', language: project.technologies?.[0] || null, stars: 0, forks: 0, updated_at: null, fork: false }))} onProjectsImported={() => void load()}/> : null}
     </Section> : null}
 
     <Modal visible={picker} transparent animationType="slide" onRequestClose={() => setPicker(false)}>

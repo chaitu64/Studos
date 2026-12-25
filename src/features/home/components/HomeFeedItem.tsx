@@ -8,7 +8,7 @@ import type { StudentService } from '@/services/homeDiscoveryData';
 import type { StudentHelpRequest, StudentProblem } from '@/services/studentCommunityService';
 import type { CommunityPost, CommunityPostComment } from '@/types/index';
 import { CommunityPollCard } from '@/features/home/components/CommunityPollCard';
-import { formatInstitutionName } from '@/utils/institutionDisplay';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
@@ -17,11 +17,11 @@ import { HashtagText } from '@/components/ui/HashtagText';
 import { hashtagLabel, normalizeHashtagList } from '@/utils/hashtag';
 
 export type HomeFeedEntry =
-  | { kind: 'idea'; id: string; createdAt: string; data: StudentIdea }
-  | { kind: 'problem'; id: string; createdAt: string; data: StudentProblem }
-  | { kind: 'help'; id: string; createdAt: string; data: StudentHelpRequest }
-  | { kind: 'post'; id: string; createdAt: string; data: CommunityPost }
-  | { kind: 'service'; id: string; createdAt: string; data: StudentService };
+  | { kind: 'idea'; id: string; createdAt: string; recommendationReason?: string | null; data: StudentIdea }
+  | { kind: 'problem'; id: string; createdAt: string; recommendationReason?: string | null; data: StudentProblem }
+  | { kind: 'help'; id: string; createdAt: string; recommendationReason?: string | null; data: StudentHelpRequest }
+  | { kind: 'post'; id: string; createdAt: string; recommendationReason?: string | null; data: CommunityPost }
+  | { kind: 'service'; id: string; createdAt: string; recommendationReason?: string | null; data: StudentService };
 
 type Props = {
   entry: HomeFeedEntry;
@@ -38,6 +38,10 @@ type Props = {
   canDeletePost?: boolean;
   onAddComment?: (entry: HomeFeedEntry, text: string) => Promise<CommunityPostComment | null>;
   onShare?: () => void;
+  onNotInterested?: () => void;
+  onHidePost?: () => void;
+  onMuteAuthor?: () => void;
+  onReportPost?: () => void;
   onCollaborate?: () => void;
   onVoteProblem?: () => void;
   onDiscussProblem?: () => void;
@@ -63,7 +67,7 @@ function relativeTime(value: string) {
   return days < 7 ? `${days}d` : new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentation = 'feed', busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onDeletePost, canDeletePost, onAddComment, onShare, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
+export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentation = 'feed', busyAction, onOpen, onCardPress, onAuthor, onSpark, onSaveIdea, onLike, onSavePost, onDeletePost, canDeletePost, onAddComment, onShare, onNotInterested, onHidePost, onMuteAuthor, onReportPost, onCollaborate, onVoteProblem, onDiscussProblem, onSaveProblem, onSuggestProblem, onSaveHelp, onOfferHelp, onSaveService, onContactService, onServiceDetails, onManageService, isServiceOwner }: Props) {
   const { width, height } = useWindowDimensions();
   const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
   const [measuredDescription, setMeasuredDescription] = useState<{ text: string; lineCount: number } | null>(null);
@@ -97,10 +101,10 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
   }), [entry.id, entry.kind]);
   const service = entry.kind === 'service' ? entry.data : null;
   const communityRecord = entry.kind === 'problem' || entry.kind === 'help' ? entry.data : null;
-  const author = idea ? { name: idea.author?.name || 'STUDOS member', avatar: idea.author?.avatarUrl || '', college: formatInstitutionName(idea.author?.college), branch: idea.author?.branch || '' }
-    : post ? { name: post.author?.name || 'STUDOS member', avatar: post.author?.avatar || '', college: formatInstitutionName(post.author?.college), branch: post.author?.role || '' }
-      : service ? { name: service.provider?.name || 'STUDOS member', avatar: service.provider?.avatar || '', college: formatInstitutionName(service.provider?.college), branch: service.provider?.branch || service.provider?.degree || '' }
-      : communityRecord?.author ? { name: communityRecord.author.name || 'STUDOS member', avatar: communityRecord.author.avatar || '', college: communityRecord.author.college || '', branch: communityRecord.author.branch || '' } : null;
+  const author = idea ? { name: idea.author?.name || 'STUDOS member', username: idea.author?.username || null, avatar: idea.author?.avatarUrl || '', academic: formatAcademicInfo({ college: idea.author?.college, branch: idea.author?.branch }) }
+    : post ? { name: post.author?.name || 'STUDOS member', username: post.author?.username || null, avatar: post.author?.avatar || '', academic: formatAcademicInfo({ college: post.author?.college, branch: post.author?.role }) }
+    : service ? { name: service.provider?.name || 'STUDOS member', username: service.provider?.username || null, avatar: service.provider?.avatar || '', academic: formatAcademicInfo({ college: service.provider?.college, branch: service.provider?.branch, degree: service.provider?.degree }) }
+      : communityRecord?.author ? { name: communityRecord.author.name || 'STUDOS member', username: communityRecord.author.username || null, avatar: communityRecord.author.avatar || '', academic: formatAcademicInfo({ college: communityRecord.author.college, branch: communityRecord.author.branch }) } : null;
   if (!author) return null;
 
   const isDetail = presentation === 'detail';
@@ -204,7 +208,8 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
         <Avatar uri={author.avatar} name={author.name} size={36}/>
         <View style={styles.authorCopy}>
           <Text style={styles.authorName} numberOfLines={1}>{author.name}</Text>
-          <Text style={styles.authorMeta} numberOfLines={1}>{[author.college, author.branch, relativeTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
+          {author.username ? <Text style={{ color: Colors.textMuted, fontSize: 10, lineHeight: 13 }}>@{author.username}</Text> : null}
+          <Text style={styles.authorMeta} numberOfLines={1}>{[author.academic, relativeTime(entry.createdAt)].filter(Boolean).join(' Â· ')}</Text>
         </View>
       </Pressable>
       <View style={styles.labels}>
@@ -218,6 +223,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
     </View>
 
     <View style={styles.content}>
+      {entry.recommendationReason ? <Text style={{ color: Colors.textMuted, fontSize: 10, lineHeight: 14, marginBottom: 3 }}>{entry.recommendationReason}</Text> : null}
       {title ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); handleCardTap(); }} style={styles.titlePressable}>
           <HashtagText style={styles.title} numberOfLines={isDetail ? undefined : 1} ellipsizeMode="tail">{title}</HashtagText>
@@ -255,7 +261,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
         <Text style={styles.seeMore}>See more</Text>
       </Pressable> : null}
     </> : null}
-    {service?.startingPrice != null ? <Text style={styles.attachmentMeta}>Starting at ₹{service.startingPrice.toLocaleString('en-IN')}</Text> : null}
+    {service?.startingPrice != null ? <Text style={styles.attachmentMeta}>Starting at â‚¹{service.startingPrice.toLocaleString('en-IN')}</Text> : null}
 
     {post?.document ? <Pressable accessibilityRole="button" accessibilityLabel="Open attached study resource" onPress={(event) => { stop(event); onOpen(); }} style={styles.attachment}><Ionicons name="document-text-outline" size={18} color={Colors.textMuted}/><View style={styles.attachmentCopy}><Text numberOfLines={1} style={styles.attachmentTitle}>{post.document.fileName}</Text><Text numberOfLines={1} style={styles.attachmentMeta}>{post.document.subject}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable> : null}
     {post?.attachments?.map((url, index) => <Pressable key={`${url}:${index}`} accessibilityRole="link" accessibilityLabel={`Open attachment ${index + 1}`} onPress={(event) => { stop(event); try { const parsed = new URL(url); if (['https:', 'http:'].includes(parsed.protocol)) void Linking.openURL(parsed.toString()); } catch { /* Ignore invalid stored URLs. */ } }} style={styles.attachment}><Ionicons name="document-attach-outline" size={18} color={Colors.textMuted}/><View style={styles.attachmentCopy}><Text numberOfLines={1} style={styles.attachmentTitle}>Attachment {index + 1}</Text><Text numberOfLines={1} style={styles.attachmentMeta}>{url.split('?')[0].split('/').pop()}</Text></View><Ionicons name="open-outline" size={17} color={Colors.textMuted}/></Pressable>)}
@@ -327,6 +333,10 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
               <Ionicons name={isSaved ? 'bookmark' : 'bookmark-outline'} size={19} color={Colors.textSecondary}/>
               <Text style={styles.postMenuOptionText}>{isSaved ? 'Remove saved post' : 'Save post'}</Text>
             </TouchableOpacity>
+            {onNotInterested ? <TouchableOpacity accessibilityRole="button" onPress={() => { setPostMenuMode(null); onNotInterested(); }} style={styles.postMenuOption}><Ionicons name="thumbs-down-outline" size={19} color={Colors.textSecondary}/><Text style={styles.postMenuOptionText}>Not interested</Text></TouchableOpacity> : null}
+            {onHidePost ? <TouchableOpacity accessibilityRole="button" onPress={() => { setPostMenuMode(null); onHidePost(); }} style={styles.postMenuOption}><Ionicons name="eye-off-outline" size={19} color={Colors.textSecondary}/><Text style={styles.postMenuOptionText}>Hide post</Text></TouchableOpacity> : null}
+            {onMuteAuthor ? <TouchableOpacity accessibilityRole="button" onPress={() => { setPostMenuMode(null); onMuteAuthor(); }} style={styles.postMenuOption}><Ionicons name="volume-mute-outline" size={19} color={Colors.textSecondary}/><Text style={styles.postMenuOptionText}>Mute author</Text></TouchableOpacity> : null}
+            {onReportPost ? <TouchableOpacity accessibilityRole="button" onPress={() => { setPostMenuMode(null); onReportPost(); }} style={styles.postMenuOption}><Ionicons name="flag-outline" size={19} color={Colors.error}/><Text style={[styles.postMenuOptionText, styles.postMenuDeleteText]}>Report</Text></TouchableOpacity> : null}
             {canDeletePost ? <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode('delete')} style={styles.postMenuOption}>
               <Ionicons name="trash-outline" size={19} color={Colors.error}/>
               <Text style={[styles.postMenuOptionText, styles.postMenuDeleteText]}>Delete post</Text>
@@ -334,11 +344,11 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
             <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode(null)} style={styles.postMenuCancel}><Text style={styles.postMenuCancelText}>Cancel</Text></TouchableOpacity>
           </> : postMenuMode === 'delete' ? <>
             <Text style={styles.postMenuTitle}>Delete post?</Text>
-            <Text style={styles.postMenuMessage}>This removes your post and cannot be undone.</Text>
+            <Text style={styles.postMenuMessage}>This removes the post from the feed. If its content type supports recovery, you can restore it from Settings â†’ Recently Deleted.</Text>
             <View style={styles.postMenuButtons}>
               <TouchableOpacity accessibilityRole="button" onPress={() => setPostMenuMode('options')} style={styles.postMenuSecondaryButton}><Text style={styles.postMenuCancelText}>Cancel</Text></TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" disabled={busyAction === `delete:${entry.id}`} onPress={() => { setPostMenuMode(null); onDeletePost?.(); }} style={[styles.postMenuDeleteButton, busyAction === `delete:${entry.id}` && styles.postMenuDisabled]}>
-                <Text style={styles.postMenuDeleteButtonText}>{busyAction === `delete:${entry.id}` ? 'Deleting…' : 'Delete post'}</Text>
+                <Text style={styles.postMenuDeleteButtonText}>{busyAction === `delete:${entry.id}` ? 'Deletingâ€¦' : 'Delete post'}</Text>
               </TouchableOpacity>
             </View>
           </> : postMenuMode === 'save-unavailable' ? <>
@@ -363,7 +373,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
                 <Avatar uri={author.avatar} name={author.name} size={34}/>
                 <View style={styles.commentPostAuthorCopy}>
                   <Text numberOfLines={1} style={styles.commentPostAuthorName}>{author.name}</Text>
-                  <Text style={styles.commentPostAuthorLabel}>Post you’re commenting on</Text>
+                  <Text style={styles.commentPostAuthorLabel}>Post youâ€™re commenting on</Text>
                 </View>
               </View>
               {title ? <Text style={styles.commentPostTitle}>{title}</Text> : null}
@@ -378,7 +388,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
               autoFocus
               value={commentText}
               onChangeText={setCommentText}
-              placeholder="Write a comment…"
+              placeholder="Write a commentâ€¦"
               placeholderTextColor={Colors.textMuted}
               maxLength={2000}
               multiline

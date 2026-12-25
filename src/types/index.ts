@@ -12,7 +12,7 @@ export type ProjectStage = 'Concept' | 'Research' | 'Prototype' | 'MVP' | 'Launc
 export interface UserProfile {
   id: string;
   name: string;
-  username?: string;
+  username?: string | null;
   givenName?: string;
   middleName?: string;
   familyName?: string;
@@ -67,6 +67,7 @@ export interface IdeaComment {
   id: string;
   userId: string;
   userName: string;
+  userUsername?: string | null;
   userAvatar: string;
   userRole: string;
   content: string;
@@ -161,6 +162,7 @@ export interface ChatMessage {
   conversationId: string;
   senderId: string;
   senderName: string;
+  senderUsername?: string | null;
   senderAvatar: string;
   text: string;
   timestamp: string;
@@ -213,6 +215,7 @@ export interface NotificationItem {
   actionUrl?: string;
   avatar?: string;
   actorId?: string;
+  actorUsername?: string | null;
   eventType?: string;
   entityType?: string;
   entityId?: string;
@@ -235,6 +238,7 @@ export interface CommunityPostComment {
   id: string;
   userId: string;
   userName: string;
+  userUsername?: string | null;
   userAvatar: string;
   userRole?: string;
   content: string;
@@ -253,6 +257,7 @@ export interface CommunityPost {
     id: string;
     identity?: StudentIdentity;
     name: string;
+    username?: string | null;
     avatar: string;
     college?: string;
     role?: string;

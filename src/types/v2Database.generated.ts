@@ -4281,6 +4281,10 @@ export type Database = {
       }
     }
     Functions: {
+      recommend_contents_v1: {
+        Args: { p_surface: string; p_kind: string | null; p_limit: number; p_offset: number; p_personalized: boolean }
+        Returns: { content_id: string; content_type: string; rank_score: number; reason: string | null }[]
+      }
       accept_problem_solution: {
         Args: { p_problem_id: string; p_solution_id: string }
         Returns: undefined
