@@ -7,7 +7,7 @@ import { v2ReadRepository } from '../../v2/core/v2ReadRepository';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '../../v2/core/v2WriteAuthority';
 import { profilePrivateLookupId } from './profilePrivateIdentity.mjs';
 import { PROFILE_BIO_MAX_LENGTH, isProfileBioValidForUpdate } from '../../../utils/profileBio';
-import { updateOwnerPortfolioDetails } from '../../../features/profile/services/portfolioApi';
+import { normalizeUsername, validateUsername, usernameSaveError } from '../../../utils/username';
 
 export const authIdentityProfile = (user: User): UserProfile => {
   const metadata = user.user_metadata || {};
@@ -27,11 +27,10 @@ export const authIdentityProfile = (user: User): UserProfile => {
     : '';
   const middleName = String(metadata.middle_name || inferredMiddleName).trim();
   const name = [givenName, middleName, familyName].filter(Boolean).join(' ').trim() || fullName;
-  const username = String(metadata.username || user.email?.split('@')[0] || '').trim();
   return {
     id: user.id,
     name: name || 'Not provided',
-    username,
+    username: typeof metadata.username === 'string' ? normalizeUsername(metadata.username) || null : null,
     middleName,
     givenName,
     familyName,
@@ -78,7 +77,7 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
     : authBase;
   const v2 = v2ReadRepository.schema();
   const { data, error } = await v2.from('profiles')
-    .select('id,auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed')
+    .select('id,auth_user_id,first_name,middle_name,last_name,username,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed')
     .eq('auth_user_id', id).maybeSingle();
   if (error) throw profileNameMigrationError(error);
 
@@ -115,8 +114,8 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   const hasDatabaseName = data.first_name !== null || data.middle_name !== null || data.last_name !== null;
   return {
     ...safeBase,
-    username: data.username || authBase.username,
     name: profileName || (hasDatabaseName ? 'Not provided' : authBase.name),
+    username: data.username || null,
     givenName: firstName,
     middleName: middleName || undefined,
     familyName: lastName,
@@ -143,6 +142,9 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   const user = authenticatedUser?.id === id ? authenticatedUser : (await db.auth.getUser()).data.user;
   if (!user || user.id !== id) throw new Error('Your session changed. Sign in again to edit this profile.');
   const nextBio = updated.shortBio ?? current.shortBio;
+  const username = normalizeUsername(updated.username === undefined ? current.username || '' : updated.username || '');
+  const usernameError = validateUsername(username);
+  if (usernameError) throw new Error(usernameError);
   if (!isProfileBioValidForUpdate(nextBio, current.shortBio)) {
     throw new Error(`Shorten your bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving it.`);
   }
@@ -167,10 +169,10 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   const fallbackLastName = parts.length > 1 ? parts[parts.length - 1] : '';
   const fallbackMiddleName = parts.length > 2 ? parts.slice(1, -1).join(' ') : '';
   const payload = {
-    username: (updated.username ?? current.username ?? user.email?.split('@')[0] ?? '').trim(),
     first_name: (updated.givenName ?? current.givenName ?? fallbackFirstName).trim(),
     middle_name: (updated.middleName ?? current.middleName ?? fallbackMiddleName).trim(),
     last_name: (updated.familyName ?? current.familyName ?? fallbackLastName).trim(),
+    username: username || null,
     college: updated.college ?? current.college,
     branch: updated.branch ?? current.branch ?? '',
     degree: updated.degree ?? current.degree ?? '',
@@ -195,14 +197,16 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
       phone_number: updated.phoneNumber ?? current.phoneNumber ?? '',
     },
   });
-  if (saved.error) throw profileNameMigrationError(saved.error);
+  if (saved.error) {
+    const usernameError = usernameSaveError(saved.error);
+    if (usernameError) throw new Error(usernameError);
+    throw profileNameMigrationError(saved.error);
+  }
   if (saved.data !== true) throw new Error('The V2 profile update was not confirmed by the database.');
   let refreshed: UserProfile;
   try {
     refreshed = await getStudentProfile(id, current, user);
   } catch (cause) {
-    // The RPC has already committed the update. A transient read/session
-    // failure must not turn a successful write into a false save error.
     if (__DEV__) console.warn('[STUDOS profile] post-save refresh failed', cause);
     refreshed = {
       ...current,
@@ -255,12 +259,17 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   if (!refreshed.onboardingCompleted) {
     throw new Error('Your profile was saved, but Supabase did not confirm onboarding completion. Please retry; you have not been redirected.');
   }
-  if (updated.interests !== undefined) {
-    try {
-      await updateOwnerPortfolioDetails(id, { career_interests: normalizeSelections(updated.interests) });
-    } catch (cause) {
-      if (__DEV__) console.warn('[STUDOS profile] optional portfolio refresh failed', cause);
-    }
-  }
   return { ...refreshed, profileLinksAvailable: true };
+}
+
+/** Preliminary check only. The unique database constraint is authoritative. */
+export async function checkUsernameAvailability(username: string, ownAuthId?: string): Promise<boolean> {
+  const normalized = normalizeUsername(username);
+  const invalid = validateUsername(normalized);
+  if (invalid || !normalized) return false;
+  let query = v2ReadRepository.schema().from('profiles').select('auth_user_id').eq('username', normalized);
+  if (ownAuthId) query = query.neq('auth_user_id', ownAuthId);
+  const { data, error } = await query.limit(1);
+  if (error) throw error;
+  return !(data || []).length;
 }

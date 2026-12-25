@@ -243,7 +243,7 @@ export default function NotificationsScreen() {
                       </View>
                       <View style={styles.copy}>
                         <Text style={[styles.sender, !item.read && styles.senderUnread]} numberOfLines={1}>
-                          {item.title}{item.isDemo ? ' · Demo' : ''}
+                          {item.title}{item.actorUsername ? ` · @${item.actorUsername}` : ''}{item.isDemo ? ' · Demo' : ''}
                         </Text>
                         <Text style={styles.message}>{item.message}</Text>
                         {item.relatedTitle ? <Text style={styles.relatedTitle} numberOfLines={1}>{item.relatedTitle}</Text> : null}

@@ -35,7 +35,19 @@ class PortfolioService:
             headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
         )
         if response.status_code not in {200, 201, 204}:
-            raise BackendError("PORTFOLIO_DETAILS_SAVE_FAILED", "Portfolio details could not be saved.", 502)
+            message = "Portfolio details could not be saved."
+            try:
+                upstream = response.json()
+            except ValueError:
+                upstream = None
+            if isinstance(upstream, dict):
+                upstream_message = upstream.get("message") or upstream.get("error")
+                details = upstream.get("details")
+                if isinstance(upstream_message, str) and upstream_message.strip():
+                    message = upstream_message.strip()
+                    if isinstance(details, str) and details.strip():
+                        message = f"{message} {details.strip()}"
+            raise BackendError("PORTFOLIO_DETAILS_SAVE_FAILED", message, 502)
 
     async def create_project(self, gateway: SupabaseGateway, user: AuthenticatedUser, payload: FeaturedProjectWrite) -> None:
         operation = AuthorizedPrivilegedOperation.owner_scoped(

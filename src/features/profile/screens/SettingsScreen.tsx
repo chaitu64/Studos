@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import { formatCollege } from '@/utils/academicDisplay';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -17,6 +18,7 @@ import type { Json } from '@/types/v2Database.generated';
 import { submitIssueReport } from '@/services/issueReportService';
 import type { IssueReportCategory } from '@/types/issueReport';
 import { appAlert } from '@/utils/appAlert';
+import { SETTINGS_DESTINATIONS, type SettingsDestinationId } from '@/features/profile/config/settingsDestinations';
 
 const recordPath = (kind: string, filter?: string) => router.push({ pathname: '/settings/records', params: { kind, filter } } as never);
 const preferenceRows: { key: string; label: string; description: string }[] = [
@@ -41,6 +43,7 @@ export default function SettingsScreen() {
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
   const [signOutBusy, setSignOutBusy] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const [emailOpen, setEmailOpen] = useState(false);
@@ -99,7 +102,7 @@ export default function SettingsScreen() {
       if (error) throw error;
       setEmailOpen(false); setNewEmail('');
       appAlert('Check your inbox', 'Supabase sent a verification link to your new email address.');
-    } catch (cause) { appAlert('Email not changed', cause instanceof Error ? cause.message : 'Please try again.'); }
+    } catch (cause) { if (__DEV__) console.warn('[Settings] Email change failed.', cause); appAlert('Email not changed', 'Supabase could not start the email change. Please check the address and try again.'); }
     finally { setEmailSaving(false); }
   };
   const signOut = async () => {
@@ -118,7 +121,7 @@ export default function SettingsScreen() {
   const signOutOthers = async () => {
     setBusy('sessions');
     try { const { error } = await requireSupabase().auth.signOut({ scope: 'others' }); if (error) throw error; appAlert('Sessions cleared', 'Other active sessions have been signed out.'); }
-    catch (cause) { appAlert('Could not sign out other sessions', cause instanceof Error ? cause.message : 'This session action is unavailable.'); }
+    catch (cause) { if (__DEV__) console.warn('[Settings] Other sessions sign-out failed.', cause); appAlert('Could not sign out other sessions', 'Please check your connection and try again.'); }
     finally { setBusy(null); }
   };
   const submitProfileReport = async () => {
@@ -133,8 +136,27 @@ export default function SettingsScreen() {
   const toggleChat = async (value: boolean) => {
     const previous = allowChatRequests; setAllowChatRequests(value); setBusy('chat');
     try { await chatService.setRequestPreference(value); }
-    catch (cause) { setAllowChatRequests(previous); appAlert('Message setting not saved', cause instanceof Error ? cause.message : 'Please try again.'); }
+    catch (cause) { if (__DEV__) console.warn('[Settings] Message request preference update failed.', cause); setAllowChatRequests(previous); appAlert('Message setting not saved', 'Please check your connection and try again.'); }
     finally { setBusy(null); }
+  };
+
+  const openDestination = (id: SettingsDestinationId) => {
+    const destination = SETTINGS_DESTINATIONS[id];
+    if (destination.type === 'route') {
+      const destinationParams = 'params' in destination ? destination.params : undefined;
+      const params = destination.pathname === '/forgot-password' && session?.user.email
+        ? { ...destinationParams, email: session.user.email }
+        : destinationParams;
+      setSecurityOpen(false);
+      router.push({ pathname: destination.pathname, params } as never);
+      return;
+    }
+    if (destination.type === 'record') { recordPath(destination.kind, 'filter' in destination ? destination.filter : undefined); return; }
+    if (destination.action === 'security') setSecurityOpen(true);
+    else if (destination.action === 'login-sessions') void signOutOthers();
+    else if (destination.action === 'change-email') { setNewEmail(''); setEmailOpen(true); }
+    else if (destination.action === 'support') setReportOpen(true);
+    else if (destination.action === 'sign-out') { setSignOutError(''); setSignOutOpen(true); }
   };
 
   const row = (icon: React.ComponentProps<typeof Ionicons>['name'], label: string, detail: string, onPress: () => void) => <SettingsRow key={label} icon={icon} label={label} detail={detail} onPress={onPress}/>;
@@ -143,43 +165,43 @@ export default function SettingsScreen() {
   return <SafeAreaView style={styles.safe} edges={['bottom']}>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={10}><Ionicons name="chevron-back" size={22} color={Colors.textPrimary}/></Pressable><Text style={styles.title}>Settings & Activity</Text><View style={{ width: 22 }}/></View>
-      <View style={styles.account}><Avatar uri={user.avatar} name={user.name || 'Student'} size={48}/><View style={styles.copy}><Text style={styles.accountName}>{user.name || 'Student'}</Text><Text numberOfLines={1} style={styles.detail}>{session?.user.email || user.college || 'StudOS account'}</Text></View></View>
+      <View style={styles.account}><Avatar uri={user.avatar} name={user.name || 'Student'} size={48}/><View style={styles.copy}><Text style={styles.accountName}>{user.name || 'Student'}</Text><Text numberOfLines={1} style={styles.detail}>{session?.user.email || formatCollege(user.college) || 'StudOS account'}</Text></View></View>
       {loading ? <View style={styles.group}><ListRowSkeleton count={3} avatarSize={32} avatarRadius={9} lines={2} showTrailing={false} /></View> : null}
       {loadError ? <View accessibilityRole="alert" style={styles.loadError}><Text style={styles.detail}>Some account settings could not be loaded.</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
 
       <Section title="ACCOUNT">
-        {row('person-outline', 'Edit Profile', 'Update your student profile and portfolio', () => router.push({ pathname: '/(tabs)/profile', params: { edit: '1' } } as never))}
-        {row('person-circle-outline', 'Personal Information', 'Edit your name and academic details', () => router.push({ pathname: '/(tabs)/profile', params: { edit: '1' } } as never))}
-        {row('shield-checkmark-outline', 'Account Security', 'Password and active sessions', () => router.push('/forgot-password' as never))}
-        {row('mail-outline', 'Change Email', session?.user.email || 'Use Supabase email verification', () => { setNewEmail(''); setEmailOpen(true); })}
-        {row('key-outline', 'Change Password', 'Send a secure password reset link', () => router.push('/forgot-password' as never))}
-        {row('phone-portrait-outline', 'Login Sessions', 'Sign out other active sessions', () => void signOutOthers())}
+        {row('person-outline', 'Edit Profile', 'Update your student profile and portfolio', () => openDestination('editProfile'))}
+        {row('person-circle-outline', 'Personal Information', 'Edit your name and academic details', () => openDestination('personalInformation'))}
+        {row('shield-checkmark-outline', 'Account Security', 'Password recovery and session controls', () => openDestination('accountSecurity'))}
+        {row('mail-outline', 'Change Email', session?.user.email || 'Use Supabase email verification', () => openDestination('changeEmail'))}
+        {row('key-outline', 'Change Password', 'Send a secure password reset link', () => openDestination('changePassword'))}
+        {row('phone-portrait-outline', 'Login Sessions', 'Sign out other active sessions', () => openDestination('loginSessions'))}
       </Section>
 
       <Section title="YOUR ACTIVITY">
-        {row('heart-outline', 'Liked Posts', 'Posts and content you reacted to', () => recordPath('likes'))}
-        {row('arrow-up-circle-outline', 'Upvoted Posts', 'Items you upvoted', () => recordPath('upvotes'))}
-        {row('chatbubble-outline', 'Comments', 'Comments you have written', () => recordPath('comments'))}
-        {row('bar-chart-outline', 'Poll Votes', 'Polls you have voted in', () => recordPath('poll-votes'))}
-        {row('bulb-outline', 'Problem Solutions', 'Solutions you submitted', () => recordPath('solutions'))}
-        {row('time-outline', 'Recently Viewed', 'Private viewing history', () => recordPath('recent'))}
-        {row('search-outline', 'Search History', 'Private search history', () => recordPath('searches'))}
-        {row('albums-outline', 'All Activity', 'Reactions, comments, votes and contributions', () => recordPath('activity'))}
+        {row('heart-outline', 'Liked Posts', 'Content you liked', () => openDestination('likedPosts'))}
+        {row('arrow-up-circle-outline', 'Upvoted Posts', 'Problems and resources you upvoted', () => openDestination('upvotedPosts'))}
+        {row('chatbubble-outline', 'Comments', 'Comments you have written', () => openDestination('comments'))}
+        {row('bar-chart-outline', 'Poll Votes', 'Polls you have voted in', () => openDestination('pollVotes'))}
+        {row('bulb-outline', 'Problem Solutions', 'Solutions you submitted', () => openDestination('problemSolutions'))}
+        {row('time-outline', 'Recently Viewed', 'Private viewing history', () => openDestination('recentlyViewed'))}
+        {row('search-outline', 'Search History', 'Private search history', () => openDestination('searchHistory'))}
+        {row('albums-outline', 'All Activity', 'Reactions, comments, votes and contributions', () => openDestination('allActivity'))}
       </Section>
 
       <Section title="SAVED ITEMS">
-        {row('bookmark-outline', 'All Saved Items', 'Posts, projects, resources and tools', () => recordPath('saved'))}
-        {row('bookmark-outline', 'Saved Posts', 'Saved non-resource StudOS content', () => recordPath('saved', 'posts'))}
-        {row('construct-outline', 'Saved AI Tools', 'Saved verified toolkit entries', () => recordPath('saved', 'tool'))}
-        {row('library-outline', 'Saved Study Resources', 'Saved published resources', () => recordPath('saved', 'resource'))}
-        {row('folder-outline', 'Collections', 'Organize saved items into collections', () => recordPath('collections'))}
+        {row('bookmark-outline', 'All Saved Items', 'Posts, projects, resources and tools', () => openDestination('allSavedItems'))}
+        {row('bookmark-outline', 'Saved Posts', 'Saved non-resource StudOS content', () => openDestination('savedPosts'))}
+        {row('construct-outline', 'Saved AI Tools', 'Saved verified toolkit entries', () => openDestination('savedAiTools'))}
+        {row('library-outline', 'Saved Study Resources', 'Saved published resources', () => openDestination('savedStudyResources'))}
+        {row('folder-outline', 'Collections', 'Organize saved items into collections', () => openDestination('collections'))}
       </Section>
 
       <Section title="MANAGE YOUR CONTENT">
-        {row('paper-plane-outline', 'Published Posts', 'Your published content', () => recordPath('published'))}
-        {row('document-outline', 'Drafts', 'Unpublished content', () => recordPath('drafts'))}
-        {row('archive-outline', 'Archived Posts', 'Content you archived', () => recordPath('archived'))}
-        {row('trash-outline', 'Recently Deleted', 'Restore content where the database allows it', () => recordPath('deleted'))}
+        {row('paper-plane-outline', 'Published Posts', 'Your published content', () => openDestination('publishedPosts'))}
+        {row('document-outline', 'Drafts', 'Unpublished content', () => openDestination('drafts'))}
+        {row('archive-outline', 'Archived Posts', 'Content you archived', () => openDestination('archivedPosts'))}
+        {row('trash-outline', 'Recently Deleted', 'Restore content where the database allows it', () => openDestination('recentlyDeleted'))}
       </Section>
 
       <Section title="PRIVACY AND SAFETY">
@@ -191,20 +213,20 @@ export default function SettingsScreen() {
           <Text style={styles.privacyNote}>Profile privacy does not change the visibility of posts you have already published. Each post keeps its own visibility setting.</Text>
         </> : null}
         {toggle('chatbubble-outline', 'Message requests', chatRequestsEnabled ? 'Allow students to send private chat requests.' : 'Message requests are temporarily unavailable.', allowChatRequests, busy === 'chat' || !chatRequestsEnabled, value => void toggleChat(value))}
-        {row('ban-outline', 'Blocked Accounts', 'Review or unblock students', () => recordPath('blocked'))}
-        {row('person-add-outline', 'Follow Requests', 'Review requests from private accounts', () => router.push('/profile/follow-requests' as never))}
-        {row('volume-mute-outline', 'Muted Accounts', 'Manage accounts hidden from relevant feeds', () => recordPath('muted'))}
-        {row('eye-off-outline', 'Hidden Posts', 'Manage posts hidden from your feed', () => recordPath('hidden'))}
-        {row('flag-outline', 'Report History', 'Review reports you submitted', () => recordPath('reports'))}
+        {row('ban-outline', 'Blocked Accounts', 'Review or unblock students', () => openDestination('blockedAccounts'))}
+        {row('person-add-outline', 'Follow Requests', 'Review requests from private accounts', () => openDestination('followRequests'))}
+        {row('volume-mute-outline', 'Muted Accounts', 'Manage accounts hidden from relevant feeds', () => openDestination('mutedAccounts'))}
+        {row('eye-off-outline', 'Hidden Posts', 'Manage posts hidden from your feed', () => openDestination('hiddenPosts'))}
+        {row('flag-outline', 'Report History', 'Review reports you submitted', () => openDestination('reportHistory'))}
       </Section>
 
       <Section title="STUDENT WORKSPACE">
-        {row('people-outline', 'My Teams', 'Teams you own or have joined', () => router.push('/teams/mine' as never))}
-        {row('mail-unread-outline', 'Collaboration Requests', 'Requests, invitations and accepted work', () => recordPath('collaborations'))}
-        {row('construct-outline', 'My Toolkit Reviews', 'Reviews and helpful votes', () => recordPath('tool-reviews'))}
-        {row('create-outline', 'My Tool Suggestions', 'Manage toolkit submissions', () => router.push('/toolkit/submissions' as never))}
-        {row('book-outline', 'Study Resource Contributions', 'Resources shared to Study Hub', () => router.push({ pathname: '/(tabs)/profile', params: { section: 'contributions', filter: 'My PDFs' } } as never))}
-        {row('briefcase-outline', 'Service Requests', 'Service interest requests you submitted', () => recordPath('service-requests'))}
+        {row('people-outline', 'My Teams', 'Teams you own or have joined', () => openDestination('myTeams'))}
+        {row('mail-unread-outline', 'Collaboration Requests', 'Sent requests, team invitations and memberships', () => openDestination('collaborationRequests'))}
+        {row('construct-outline', 'My Toolkit Reviews', 'Reviews and helpful votes', () => openDestination('toolkitReviews'))}
+        {row('create-outline', 'My Tool Suggestions', 'Manage toolkit submissions', () => openDestination('toolSuggestions'))}
+        {row('book-outline', 'Study Resource Contributions', 'Resources shared to Study Hub', () => openDestination('studyResourceContributions'))}
+        {row('briefcase-outline', 'Service Requests', 'Service interest requests you submitted', () => openDestination('serviceRequests'))}
       </Section>
 
       <Section title="PREFERENCES">
@@ -219,14 +241,14 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title="HELP AND SUPPORT">
-        {row('help-circle-outline', 'Report a Problem or Request a Feature', 'Send feedback to StudOS support', () => setReportOpen(true))}
-        {row('document-text-outline', 'My Reports', 'View reports submitted from this account', () => recordPath('reports'))}
+        {row('help-circle-outline', 'Report a Problem or Request a Feature', 'Send feedback to StudOS support', () => openDestination('reportProblem'))}
+        {row('document-text-outline', 'My Reports', 'View reports submitted from this account', () => openDestination('myReports'))}
         <View style={styles.staticRow}><IconBox icon="document-text-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>Privacy Policy and Terms</Text><Text style={styles.detail}>No verified policy URLs are configured in the app.</Text></View></View>
         <View style={styles.staticRow}><IconBox icon="information-circle-outline"/><View style={styles.copy}><Text style={styles.rowLabel}>About StudOS</Text><Text style={styles.detail}>Student collaboration and portfolio workspace · v{Constants.expoConfig?.version || '1.0.0'}</Text></View></View>
       </Section>
 
       <Section title="ACCOUNT MANAGEMENT">
-        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => { setSignOutError(''); setSignOutOpen(true); }}/>
+        <SettingsRow icon="log-out-outline" label="Log Out" detail="End this session on this device" destructive onPress={() => openDestination('logOut')}/>
       </Section>
     </ScrollView>
 
@@ -241,6 +263,16 @@ export default function SettingsScreen() {
             {signOutBusy ? <ActivityIndicator size="small" color={Colors.textOnPrimary}/> : <Text style={styles.confirmText}>Log Out</Text>}
           </Pressable>
         </View>
+      </View></View>
+    </Modal>
+
+    <Modal visible={securityOpen} transparent animationType="fade" onRequestClose={() => setSecurityOpen(false)}>
+      <View style={styles.scrim}><View style={styles.emailSheet}>
+        <Text style={styles.modalTitle}>Account security</Text>
+        <Text style={styles.detail}>Manage password recovery and sign out other sessions. StudOS does not expose a list of individual signed-in devices.</Text>
+        <Pressable accessibilityRole="button" onPress={() => openDestination('changePassword')} style={styles.securityAction}><Ionicons name="key-outline" size={17} color={Colors.textPrimary}/><Text style={styles.securityActionText}>Send password reset link</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={busy === 'sessions'} onPress={() => { setSecurityOpen(false); void signOutOthers(); }} style={styles.securityAction}><Ionicons name="phone-portrait-outline" size={17} color={Colors.textPrimary}/><Text style={styles.securityActionText}>{busy === 'sessions' ? 'Signing out sessions…' : 'Sign out other sessions'}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => setSecurityOpen(false)} style={styles.cancel}><Text style={styles.cancelText}>Close</Text></Pressable>
       </View></View>
     </Modal>
 
@@ -263,5 +295,5 @@ function IconBox({ icon }: { icon: React.ComponentProps<typeof Ionicons>['name']
 function SettingsRow({ icon, label, detail, onPress, destructive = false }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; detail: string; onPress: () => void; destructive?: boolean }) { return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed && styles.pressed]}><IconBox icon={icon}/><View style={styles.copy}><Text style={[styles.rowLabel, destructive && { color: Colors.error }]}>{label}</Text><Text style={styles.detail}>{detail}</Text></View><Ionicons name="chevron-forward" size={17} color={Colors.textSubtle}/></Pressable>; }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, loadError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 10, borderRadius: 10, backgroundColor: Colors.surface }, retryText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 11 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
+  safe: { flex: 1, backgroundColor: Colors.background }, content: { width: '100%', maxWidth: 780, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 36 }, header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, title: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, account: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Colors.divider, marginBottom: 6 }, accountName: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold }, copy: { flex: 1, minWidth: 0, gap: 2 }, section: { marginTop: 14 }, sectionTitle: { color: Colors.textMuted, fontSize: 11, fontWeight: Typography.bold, letterSpacing: 1, marginBottom: 6, paddingHorizontal: 3 }, group: { borderRadius: 13, paddingHorizontal: 10, backgroundColor: Colors.surface }, row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, toggleRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, staticRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }, securityAction: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: Colors.background }, securityActionText: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, loadError: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 10, borderRadius: 10, backgroundColor: Colors.surface }, retryText: { color: Colors.primary, fontSize: 11, fontWeight: Typography.semiBold }, iconBox: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }, rowLabel: { color: Colors.textPrimary, fontSize: 12, fontWeight: Typography.semiBold }, detail: { color: Colors.textMuted, fontSize: 11, lineHeight: 14 }, privacyNote: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, padding: 8 }, pressed: { opacity: 0.75 }, scrim: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: Colors.overlay }, emailSheet: { gap: 12, padding: 18, borderRadius: 16, backgroundColor: Colors.surface }, modalTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, input: { minHeight: 46, paddingHorizontal: 12, color: Colors.textPrimary, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, backgroundColor: Colors.background }, reportTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, reportType: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.background }, reportTypeActive: { backgroundColor: Colors.primarySubtle }, reportTypeText: { color: Colors.textMuted, fontSize: 11 }, reportTypeTextActive: { color: Colors.primary, fontWeight: Typography.semiBold }, reportDescription: { minHeight: 120, paddingTop: 10 }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 3 }, cancel: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, cancelText: { color: Colors.textSecondary, fontSize: 12 }, confirm: { minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 9, backgroundColor: Colors.primary }, confirmText: { color: Colors.textOnPrimary, fontSize: 12, fontWeight: Typography.semiBold },
 });

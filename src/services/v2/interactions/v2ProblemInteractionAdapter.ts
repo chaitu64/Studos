@@ -9,7 +9,7 @@ async function requireProblem(id: string) {
   if (!data) throw new Error('Canonical V2 problem unavailable.');
 }
 
-export type ProblemSuggestion = { id: string; problemId: string; authorId: string; authorName: string; avatarUrl: string; body: string; createdAt: string; isOwn: boolean; canRemove?: boolean };
+export type ProblemSuggestion = { id: string; problemId: string; authorId: string; authorName: string; authorUsername: string | null; avatarUrl: string; body: string; createdAt: string; isOwn: boolean; canRemove?: boolean };
 export type ProblemEngagement = { voteCount: number | null; hasUpvoted: boolean; isSaved: boolean; suggestionCount: number | null };
 
 export const problemInteractionService = {
@@ -42,7 +42,7 @@ export const problemInteractionService = {
     const { data: { user } } = await requireSupabase().auth.getUser();
     return rows.map((row) => {
       const profile = profiles.get(row.author_id);
-      return { id: row.id, problemId, authorId: row.author_id, authorName: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'STUDOS member', avatarUrl: profile?.avatar_url || '', body: row.body, createdAt: row.created_at, isOwn: row.author_id === user?.id };
+      return { id: row.id, problemId, authorId: row.author_id, authorName: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'STUDOS member', authorUsername: profile?.username || null, avatarUrl: profile?.avatar_url || '', body: row.body, createdAt: row.created_at, isOwn: row.author_id === user?.id };
     });
   },
   async addSuggestion(problemId: string, body: string): Promise<ProblemSuggestion> {

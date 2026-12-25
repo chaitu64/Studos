@@ -4,11 +4,11 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Sc
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Avatar } from '@/components/ui/Avatar';
-import { SwipeDeckSkeleton } from '@/components/ui/Skeleton';
+import { SwipeCardContentSkeleton } from '@/components/ui/Skeleton';
 import { Colors, Typography } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { studentCommunityService, type StudentProblem } from '@/services/studentCommunityService';
-import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
+import { ConnectSwipeCardLayout } from '@/features/connect/components/ConnectSwipeCardLayout';
 import type { V2FeedCursor } from '@/services/v2/content/v2FeedRepository';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { appAlert } from '@/utils/appAlert';
@@ -198,26 +198,31 @@ export function ProblemSwipeExperience({
     </Pressable>
   );
 
-  return <View style={connectDeckStyles.root}>
-    {loading ? <State title="Loading problems" message="Finding public problems you can help solve." busy/> : error ? <State title="Problems could not be loaded" message={error} action="Retry" onAction={() => void load(true)}/> : current ? <>
-      <DeckProgressBar
-        completed={viewedCount}
-        total={discoverable.length}
-        text={`${Math.min(viewedCount + 1, discoverable.length)} of ${discoverable.length} problems`}
-        rightAccessory={filterAccessory}
-      />
-      <View style={connectDeckStyles.deck}>
-        <SwipeCardDeck itemKey={current.id} passLabel="Skip" interestedLabel="Solve" canSwipeRight={current.authorId !== user.id} onPass={() => pass(current.id)} onInterested={() => router.push({ pathname: '/v2-content/[id]', params: { id: current.id.replace(/^v2:/, '') } } as never)} onView={() => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: current.id.replace(/^v2:/, ''), discussion: '1' } } as never)} viewLabel={current.authorId === user.id ? 'Manage' : 'Discuss'} viewIcon="chatbubble-outline" rightIcon="bulb-outline" equalActions ownerActions={current.authorId === user.id ? [
+  return <>
+    <ConnectSwipeCardLayout
+      completed={viewedCount}
+      total={discoverable.length}
+      progressText={discoverable.length ? `${Math.min(viewedCount + 1, discoverable.length)} of ${discoverable.length} problems` : 'No problems available'}
+      rightAccessory={filterAccessory}
+      contentStyle={s.cardContent}
+      refreshing={loading}
+      onRefresh={() => void load(true)}
+      interaction={current ? {
+        itemKey: current.id,
+        passLabel: 'Skip', interestedLabel: 'Solve', canSwipeRight: current.authorId !== user.id,
+        rightDisabledReason: 'You cannot apply to your own challenge',
+        onPass: () => pass(current.id),
+        onInterested: () => router.push({ pathname: '/v2-content/[id]', params: { id: current.id.replace(/^v2:/, '') } } as never),
+        onView: () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: current.id.replace(/^v2:/, ''), discussion: '1' } } as never),
+        viewLabel: current.authorId === user.id ? 'Manage' : 'Discuss', viewIcon: 'chatbubble-outline', rightIcon: 'bulb-outline', equalActions: true,
+        ownerActions: current.authorId === user.id ? [
           { label: 'Requests', onPress: () => router.push({ pathname: '/v2-content/[id]', params: { id: current.id.replace(/^v2:/, '') } } as never) },
           { label: 'Manage', primary: true, onPress: () => router.push({ pathname: '/community/[kind]/[id]', params: { kind: 'problem', id: current.id.replace(/^v2:/, '') } } as never) },
-        ] : undefined} style={connectDeckStyles.frame}>
-          <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={[s.cardContent, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-            <ProblemCard problem={current} compact={compact} isOwner={current.authorId === user.id} onOwner={() => router.push(`/student/real/${current.authorId}` as never)} />
-          </ScrollView>
-        </SwipeCardDeck>
-      </View>
-    </> : discoverable.length === 0 && hasMore ? <State title="More problems available" message="Continue loading public problems to find one that matches." action="Load more" onAction={() => void loadMore()}/> : discoverable.length === 0 ? <State title={category !== 'All' ? `No open problems in ${category}` : 'No open problems yet'} message={category !== 'All' ? 'Clear the domain filter or post a problem to get started.' : 'Public problems with an open status will appear here. Post a problem for the community to get started.'} action={category !== 'All' ? 'Show all domains' : 'Post a problem'} onAction={() => category !== 'All' ? setCategory('All') : (() => { setCreateError(''); setCreateOpen(true); })()}/> : hasMore ? <State title="More problems available" message="You’ve reviewed this page. Load the next set to continue." action="Load more" onAction={() => void loadMore()}/> : <State title="You’ve seen every problem" message="Start again to review the current open problems." action="Start again" onAction={() => { setPassed(new Set()); void load(true); }}/>}
-
+        ] : undefined,
+      } : undefined}
+    >
+      {loading ? <State title="Loading problems" message="Finding public problems you can help solve." busy/> : error ? <State title="Problems could not be loaded" message={error} action="Retry" onAction={() => void load(true)}/> : current ? <ProblemCard problem={current} compact={compact} isOwner={current.authorId === user.id} onOwner={() => router.push(`/student/real/${current.authorId}` as never)}/> : discoverable.length === 0 && hasMore ? <State title="More problems available" message="Continue loading public problems to find one that matches." action="Load more" onAction={() => void loadMore()}/> : discoverable.length === 0 ? <State title={category !== 'All' ? `No open problems in ${category}` : 'No open problems yet'} message={category !== 'All' ? 'Clear the domain filter or post a problem to get started.' : 'Public problems with an open status will appear here. Post a problem for the community to get started.'} action={category !== 'All' ? 'Show all domains' : 'Post a problem'} onAction={() => category !== 'All' ? setCategory('All') : (() => { setCreateError(''); setCreateOpen(true); })()}/> : hasMore ? <State title="More problems available" message="You have reviewed this page. Load the next set to continue." action="Load more" onAction={() => void loadMore()}/> : <State title="You have seen every problem" message="Start again to review the current open problems." action="Start again" onAction={() => { setPassed(new Set()); void load(true); }}/>}
+    </ConnectSwipeCardLayout>
     <Modal visible={Boolean(selected)} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={() => setSelected(null)}>
       <View style={s.modalRoot}><View style={s.modalHeader}><Text style={s.modalTitle}>Problem details</Text><Pressable accessibilityRole="button" accessibilityLabel="Close problem details" onPress={() => setSelected(null)} style={s.close}><Ionicons name="close" size={24} color={Colors.textPrimary} /></Pressable></View>
         {selected ? <ScrollView contentContainerStyle={s.detailContent} showsVerticalScrollIndicator={false}><ProblemCard problem={selected} onOwner={() => router.push(`/student/real/${selected.authorId}` as never)} /><Section title="Overview"><Info label="Background" value={selected.context} /><Info label="Success criteria" value={selected.successCriteria} /></Section><Section title="Requirements"><Info label="Deliverables" value={selected.deliverables} /><Info label="Constraints" value={selected.constraints} /><Info label="Deadline" value={dateLabel(selected.deadlineAt)} /><Info label="Expected outcome" value={selected.expectedSolution} /></Section><Section title="Reward"><Info label="Offer" value={rewardLabel(selected)} /><Info label="Reward terms" value={selected.rewardDescription} /><Text style={s.note}>StudOS does not hold or guarantee external payments. Agree on terms directly before work begins.</Text></Section><Section title="About the owner"><Pressable accessibilityRole="button" onPress={() => router.push(`/student/real/${selected.authorId}` as never)} style={s.profileButton}><Avatar uri={selected.author.avatar} name={selected.author.name} size={40} /><View><Text style={s.profileName}>{selected.author.name}</Text>{selected.author.username?<Text style={s.ownerMeta}>@{selected.author.username}</Text>:null}<Text style={s.ownerMeta}>{formatCollege(selected.author.college) || 'Institution not shared'}</Text></View></Pressable>{selected.authorId !== user.id ? <Pressable accessibilityRole="button" onPress={() => reportProblem(selected)} style={s.editAction}><Text style={s.ownerLink}>Report problem</Text></Pressable> : null}</Section></ScrollView> : null}
@@ -229,7 +234,7 @@ export function ProblemSwipeExperience({
     <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}><View style={s.scrim}><View style={s.filterSheet}><View style={s.modalHeader}><Text style={s.modalTitle}>Filter by domain</Text><Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFilterOpen(false)} style={s.close}><Ionicons name="close" size={22} color={Colors.textPrimary} /></Pressable></View><ScrollView horizontal contentContainerStyle={s.chips}>{categories.map((value) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: category === value }} onPress={() => setCategory(value)} style={[s.chip, category === value && s.chipSelected]}><Text style={[s.chipText, category === value && s.chipTextSelected]}>{value}</Text></Pressable>)}</ScrollView><Pressable accessibilityRole="button" onPress={() => setFilterOpen(false)} style={s.submit}><Text style={s.submitText}>Done</Text></Pressable></View></View></Modal>
 
     <Modal visible={createOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => { if (!createBusy) setCreateOpen(false); }}><View style={s.modalRoot}><View style={s.modalHeader}><View><Text style={s.modalTitle}>Post a problem</Text><Text style={s.ownerMeta}>A free community problem using the existing V2 publish contract</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close problem form" disabled={createBusy} onPress={() => setCreateOpen(false)} style={s.close}><Ionicons name="close" size={24} color={Colors.textPrimary} /></Pressable></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.form}><Text style={s.fieldLabel}>DESCRIBE THE PROBLEM</Text><TextInput value={title} onChangeText={setTitle} placeholder="Problem title" placeholderTextColor={Colors.textMuted} style={s.input} /><TextInput multiline value={description} onChangeText={setDescription} placeholder="What needs solving?" placeholderTextColor={Colors.textMuted} style={[s.input, s.multiline]} /><Text style={s.fieldLabel}>DOMAIN</Text><TextInput value={domain} onChangeText={setDomain} placeholder="e.g. Accessibility" placeholderTextColor={Colors.textMuted} style={s.input} /><Text style={s.fieldLabel}>BACKGROUND</Text><TextInput multiline value={context} onChangeText={setContext} placeholder="Relevant context" placeholderTextColor={Colors.textMuted} style={[s.input, s.multiline]} /><Text style={s.fieldLabel}>EXPECTED OUTCOME</Text><TextInput multiline value={expected} onChangeText={setExpected} placeholder="What would a useful solution include?" placeholderTextColor={Colors.textMuted} style={[s.input, s.multiline]} /><Text style={s.fieldLabel}>REQUIRED SKILLS · COMMA SEPARATED</Text><TextInput value={skills} onChangeText={setSkills} placeholder="Research, React Native" placeholderTextColor={Colors.textMuted} style={s.input} />{createError ? <Text style={s.error}>{createError}</Text> : null}<Text style={s.note}>This existing publish contract stores a free community problem. Bounty fields, deadlines and reward terms cannot be saved until a secure V2 problem-publish operation is deployed.</Text><Pressable accessibilityRole="button" disabled={createBusy} onPress={() => void publishBasicProblem()} style={[s.submit, createBusy && s.disabled]}>{createBusy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={s.submitText}>Publish problem</Text>}</Pressable></ScrollView></View></Modal>
-  </View>;
+  </>;
 }
 
 function ProblemCard({ problem, onOwner, compact = false, isOwner = false }: { problem: StudentProblem; onOwner: () => void; compact?: boolean; isOwner?: boolean }) {
@@ -237,7 +242,7 @@ function ProblemCard({ problem, onOwner, compact = false, isOwner = false }: { p
 }
 function Info({ label, value }: { label: string; value?: string | null }) { return value ? <View style={s.info}><Text style={s.infoLabel}>{label}</Text><Text style={s.body}>{value}</Text></View> : null; }
 function Section({ title, children }: { title: string; children: React.ReactNode }) { return <View style={s.section}><Text style={s.sectionTitle}>{title}</Text>{children}</View>; }
-function State({ title, message, busy, action, onAction }: { title: string; message: string; busy?: boolean; action?: string; onAction?: () => void }) { if (busy) return <SwipeDeckSkeleton variant="problem" />; return <View style={s.state}><Ionicons name="bulb-outline" size={27} color={Colors.textMuted} /><Text style={s.stateTitle}>{title}</Text>{message ? <Text style={s.stateMessage}>{message}</Text> : null}{action && onAction ? <Pressable accessibilityRole="button" onPress={onAction} style={s.stateAction}><Text style={s.submitText}>{action}</Text></Pressable> : null}</View>; }
+function State({ title, message, busy, action, onAction }: { title: string; message: string; busy?: boolean; action?: string; onAction?: () => void }) { if (busy) return <SwipeCardContentSkeleton variant="problem" />; return <View style={s.state}><Ionicons name="bulb-outline" size={27} color={Colors.textMuted} /><Text style={s.stateTitle}>{title}</Text>{message ? <Text style={s.stateMessage}>{message}</Text> : null}{action && onAction ? <Pressable accessibilityRole="button" onPress={onAction} style={s.stateAction}><Text style={s.submitText}>{action}</Text></Pressable> : null}</View>; }
 
 const s = StyleSheet.create({
   filterPill: { maxWidth: 112, height: 22, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.border },

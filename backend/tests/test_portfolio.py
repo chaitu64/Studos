@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from backend.app.modules.portfolio.service import PortfolioService
+from backend.app.modules.portfolio.schemas import PortfolioDetailsUpdate
 from backend.app.modules.profile.service import AuthenticatedUser
 
 
@@ -32,6 +33,20 @@ class Gateway:
 
 
 class PortfolioServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_details_upsert_surfaces_supabase_error_message(self):
+        class FailedGateway(Gateway):
+            async def privileged_request(self, operation, **kwargs):
+                self.requests.append({"operation": operation, **kwargs})
+                return ResponseError()
+
+        gateway = FailedGateway()
+        with self.assertRaisesRegex(Exception, "row level security denied"):
+            await PortfolioService().update_details(
+                gateway,
+                AuthenticatedUser(OWNER, "verified-token"),
+                PortfolioDetailsUpdate(background="A short background", strengths=["Research"]),
+            )
+
     async def test_owner_reads_use_verified_identity_and_are_capped(self):
         gateway = Gateway()
         result = await PortfolioService().read_owner(gateway, AuthenticatedUser(OWNER, "verified-token"))

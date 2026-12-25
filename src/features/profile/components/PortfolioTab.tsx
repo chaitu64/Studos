@@ -7,10 +7,11 @@ import { BorderRadius, Colors, TextStyles, Typography } from '@/constants/theme'
 import { SectionCardSkeleton } from '@/components/ui/Skeleton';
 import { normalizeProfileUrl } from '@/data/profileOptions';
 import { ProfileStatsTab } from '@/features/profile/components/stats/ProfileStatsTab';
+import { ProfileTaxonomyPicker } from '@/features/profile/components/ProfileTaxonomyPicker';
 import { GrabCadPortfolioSection } from '@/features/profile/components/GrabCadPortfolioSection';
 import { githubPortfolioRepository } from '@/features/profile/services/githubPortfolioRepository';
 import { grabcadPortfolioRepository } from '@/features/profile/services/grabcadPortfolioRepository';
-import { createOwnerPortfolioProject, deleteOwnerPortfolioProject, readOwnerPortfolio, retryPortfolioRead, updateOwnerPortfolioDetails, updateOwnerPortfolioProject } from '@/features/profile/services/portfolioApi';
+import { createOwnerPortfolioProject, deleteOwnerPortfolioProject, readOwnerPortfolio, retryPortfolioRead, saveOwnerPortfolioBackgroundGoals, updateOwnerPortfolioDetails, updateOwnerPortfolioProject } from '@/features/profile/services/portfolioApi';
 import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { requireSupabase } from '@/services/shared/supabase';
@@ -142,7 +143,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   const showGrabCad = !isOwner || portfolioSourcesLoaded && (portfolioSources === 'grabcad' || portfolioSources === 'both');
   const hasBackground = Boolean(details.background || details.career_goals || details.strengths?.length);
   const roles = details.preferred_roles || [];
-  const interests = Array.from(new Set([...(details.career_interests || []), ...((user.interests || []).map((interest) => interest.trim()).filter(Boolean))]));
+  const careerInterests = details.career_interests || [];
   const pickResume = async () => {
     try {
       if (!isOwner || !resumePath) throw new Error('Only the profile owner can upload a resume.');
@@ -245,8 +246,12 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
       {projects.length ? projects.map(project => <View key={project.id} style={styles.project}><View style={styles.projectHead}><Text style={styles.projectTitle}>{project.title}</Text>{isOwner && project.source_type === 'manual' ? <View style={styles.recordActions}><Pressable accessibilityRole="button" accessibilityLabel={`Edit ${project.title}`} onPress={() => { setEditingProject(project); setForm('project'); }}><Ionicons name="create-outline" size={18} color={Colors.textMuted}/></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Remove ${project.title}`} onPress={() => deleteProject(project)}><Ionicons name="trash-outline" size={17} color={Colors.textMuted}/></Pressable></View> : null}</View>{project.summary ? <Text style={styles.body}>{project.summary}</Text> : null}{project.role_title ? <Text style={styles.muted}>Contribution · {project.role_title}</Text> : null}{project.technologies?.length ? <Chips values={project.technologies}/>: null}<View style={styles.links}>{project.project_url ? <Pressable accessibilityRole="link" accessibilityLabel={`Open GitHub repository for ${project.title}`} onPress={() => void Linking.openURL(project.project_url!)}><Text style={styles.link}>GitHub repository · {project.project_url}</Text></Pressable> : null}{project.demo_url ? <Pressable accessibilityRole="link" accessibilityLabel={`Open live demo for ${project.title}`} onPress={() => void Linking.openURL(project.demo_url!)}><Text style={styles.link}>Live demo · {project.demo_url}</Text></Pressable> : null}</View></View>) : <Empty owner={isOwner} onAdd={() => setForm('project')} text="Feature up to three projects you have worked on."/>}
     </Section> : null}
 
-    {!loading && !loadError && (isOwner || roles.length > 0 || interests.length > 0) ? <Section title="Career Interests" onEdit={isOwner ? () => setForm('interests') : undefined}>
-      {roles.length || interests.length ? <><Chips values={roles}/><Chips values={interests}/></> : <Empty owner={isOwner} onAdd={() => setForm('interests')} text="Choose your preferred roles and areas of interest."/>}
+    {!loading && !loadError && (isOwner || roles.length > 0 || careerInterests.length > 0) ? <Section title="Career Interests" onEdit={isOwner ? () => setForm('interests') : undefined}>
+      {roles.length || careerInterests.length ? <><Chips values={roles}/><Chips values={careerInterests}/></> : <Empty owner={isOwner} onAdd={() => setForm('interests')} text="Choose your preferred roles and areas of interest."/>}
+    </Section> : null}
+
+    {!loading && !loadError && (isOwner || user.interests.length > 0) ? <Section title="Interests">
+      {user.interests.length ? <Chips values={user.interests}/> : <Empty owner={isOwner} onAdd={onEditProfile || (() => undefined)} text="Add interests in Edit Profile."/>}
     </Section> : null}
 
     {!loading && !loadError && (isOwner || user.skills.length > 0) ? <Section title="Technical Skills" onEdit={isOwner ? onEditProfile : undefined}>
@@ -269,16 +274,16 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
         {options.map(item => <Pressable key={item.kind} accessibilityRole="button" onPress={() => { setPicker(false); setForm(item.kind); }} style={styles.option}><Ionicons name={item.icon} size={19} color={Colors.primary}/><Text style={styles.optionText}>{item.label}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable>)}
       </View></View>
     </Modal>
-    <PortfolioForm key={`${form}:${editingProject?.id || 'new'}:${JSON.stringify(details)}`} kind={form} details={details} githubUrl={user.githubUrl || ''} project={editingProject || undefined} ownerId={ownerId} onClose={() => { setForm(null); setEditingProject(null); }} onSaved={() => { setForm(null); setEditingProject(null); void load(); }}/>
+    <PortfolioForm key={`${form}:${editingProject?.id || 'new'}:${JSON.stringify(details)}`} kind={form} details={details} githubUrl={user.githubUrl || ''} branch={user.branch || ''} project={editingProject || undefined} ownerId={ownerId} onClose={() => { setForm(null); setEditingProject(null); }} onSaved={async () => { await load(); setForm(null); setEditingProject(null); }}/>
     <EducationEditor key={educationEditor === undefined ? 'closed' : educationEditor?.id || 'new'} visible={educationEditor !== undefined} initial={educationEditor || undefined} onClose={() => setEducationEditor(undefined)} onSave={saveEducation}/>
   </View>;
 }
 
-function PortfolioForm({ kind, details, githubUrl, project, ownerId, onClose, onSaved }: { kind: FormKind | null; details: Details; githubUrl: string; project?: Project; ownerId?: string; onClose: () => void; onSaved: () => void }) {
+function PortfolioForm({ kind, details, githubUrl, branch, project, ownerId, onClose, onSaved }: { kind: FormKind | null; details: Details; githubUrl: string; branch: string; project?: Project; ownerId?: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const title = options.find(item => item.kind === kind)?.label || '';
-  const [background, setBackground] = useState(details.background || ''); const [strengths, setStrengths] = useState(details.strengths?.join(', ') || ''); const [goals, setGoals] = useState(details.career_goals || ''); const [cgpa, setCgpa] = useState(details.cgpa == null ? '' : String(details.cgpa)); const [scale, setScale] = useState(details.cgpa_scale == null ? '10' : String(details.cgpa_scale)); const [publicCgpa, setPublicCgpa] = useState(details.cgpa_public); const [notes, setNotes] = useState(details.education_notes || ''); const [roles, setRoles] = useState(details.preferred_roles?.join(', ') || ''); const [career, setCareer] = useState(details.career_interests?.join(', ') || ''); const [projectTitle, setProjectTitle] = useState(project?.title || '');
+  const [background, setBackground] = useState(details.background || ''); const [strengths, setStrengths] = useState(details.strengths?.join(', ') || ''); const [goals, setGoals] = useState(details.career_goals || ''); const [cgpa, setCgpa] = useState(details.cgpa == null ? '' : String(details.cgpa)); const [scale, setScale] = useState(details.cgpa_scale == null ? '10' : String(details.cgpa_scale)); const [publicCgpa, setPublicCgpa] = useState(details.cgpa_public); const [notes, setNotes] = useState(details.education_notes || ''); const [roles, setRoles] = useState(details.preferred_roles?.join(', ') || ''); const [career, setCareer] = useState<string[]>(details.career_interests || []); const [projectTitle, setProjectTitle] = useState(project?.title || '');
   const [saving, setSaving] = useState(false); const [saveError, setSaveError] = useState(''); const [projectSummary, setProjectSummary] = useState(project?.summary || ''); const [projectRole, setProjectRole] = useState(project?.role_title || ''); const [projectTech, setProjectTech] = useState(project?.technologies?.join(', ') || ''); const [githubProjectUrl, setGithubProjectUrl] = useState(project?.project_url || ''); const [demoUrl, setDemoUrl] = useState(project?.demo_url || '');
-  const values = kind === 'background' ? [['Background', background, setBackground], ['Strengths · comma separated', strengths, setStrengths], ['Career goals', goals, setGoals]] as const : kind === 'education' ? [['CGPA · optional', cgpa, setCgpa], ['CGPA scale', scale, setScale], ['Education notes', notes, setNotes]] as const : kind === 'interests' ? [['Preferred roles · comma separated', roles, setRoles], ['Career interests · comma separated', career, setCareer]] as const : kind === 'project' ? [['Project title', projectTitle, setProjectTitle]] as const : [];
+  const values = kind === 'background' ? [['Background', background, setBackground], ['Strengths · comma separated', strengths, setStrengths], ['Career goals', goals, setGoals]] as const : kind === 'education' ? [['CGPA · optional', cgpa, setCgpa], ['CGPA scale', scale, setScale], ['Education notes', notes, setNotes]] as const : kind === 'interests' ? [['Preferred roles · comma separated', roles, setRoles]] as const : kind === 'project' ? [['Project title', projectTitle, setProjectTitle]] as const : [];
   const openGithubProfile = async () => {
     const url = normalizeProfileUrl('github', githubUrl);
     if (!url) {
@@ -307,28 +312,34 @@ function PortfolioForm({ kind, details, githubUrl, project, ownerId, onClose, on
           if (!ownerId) throw new Error('Your profile could not be verified.');
           await createOwnerPortfolioProject(ownerId, { title: projectTitle.trim(), summary: projectSummary.trim() || undefined, role_title: projectRole.trim() || undefined, technologies: split(projectTech), project_url: githubUrl || undefined, demo_url: normalizedDemoUrl || undefined });
         }
-        onSaved();
+        await onSaved();
         return;
       }
       const payload: Partial<Details> = kind === 'background'
         ? { background: background.trim() || null, strengths: split(strengths), career_goals: goals.trim() || null }
         : kind === 'education'
           ? { cgpa: cgpa.trim() ? Number(cgpa) : null, cgpa_scale: scale.trim() ? Number(scale) : 10, cgpa_public: publicCgpa, education_notes: notes.trim() || null }
-          : { preferred_roles: split(roles), career_interests: split(career) };
+          : { preferred_roles: split(roles), career_interests: career };
       if (payload.cgpa != null && (!Number.isFinite(payload.cgpa) || (payload.cgpa_scale != null && payload.cgpa > payload.cgpa_scale))) throw new Error('Enter a valid CGPA within its scale.');
       if (!ownerId) throw new Error('Your profile could not be verified.');
-      await updateOwnerPortfolioDetails(ownerId, payload); onSaved();
+      if (kind === 'background') {
+        await saveOwnerPortfolioBackgroundGoals({ background, strengths: split(strengths), careerGoals: goals });
+      } else {
+        await updateOwnerPortfolioDetails(ownerId, payload);
+      }
+      await onSaved();
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       const validationMessages = ['Enter a project title.', 'Enter a valid GitHub repository URL, such as https://github.com/owner/repository.', 'Enter a valid demo URL, such as https://example.com.', 'Enter a valid CGPA within its scale.'];
       if (validationMessages.includes(message)) setSaveError(message);
-      else { logPortfolioError(error); setSaveError('Couldn’t save your portfolio. Please try again.'); }
+      else { logPortfolioError(error); setSaveError(error instanceof Error && error.message.trim() ? error.message : 'Could not save your portfolio details. Please try again.'); }
     }
     finally { setSaving(false); }
   };
   return <Modal visible={Boolean(kind)} transparent animationType="slide" onRequestClose={onClose}><View style={styles.scrim}><View style={[styles.sheet, styles.formSheet]}><ScrollView keyboardShouldPersistTaps="handled"><View style={styles.sheetHead}><Text style={styles.sheetTitle}>{title}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.close}><Ionicons name="close" size={20} color={Colors.textSecondary}/></Pressable></View>
     {kind === 'project' ? <Text style={styles.muted}>{project ? 'Update your manually entered project.' : 'Project details are saved to your Supabase portfolio.'}</Text> : null}
     {values.map(([label, value, setter]) => <View key={label} style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={setter} multiline={label !== 'CGPA · optional' && label !== 'CGPA scale'} keyboardType={label.startsWith('CGPA') ? 'decimal-pad' : 'default'} placeholder="Enter your information" placeholderTextColor={Colors.textSubtle} style={styles.input}/></View>)}
+    {kind === 'interests' ? <ProfileTaxonomyPicker label="Career interests" kind="career_interest" values={career} branch={branch} onChange={setCareer}/> : null}
     {kind === 'project' ? <>{[['Summary', projectSummary, setProjectSummary], ['Your role', projectRole, setProjectRole], ['Technologies · comma separated', projectTech, setProjectTech], ['GitHub repository URL · optional', githubProjectUrl, setGithubProjectUrl], ['Demo URL · optional', demoUrl, setDemoUrl]].map(([label, value, setter]) => <React.Fragment key={label as string}><View style={styles.field}><Text style={styles.label}>{label as string}</Text><TextInput accessibilityLabel={label as string} value={value as string} onChangeText={setter as (text: string) => void} multiline={label === 'Summary'} autoCapitalize="none" keyboardType={label as string === 'GitHub repository URL · optional' || label as string === 'Demo URL · optional' ? 'url' : 'default'} placeholder={label as string === 'GitHub repository URL · optional' ? 'https://github.com/owner/repository' : 'Enter your information'} placeholderTextColor={Colors.textSubtle} style={styles.input}/></View>{label === 'GitHub repository URL · optional' ? <Pressable accessibilityRole="link" accessibilityLabel="Open my GitHub profile" onPress={() => void openGithubProfile()} style={styles.inlineAction}><Ionicons name="logo-github" size={17} color={Colors.primary}/><Text style={styles.actionText}>Open my GitHub profile</Text><Ionicons name="open-outline" size={15} color={Colors.primary}/></Pressable> : null}</React.Fragment>)}</> : null}
     {kind === 'education' ? <><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: publicCgpa }} onPress={() => setPublicCgpa(value => !value)} style={styles.checkRow}><Ionicons name={publicCgpa ? 'checkbox' : 'square-outline'} size={20} color={Colors.primary}/><Text style={styles.body}>Make my CGPA visible on my public profile</Text></Pressable></> : null}
     {kind === 'leadership' ? <Pressable accessibilityRole="button" onPress={() => { onClose(); router.push('/profile/add-work' as never); }} style={styles.inlineAction}><Text style={styles.actionText}>Open Experience form</Text></Pressable> : null}

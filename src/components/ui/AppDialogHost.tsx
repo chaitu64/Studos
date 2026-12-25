@@ -7,6 +7,7 @@ import {
   type AppAlertButton,
   type QueuedAlert,
 } from '@/utils/appAlert';
+import { getModalAccessibilityProps } from '@/utils/modalAccessibility';
 
 /**
  * Renders queued in-app dialogs on Web where react-native-web's Alert.alert is a no-op.
@@ -72,8 +73,7 @@ export function AppDialogHost() {
           onPress={dismissViaBackdrop}
         />
         <View
-          accessibilityRole="alert"
-          accessibilityViewIsModal
+          {...getModalAccessibilityProps('alertdialog')}
           style={styles.card}
         >
           <View style={styles.accentBar} />

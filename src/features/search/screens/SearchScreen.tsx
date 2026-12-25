@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 import {
   View,
   Text,
@@ -193,11 +194,13 @@ export default function GlobalSearchScreen() {
   const matchedStudents = students.filter((s) => {
     if (selectedTab === 'Students' && studentOpenOnly && !s.openToTeams) return false;
     if (!q) return true;
+    const usernameTerm = q.replace(/^@/, '');
     return (
       s.name.toLowerCase().includes(q) ||
+      Boolean(s.username?.toLowerCase().includes(usernameTerm)) ||
       s.college.toLowerCase().includes(q) ||
       (s.branch || '').toLowerCase().includes(q) ||
-      (s.degree || '').toLowerCase().includes(q) ||
+      formatAcademicInfo({ branch: s.branch, degree: s.degree }).toLowerCase().includes(q) ||
       (s.studyYear || '').toLowerCase().includes(q) ||
       s.skills.some((sk) => sk.toLowerCase().includes(q)) ||
       s.interests.some((item) => item.toLowerCase().includes(q))
@@ -546,9 +549,9 @@ export default function GlobalSearchScreen() {
               <View style={styles.resultGroup}>
                 {selectedTab === 'All' ? <Text style={styles.groupHeader}>Students · {matchedStudents.length}</Text> : null}
                 {matchedStudents.map((s) => {
-                  const academic = [s.college, s.branch || s.degree || 'Student'].filter(Boolean).join(' · ');
+                  const academic = formatAcademicInfo({ college: s.college, branch: s.branch, degree: s.degree }) || 'Student';
                   const skills = s.skills.length ? s.skills.slice(0, 3).join(' · ') : '';
-                  const subtitle = [academic, skills].filter(Boolean).join('\n');
+                  const subtitle = [s.username ? `@${s.username}` : '', academic, skills].filter(Boolean).join('\n');
                   const metadata = s.openToTeams ? 'Open to teams' : s.studyYear ? `Year ${s.studyYear}` : undefined;
                   return (
                     <SearchResultRow

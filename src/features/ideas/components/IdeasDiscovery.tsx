@@ -1,16 +1,16 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { Colors, Typography } from '@/constants/theme';
 import type { StudentIdea } from '@/services/ideasService';
 import { v2IdeaHubRepository } from '@/services/v2/discovery/v2IdeaHubRepository';
 import { v2CollaborationRepository } from '@/services/v2/collaboration/v2CollaborationRepository';
-import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
+import { ConnectSwipeCardLayout } from '@/features/connect/components/ConnectSwipeCardLayout';
 import { Avatar } from '@/components/ui/Avatar';
 import { useApp } from '@/context/AppContext';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
-import { SwipeDeckSkeleton } from '@/components/ui/Skeleton';
+import { SwipeCardContentSkeleton } from '@/components/ui/Skeleton';
 import { formatAcademicInfo } from '@/utils/academicDisplay';
 import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
 
@@ -163,19 +163,17 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
   const openDiscussion = (target: StudentIdea) => {
     router.push({ pathname: '/v2-content/[id]', params: { id: target.id } } as never);
   };
-  if (loading) return <State title="Finding ideas" message="Loading public ideas that are open for discovery." busy/>;
-  if (error && !ideas.length) return <State title="Ideas could not be loaded" message={error} action="Retry" onAction={() => void loadFirst()}/>;
-  if (!idea && !ideas.length) return <State title={search || category !== 'All' ? 'No ideas match your search' : 'No ideas to discover yet'} message="Explore again later or share an idea of your own." action="Post Idea" onAction={onOpenCreate}/>;
-  if (!idea && hasMore) return <State title="Loading more ideas" message="Looking for more public ideas." busy/>;
-  if (!idea) return <State title="You’ve explored these ideas" message="There are no more loaded ideas in this discovery session." action={hasMore ? 'Load more' : 'Refresh'} onAction={() => hasMore ? void loadMore() : void loadFirst(true)} busy={refreshing || loadingMore}/>;
+  const statusFrame = (content: React.ReactNode) => <ConnectSwipeCardLayout completed={passed.size} total={total} progressText={progress} contentStyle={styles.stateContent} refreshing={refreshing} onRefresh={() => void loadFirst(true)}>{content}</ConnectSwipeCardLayout>;
+  if (loading) return statusFrame(<State title="Finding ideas" message="Loading public ideas that are open for discovery." busy/>);
+  if (error && !ideas.length) return statusFrame(<State title="Ideas could not be loaded" message={error} action="Retry" onAction={() => void loadFirst()}/>);
+  if (!idea && !ideas.length) return statusFrame(<State title={search || category !== 'All' ? 'No ideas match your search' : 'No ideas to discover yet'} message="Explore again later or share an idea of your own." action="Post Idea" onAction={onOpenCreate}/>);
+  if (!idea && hasMore) return statusFrame(<State title="Loading more ideas" message="Looking for more public ideas." busy/>);
+  if (!idea) return statusFrame(<State title="You've explored these ideas" message="There are no more loaded ideas in this discovery session." action={hasMore ? 'Load more' : 'Refresh'} onAction={() => hasMore ? void loadMore() : void loadFirst(true)} busy={refreshing || loadingMore}/>);
 
   const badgeLabel = (idea.category || idea.ideaType || 'IDEA').toUpperCase();
 
-  return <View style={connectDeckStyles.root}>
-    <DeckProgressBar completed={passed.size} total={total} text={progress} />
-    <View style={connectDeckStyles.deck}>
-      <SwipeCardDeck itemKey={idea.id} passLabel="Skip" interestedLabel={idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Joined' : 'Join'} canSwipeRight={canContribute} rightDisabledReason={idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed'} disabled={submitting} onPass={passCurrent} onInterested={() => void quickCollaborate(idea)} onView={() => openDiscussion(idea)} viewLabel={idea.isOwn ? 'Manage' : 'Discuss'} equalActions style={connectDeckStyles.frame}>
-        <ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={[styles.card, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false}>
+  return <>
+    <ConnectSwipeCardLayout completed={passed.size} total={total} progressText={progress} contentStyle={styles.card} refreshing={refreshing} onRefresh={() => void loadFirst(true)} rightAccessory={error ? <Pressable accessibilityRole="button" onPress={() => void loadMore()} style={styles.inlineError}><Text style={styles.inlineErrorText}>{error} Retry</Text></Pressable> : undefined} interaction={{ itemKey: idea.id, passLabel: 'Skip', interestedLabel: idea.requestStatus === 'pending' ? 'Requested' : idea.requestStatus === 'accepted' ? 'Joined' : 'Join', canSwipeRight: canContribute, rightDisabledReason: idea.collaborationOpen ? idea.requestStatus === 'pending' ? 'Request pending' : 'Already accepted' : 'Collaboration closed', disabled: submitting, onPass: passCurrent, onInterested: () => void quickCollaborate(idea), onView: () => openDiscussion(idea), viewLabel: idea.isOwn ? 'Manage' : 'Discuss', equalActions: true }}>
           <View style={styles.headerRow}>
             <Pressable accessibilityRole="button" accessibilityLabel={`View ${idea.author.name}'s profile`} onPress={() => router.push(`/student/real/${idea.author.id}` as never)} style={styles.owner}>
               <Avatar uri={idea.author.avatarUrl || undefined} name={idea.author.name} size={42}/>
@@ -237,10 +235,7 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
               <Ionicons name="arrow-forward-outline" size={14} color={Colors.textPrimary}/>
             </Pressable>
           </View>
-        </ScrollView>
-      </SwipeCardDeck>
-    </View>
-    {error ? <Pressable accessibilityRole="button" onPress={() => void loadMore()} style={styles.inlineError}><Text style={styles.inlineErrorText}>{error} Retry</Text></Pressable> : null}
+  </ConnectSwipeCardLayout>
     <Modal visible={Boolean(active)} transparent animationType="slide" onRequestClose={() => setActive(null)}>
       <View style={styles.scrim}><Pressable accessibilityRole="button" accessibilityLabel="Close contribution request" onPress={() => setActive(null)} style={StyleSheet.absoluteFill}/><View style={styles.sheet}>
         <View style={styles.sheetHead}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>CONTRIBUTE TO</Text><Text numberOfLines={2} style={styles.sheetTitle}>{active?.title}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setActive(null)} style={styles.close}><Ionicons name="close" size={20} color="#FFFFFF"/></Pressable></View>
@@ -251,16 +246,17 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
         <Text style={styles.helper}>The idea owner reviews your request. You are not added as a collaborator automatically.</Text>
       </View></View>
     </Modal>
-  </View>;
+  </>;
 }
 
 function State({ title, message, action, onAction, busy }: { title: string; message: string; action?: string; onAction?: () => void; busy?: boolean }) {
-  if (busy) return <SwipeDeckSkeleton variant="idea" />;
+  if (busy) return <SwipeCardContentSkeleton variant="idea" />;
   return <View style={styles.state}><View style={styles.stateIcon}><Ionicons name="bulb-outline" size={23} color={Colors.textPrimary}/></View><Text style={styles.stateTitle}>{title}</Text><Text style={styles.stateText}>{message}</Text>{action && onAction ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAction} style={styles.stateAction}><Text style={styles.stateActionText}>{action}</Text></Pressable> : null}</View>;
 }
 
 const styles = StyleSheet.create({
   card: { paddingTop: 14, gap: 10, paddingBottom: 14 },
+  stateContent: { flexGrow: 1, justifyContent: 'center' },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   owner: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 11 },
   ownerCopy: { flex: 1, minWidth: 0, gap: 2 },

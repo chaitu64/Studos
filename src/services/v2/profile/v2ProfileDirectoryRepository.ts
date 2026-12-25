@@ -1,4 +1,5 @@
 import { v2ReadRepository } from '../core/v2ReadRepository';
+import { profileRecommendationScore } from './profileRecommendationScore';
 
 export type V2DirectoryProfile = {
   id: string;
@@ -74,17 +75,21 @@ export const v2ProfileDirectoryRepository = {
   async recommended(limit = 8, excludeAuthId: string): Promise<V2RecommendedDirectoryProfile[]> {
     const safeLimit = Math.min(20, Math.max(1, Math.floor(limit)));
     const v2 = v2ReadRepository.schema();
-    const [viewerResult, contentResult] = await Promise.all([
-      v2.from('profiles').select('username,skills,interests').eq('auth_user_id', excludeAuthId).maybeSingle(),
+    const [viewerResult, viewerPortfolioResult, contentResult] = await Promise.all([
+      v2.from('profiles').select('username,branch,skills,interests').eq('auth_user_id', excludeAuthId).maybeSingle(),
+      v2.from('profile_portfolio_details').select('career_interests').eq('user_id', excludeAuthId).maybeSingle(),
       v2.from('contents').select('id,title,description')
         .eq('author_id', excludeAuthId).eq('status', 'published').is('deleted_at', null).neq('visibility', 'private')
         .order('published_at', { ascending: false }).limit(30),
     ]);
     if (viewerResult.error) throw viewerResult.error;
+    if (viewerPortfolioResult.error) throw viewerPortfolioResult.error;
     if (contentResult.error) throw contentResult.error;
 
     const ownSkills = viewerResult.data?.skills || [];
     const ownInterests = viewerResult.data?.interests || [];
+    const ownCareerInterests = viewerPortfolioResult.data?.career_interests || [];
+    const ownBranch = viewerResult.data?.branch || '';
     const ownContents = contentResult.data || [];
     const contentIds = ownContents.map((content) => content.id);
     const [contentSkills, contentTags] = contentIds.length ? await Promise.all([
@@ -116,18 +121,23 @@ export const v2ProfileDirectoryRepository = {
       if (page.length < recommendationPageSize) break;
     }
 
-    const skillSet = normalizedSet(ownSkills);
-    const interestSet = normalizedSet(ownInterests);
+    const careerInterestsByUser = new Map<string, string[]>();
+    for (let offset = 0; offset < candidates.length; offset += recommendationPageSize) {
+      const userIds = candidates.slice(offset, offset + recommendationPageSize).map((profile) => profile.auth_user_id);
+      const { data, error } = await v2.rpc('get_public_profile_career_interests', { p_user_ids: userIds });
+      if (error) throw error;
+      for (const row of data || []) careerInterestsByUser.set(row.auth_user_id, row.career_interests || []);
+    }
+
     const topicSet = normalizedSet([...topicLabels, ...topics]);
     return candidates.map((profile) => {
       const profileSkills = normalizedSet(profile.skills);
       const profileInterests = normalizedSet(profile.interests);
-      const score =
-        overlapCount(skillSet, profileSkills) * 6 +
-        overlapCount(interestSet, profileInterests) * 5 +
-        (overlapCount(skillSet, profileInterests) + overlapCount(interestSet, profileSkills)) * 2 +
-        overlapCount(topicSet, profileSkills) * 3 +
-        overlapCount(topicSet, profileInterests) * 2;
+      const profileCareerInterests = careerInterestsByUser.get(profile.auth_user_id) || [];
+      const score = profileRecommendationScore(
+        { skills: ownSkills, interests: ownInterests, careerInterests: ownCareerInterests, branch: ownBranch },
+        { skills: profile.skills, interests: profile.interests, careerInterests: profileCareerInterests, branch: profile.branch },
+      ) + overlapCount(topicSet, profileSkills) * 3 + overlapCount(topicSet, profileInterests) * 2;
       return { profile, score };
     }).sort((left, right) => right.score - left.score ||
       right.profile.created_at.localeCompare(left.profile.created_at) ||

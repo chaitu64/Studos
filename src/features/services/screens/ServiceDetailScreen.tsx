@@ -4,6 +4,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { safeBack } from '@/navigation/safeBack';
 import { Avatar } from '@/components/ui/Avatar';
 import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import type { StudentService } from '@/services/homeDiscoveryData';
@@ -13,7 +14,9 @@ import { requireSupabase } from '@/services/shared/supabase';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { DetailColors } from '@/constants/detailTheme';
 import { formatInstitutionName } from '@/utils/institutionDisplay';
+import { formatDegree, formatBranch } from '@/utils/academicDisplay';
 import { appAlert } from '@/utils/appAlert';
+import { TrustScore } from '@/features/profile/components/TrustScore';
 
 type ServiceDetailsLoadState = {
   key: string;
@@ -147,7 +150,7 @@ export default function StudentServiceDetailsScreen() {
     appAlert('Delete service?', 'This removes your service from Connect.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
-        try { await studentServicesService.remove(String(id), item?.source || source); router.back(); }
+        try { await studentServicesService.remove(String(id), item?.source || source); safeBack(); }
         catch (cause) { appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); }
       } },
     ]);
@@ -161,8 +164,8 @@ export default function StudentServiceDetailsScreen() {
   };
 
   const college = formatInstitutionName(item?.provider.college || '');
-  const degree = item?.provider.degree || '';
-  const department = item?.provider.branch || '';
+  const degree = formatDegree(item?.provider.degree);
+  const department = formatBranch(item?.provider.branch);
   const academicYear = item?.provider.studyYear ? `Year ${item.provider.studyYear}` : '';
   const serviceSkills = item?.skills.filter((skill) => skill.trim()) || [];
   const availability = item?.availability.trim() || '';
@@ -186,6 +189,7 @@ export default function StudentServiceDetailsScreen() {
         </View>
         <Ionicons name="chevron-forward" size={17} color={DetailColors.textMuted} />
       </Pressable>
+      <TrustScore profileAuthUserId={item.provider.id} variant="compact" showPeerRating/>
       {(college || degree || department || academicYear) ? (
         <View style={[styles.providerFacts, isNarrow && styles.providerFactsNarrow]}>
           {college ? <View style={[styles.providerFactGroup, isNarrow && styles.providerFactGroupNarrow]}><Text style={styles.providerFactLabel}>COLLEGE</Text><Text style={styles.providerFact}>{college}</Text></View> : null}
@@ -277,7 +281,7 @@ export default function StudentServiceDetailsScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
-            onPress={() => router.back()}
+            onPress={() => safeBack()}
             onFocus={() => setFocusedControl('back')}
             onBlur={() => setFocusedControl(null)}
             style={({ pressed }) => [styles.headerButton, focusedControl === 'back' && styles.focusedControl, pressed && styles.pressed]}

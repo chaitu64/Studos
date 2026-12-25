@@ -9,6 +9,7 @@ import { experienceApi, EXPERIENCE_FILE_LIMIT, type ExperienceAttachment, type E
 import { readOwnerExperiences } from '@/features/profile/services/experienceRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
+import { getModalAccessibilityProps } from '@/utils/modalAccessibility';
 
 type Mode = 'owner' | 'visitor';
 type Props = { mode: Mode; profileUserId: string };
@@ -107,7 +108,12 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
         }));
       }
       if (owner) {
-        try { const capabilities = await experienceApi.capabilities(signal); if (!signal?.aborted) { setWritesEnabled(capabilities.writes_enabled && capabilities.uploads_enabled); setWriteAccessUnavailable(!capabilities.writes_enabled); } }
+        // Keep this small capability probe independent of the effect's abort
+        // signal. React can clean up/restart the effect while the async auth
+        // session lookup is pending; passing that signal through makes fetch
+        // reject with “signal is aborted without reason” and falsely marks
+        // editing unavailable. The signal still guards all state updates.
+        try { const capabilities = await experienceApi.capabilities(); if (!signal?.aborted) { setWritesEnabled(capabilities.writes_enabled && capabilities.uploads_enabled); setWriteAccessUnavailable(!capabilities.writes_enabled); } }
         catch (cause) { if (!signal?.aborted) { setWritesEnabled(false); setWriteAccessUnavailable(true); if (__DEV__) console.warn('[Profile experience] capabilities unavailable', cause); } }
       }
       if (!signal?.aborted) setItems(rows);
@@ -282,14 +288,14 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
     </View> : null}
     {visible.map(item => <ExperienceCard key={item.id} item={item} owner={owner} writesEnabled={writesEnabled} onOpen={() => setDetails(item)} onEdit={() => openEdit(item)} onDelete={() => removeExperience(item)}/>)}
 
-    <Modal visible={categoryPicker} transparent animationType="slide" onRequestClose={() => setCategoryPicker(false)} accessibilityViewIsModal>
-      <View style={styles.scrim}><View style={styles.sheet}><View style={styles.sheetHead}><View><Text style={styles.sheetTitle}>What would you like to add?</Text><Text style={styles.sheetSubtitle}>Choose an experience type</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setCategoryPicker(false)} style={styles.close}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
+    <Modal visible={categoryPicker} transparent animationType="slide" onRequestClose={() => setCategoryPicker(false)}>
+      <View style={styles.scrim}><View {...getModalAccessibilityProps()} style={styles.sheet}><View style={styles.sheetHead}><View><Text style={styles.sheetTitle}>What would you like to add?</Text><Text style={styles.sheetSubtitle}>Choose an experience type</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setCategoryPicker(false)} style={styles.close}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
         <ScrollView>{choices.map(category => <Pressable key={category.key} accessibilityRole="button" onPress={() => openNewForm(category)} style={styles.categoryOption}><View style={styles.categoryMark}><Ionicons name="ribbon-outline" size={17} color={Colors.primary}/></View><Text style={styles.optionText}>{category.label}</Text><Ionicons name="chevron-forward" size={17} color={Colors.textMuted}/></Pressable>)}</ScrollView>
       </View></View>
     </Modal>
 
-    <Modal visible={Boolean(choice)} transparent animationType="slide" onRequestClose={closeForm} accessibilityViewIsModal>
-      <View style={styles.scrim}><View style={[styles.sheet, styles.formSheet]}><ScrollView keyboardShouldPersistTaps="handled">
+    <Modal visible={Boolean(choice)} transparent animationType="slide" onRequestClose={closeForm}>
+      <View style={styles.scrim}><View {...getModalAccessibilityProps()} style={[styles.sheet, styles.formSheet]}><ScrollView keyboardShouldPersistTaps="handled">
         <View style={styles.sheetHead}><View><Text style={styles.sheetTitle}>{editing ? 'Edit experience' : choice?.label}</Text><Text style={styles.sheetSubtitle}>Details are saved to your student profile.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close" disabled={saving} onPress={closeForm} style={styles.close}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
         <Field label={choice?.title || 'Title'} value={draft.title} onChange={title => setDraft(value => ({ ...value, title }))} required/>
         <Field label={choice?.organization || 'Organization'} value={draft.organization} onChange={organization => setDraft(value => ({ ...value, organization }))}/>
@@ -314,8 +320,8 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
       </ScrollView></View></View>
     </Modal>
 
-    <Modal visible={Boolean(details)} transparent animationType="slide" onRequestClose={() => setDetails(null)} accessibilityViewIsModal>
-      {details ? <View style={styles.scrim}><View style={[styles.sheet, styles.detailSheet]}><ScrollView><View style={styles.sheetHead}><Text style={styles.sheetTitle}>Experience details</Text><Pressable accessibilityRole="button" accessibilityLabel="Close details" onPress={() => setDetails(null)} style={styles.close}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
+    <Modal visible={Boolean(details)} transparent animationType="slide" onRequestClose={() => setDetails(null)}>
+      {details ? <View style={styles.scrim}><View {...getModalAccessibilityProps()} style={[styles.sheet, styles.detailSheet]}><ScrollView><View style={styles.sheetHead}><Text style={styles.sheetTitle}>Experience details</Text><Pressable accessibilityRole="button" accessibilityLabel="Close details" onPress={() => setDetails(null)} style={styles.close}><Ionicons name="close" size={21} color={Colors.textSecondary}/></Pressable></View>
         <Text style={styles.categoryLabel}>{categoryChoice(details.category).label.toUpperCase()}</Text><Text style={styles.detailTitle}>{details.title}</Text>
         {details.organization ? <Text style={styles.detailMeta}>{details.organization}</Text> : null}{dateLabel(details.start_date, details.end_date) ? <Text style={styles.detailMeta}>{dateLabel(details.start_date, details.end_date)}</Text> : null}{details.role_title ? <Text style={styles.detailMeta}>{details.role_title}</Text> : null}{details.verification_status === 'self_reported' ? <Text style={styles.selfReported}>Student submitted · not independently verified</Text> : null}{details.description ? <Text style={styles.detailDescription}>{details.description}</Text> : null}
         {details.credential_id ? <Text style={styles.detailMeta}>Credential ID: {details.credential_id}</Text> : null}

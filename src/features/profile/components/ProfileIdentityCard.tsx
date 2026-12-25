@@ -3,22 +3,24 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar } from '@/components/ui/Avatar';
 import { Colors, Typography } from '@/constants/theme';
+import { TrustScore } from '@/features/profile/components/TrustScore';
 
 export type ProfileCardStat = { label: string; value: string | number; onPress?: () => void };
 type Props = {
   name: string; avatar?: string; username?: string; bio?: string; college?: string; branch?: string;
   onUsernameLongPress?: () => void; onAddUsername?: () => void;
+  trustScoreAuthUserId?: string;
   degree?: string; gradYear?: string; openToTeams?: boolean; stats: ProfileCardStat[]; visitorLayout?: boolean;
   actions: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; onPress: () => void; disabled?: boolean; title?: string }[];
 };
 
-export function ProfileIdentityCard({ name, avatar, username, bio, college, branch, degree, gradYear, openToTeams, stats, actions, visitorLayout = false, onUsernameLongPress, onAddUsername }: Props) {
+export function ProfileIdentityCard({ name, avatar, username, bio, college, branch, degree, gradYear, openToTeams, stats, actions, visitorLayout = false, onUsernameLongPress, onAddUsername, trustScoreAuthUserId }: Props) {
   const desktop = useWindowDimensions().width >= 768;
   return <View style={styles.card}>
     <View style={styles.banner}><View style={styles.curveOne}/><View style={styles.curveTwo}/><Text style={styles.bannerLabel}>STUDENT PROFILE</Text></View>
     <View style={[styles.identityTop, desktop && styles.identityTopDesktop]}>{!desktop ? <View style={styles.avatarFrame}><Avatar uri={avatar} name={name} size={72}/></View> : null}<View style={styles.actions}>{actions.map((action) => <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={action.label} disabled={action.disabled} onPress={action.onPress} style={({ pressed }) => [styles.action, action.title && styles.actionWithTitle, pressed && { opacity: 0.78 }]}><Ionicons name={action.icon} size={17} color={Colors.textPrimary}/>{action.title ? <Text style={styles.actionTitle}>{action.title}</Text> : null}</Pressable>)}</View></View>
     <View style={[styles.identityBody, desktop && styles.identityBodyDesktop]}><View style={[styles.identity, desktop && styles.identityDesktop]}><View style={styles.nameLine}><Text style={styles.name}>{name}</Text>{(visitorLayout || !desktop) && gradYear ? <View style={styles.badge}><Text style={styles.badgeText}>CLASS OF {gradYear}</Text></View> : null}</View>
-      {username ? <Pressable accessibilityRole="text" accessibilityLabel={`Username ${username}. Long press to copy.`} onLongPress={onUsernameLongPress} delayLongPress={350}><Text style={styles.username}>{username}</Text></Pressable> : onAddUsername ? <Pressable accessibilityRole="button" onPress={onAddUsername}><Text style={styles.username}>Add username</Text></Pressable> : null}{bio ? <Text style={styles.bio} numberOfLines={2}>{bio}</Text> : null}
+      {username ? <Pressable accessibilityRole="text" accessibilityLabel={`Username ${username}. Long press to copy.`} onLongPress={onUsernameLongPress} delayLongPress={350}><Text style={styles.username}>{username}</Text></Pressable> : onAddUsername ? <Pressable accessibilityRole="button" onPress={onAddUsername}><Text style={styles.username}>Add username</Text></Pressable> : null}{trustScoreAuthUserId ? <TrustScore profileAuthUserId={trustScoreAuthUserId}/> : null}{bio ? <Text style={styles.bio} numberOfLines={2}>{bio}</Text> : null}
       {visitorLayout ? <View style={styles.visitorAcademicRow}>{college ? <View style={styles.detail}><Ionicons name="school-outline" size={15} color={Colors.textMuted}/><Text style={styles.detailText} numberOfLines={1}>{college}</Text></View> : null}{branch ? <View style={styles.detail}><Ionicons name="book-outline" size={15} color={Colors.textMuted}/><Text style={styles.detailText} numberOfLines={1}>{branch}</Text></View> : null}</View> : <>
       {college ? <View style={styles.detail}><Ionicons name="school-outline" size={15} color={Colors.textMuted}/><Text style={styles.detailText} numberOfLines={1}>{college}</Text></View> : null}
       {branch || degree ? <View style={styles.detail}><Ionicons name="book-outline" size={15} color={Colors.textMuted}/><Text style={styles.detailText} numberOfLines={1}>{[branch, degree].filter(Boolean).join(' · ')}</Text></View> : null}

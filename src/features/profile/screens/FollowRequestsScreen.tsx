@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,7 +40,7 @@ export default function FollowRequestsScreen() {
     return <View style={styles.row}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${name}'s profile`} onPress={() => router.push(studentProfileRoute({ type: 'real', id: item.requester_id }) as never)}><Avatar uri={item.avatar_url || undefined} name={name} size={46}/></Pressable>
       <Pressable accessibilityRole="button" onPress={() => router.push(studentProfileRoute({ type: 'real', id: item.requester_id }) as never)} style={styles.person}>
-        <Text style={styles.name}>{name}</Text><Text numberOfLines={1} style={styles.detail}>{item.college || [item.degree, item.branch].filter(Boolean).join(' · ') || 'StudOS student'}</Text>
+        <Text style={styles.name}>{name}</Text><Text numberOfLines={1} style={styles.detail}>{formatAcademicInfo({ college: item.college, degree: item.degree, branch: item.branch }) || 'StudOS student'}</Text>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Accept ${name}'s follow request`} disabled={busy === item.requester_id} onPress={() => void respond(item, true)} style={styles.accept}><Ionicons name="checkmark" size={18} color={Colors.textOnPrimary}/></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Decline ${name}'s follow request`} disabled={busy === item.requester_id} onPress={() => void respond(item, false)} style={styles.decline}><Ionicons name="close" size={18} color={Colors.textSecondary}/></Pressable>

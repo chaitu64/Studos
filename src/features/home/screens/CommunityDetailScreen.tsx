@@ -13,6 +13,7 @@ import { studentCommunityService, StudentHelpRequest, StudentHelpRequestComment,
 import { problemInteractionService, type ProblemSuggestion } from '@/services/problemInteractionService';
 import { chatRequestsEnabled, chatService } from '@/services/shared/messaging/chatService';
 import { appAlert } from '@/utils/appAlert';
+import { formatBranch, formatCollege, formatDegree } from '@/utils/academicDisplay';
 
 type Kind = 'problem' | 'help';
 const HelpColors = {
@@ -127,9 +128,9 @@ export default function StudentCommunityDetailsScreen() {
   const paragraphs = (record?.description || '').split(/\n\s*\n/).filter(Boolean);
   const helpRequest = kind === 'help' && record ? record as StudentHelpRequest : null;
   const authorFacts = record ? [
-    { label: 'College', value: record.author.college },
-    { label: 'Program', value: record.author.degree },
-    { label: 'Department', value: record.author.branch },
+    { label: 'College', value: formatCollege(record.author.college) },
+    { label: 'Program', value: formatDegree(record.author.degree) },
+    { label: 'Department', value: formatBranch(record.author.branch) },
     { label: 'Academic year', value: record.author.studyYear ? `Year ${record.author.studyYear}` : '' },
   ].filter((fact) => fact.value.trim()) : [];
   const statusKey = (record?.status || 'open').trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -438,6 +439,7 @@ export default function StudentCommunityDetailsScreen() {
                       <Pressable accessibilityRole="link" accessibilityLabel={`View ${comment.authorName}'s profile`} onPress={openAuthor}>
                         <Text style={styles.helpCommentAuthor}>{comment.authorName}</Text>
                       </Pressable>
+                      {comment.authorUsername ? <Text style={{ color: HelpColors.muted, fontSize: 10 }}>@{comment.authorUsername}</Text> : null}
                       <Text style={styles.helpCommentMeta}>{formatCommentTimestamp(comment.createdAt)}{comment.updatedAt !== comment.createdAt ? ' · edited' : ''}</Text>
                     </View>
                     {editingHelpCommentId === comment.id ? (
@@ -556,7 +558,7 @@ export default function StudentCommunityDetailsScreen() {
           <View onLayout={(event) => setDiscussionY(event.nativeEvent.layout.y)} style={styles.discussion}>
             <Text style={styles.sectionTitle}>Solutions <Text style={styles.mutedInline}>{(record as StudentProblem).engagement?.suggestionCount ?? suggestions.length}</Text></Text>
             {discussionError ? <View style={styles.discussionError}><Text style={styles.error}>{discussionError}</Text><Pressable accessibilityRole="button" onPress={() => void problemInteractionService.suggestions(record.id).then(setSuggestions).then(() => setDiscussionError('')).catch((cause) => setDiscussionError(cause instanceof Error ? cause.message : 'Retry failed.'))}><Text style={styles.link}>Retry</Text></Pressable></View> : null}
-            {suggestions.map((suggestion) => <View key={suggestion.id} style={styles.suggestion}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Avatar uri={suggestion.avatarUrl} name={suggestion.authorName} size={30}/></Pressable><View style={styles.suggestionBody}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Text style={styles.suggestionAuthor}>{suggestion.authorName}</Text></Pressable><Text style={styles.secondary}>{suggestion.body}</Text>{suggestion.canRemove ? <Pressable accessibilityRole="button" onPress={() => appAlert('Remove solution?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => { try { await problemInteractionService.deleteSuggestion(suggestion.id); setSuggestions((items) => items.filter((item) => item.id !== suggestion.id)); } catch (cause) { appAlert('Could not remove suggestion', cause instanceof Error ? cause.message : 'Please try again.'); } } }])}><Text style={styles.link}>Remove</Text></Pressable> : null}</View></View>)}
+            {suggestions.map((suggestion) => <View key={suggestion.id} style={styles.suggestion}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Avatar uri={suggestion.avatarUrl} name={suggestion.authorName} size={30}/></Pressable><View style={styles.suggestionBody}><Pressable accessibilityRole="link" accessibilityLabel={`View ${suggestion.authorName}'s profile`} onPress={() => router.push(`/student/real/${suggestion.authorId}` as never)}><Text style={styles.suggestionAuthor}>{suggestion.authorName}</Text></Pressable>{suggestion.authorUsername ? <Text style={{ color: DetailColors.textMuted, fontSize: 10 }}>@{suggestion.authorUsername}</Text> : null}<Text style={styles.secondary}>{suggestion.body}</Text>{suggestion.canRemove ? <Pressable accessibilityRole="button" onPress={() => appAlert('Remove solution?', undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => { try { await problemInteractionService.deleteSuggestion(suggestion.id); setSuggestions((items) => items.filter((item) => item.id !== suggestion.id)); } catch (cause) { appAlert('Could not remove suggestion', cause instanceof Error ? cause.message : 'Please try again.'); } } }])}><Text style={styles.link}>Remove</Text></Pressable> : null}</View></View>)}
             {suggestionOpen ? <><TextInput accessibilityLabel="Suggest a solution" value={suggestionText} onChangeText={setSuggestionText} placeholder="Share a constructive suggestion or solution…" placeholderTextColor={DetailColors.textMuted} selectionColor={DetailColors.accent} multiline maxLength={4000} style={styles.suggestionInput}/><View style={styles.suggestionActions}><Pressable accessibilityRole="button" onPress={() => setSuggestionOpen(false)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={busy || suggestionText.trim().length < 2} onPress={() => void submitSuggestion()} style={[styles.primaryButton, busy && styles.disabled]}><Text style={styles.primaryText}>{busy ? 'Sending…' : 'Submit solution'}</Text></Pressable></View></> : <Pressable accessibilityRole="button" onPress={() => setSuggestionOpen(true)} style={styles.addSuggestion}><Ionicons name="add" size={16} color={DetailColors.accent}/><Text style={styles.link}>Submit a solution</Text></Pressable>}
           </View>
           {isOwner ? <View style={styles.ownerActions}><Pressable accessibilityRole="button" onPress={() => setEditing(true)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Edit problem</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setConfirmDelete(true)} style={styles.deleteButton}><Text style={styles.deleteText}>Delete</Text></Pressable></View> : null}

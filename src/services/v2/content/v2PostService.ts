@@ -1,6 +1,5 @@
 import type { CommunityPost, CommunityPostComment, CommunityPostType } from '../../../types/index';
 import { requireSupabase } from '../../shared/supabase';
-import { v2ReadRepository } from '../core/v2ReadRepository';
 import { v2FeedRepository, type V2FeedItem, type V2FeedCursor } from './v2FeedRepository';
 import { toV2HomeEntry } from './v2FeedAdapter';
 import { V2ContentDraft, v2ContentWriteRepository, type V2CreateInput } from './v2ContentWriteRepository';
@@ -13,16 +12,14 @@ const kindFor = (type?: CommunityPostType) => type === 'question' ? 'problem' : 
 const post = (item: V2FeedItem): CommunityPost => toV2HomeEntry(item).data as CommunityPost;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function requireId(id: string) { if (!uuid.test(id)) throw new Error('Expected a canonical V2 content ID.'); }
-async function resolveContentId(id: string) {
-  if (uuid.test(id)) return id;
-  const { data, error } = await v2ReadRepository.schema().from('migration_content_map')
-    .select('content_id').eq('source_id', id).limit(2);
-  if (error) throw error;
-  if (!data?.length) throw new Error('This post is not linked to a V2 content record, so a comment cannot be added.');
-  if (data.length > 1) throw new Error('This post ID matches multiple V2 content records. Refresh the feed and try again.');
-  const contentId = data[0].content_id;
-  requireId(contentId);
-  return contentId;
+function deletionMessage(cause: unknown) {
+  const error = cause && typeof cause === 'object' ? cause as { code?: string; message?: string } : {};
+  const message = error.message || (cause instanceof Error ? cause.message : '');
+  if (/resolve active collaborations first/i.test(message)) return 'This idea or build has active collaborators. Resolve those collaborations before deleting it.';
+  if (/authentication required|sign in/i.test(message)) return 'Sign in again to delete your post.';
+  if (/content unavailable|not owned|permission denied|row-level security/i.test(message) || error.code === '42501') return 'This post is unavailable or you do not have permission to delete it.';
+  if (/dedicated content workflow/i.test(message)) return 'Manage this content from its dedicated page.';
+  return 'Could not delete post. Please try again.';
 }
 async function commentModel(row: { id: string; author_id: string; body: string; created_at: string; updated_at: string }): Promise<CommunityPostComment> {
   const [{ user }, profiles] = await Promise.all([
@@ -30,7 +27,7 @@ async function commentModel(row: { id: string; author_id: string; body: string; 
     v2ProfileDirectoryRepository.byAuthIds([row.author_id]),
   ]);
   const profile = profiles.get(row.author_id);
-  return { id: row.id, userId: row.author_id, userName: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'Student', userAvatar: profile?.avatar_url || '', userRole: profile?.branch || '', content: row.body, createdAt: row.created_at, updatedAt: row.updated_at, isOwn: row.author_id === user?.id };
+  return { id: row.id, userId: row.author_id, userName: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'Student', userUsername: profile?.username || null, userAvatar: profile?.avatar_url || '', userRole: profile?.branch || '', content: row.body, createdAt: row.created_at, updatedAt: row.updated_at, isOwn: row.author_id === user?.id };
 }
 
 /** Compatibility surface for existing UI models. All active operations use V2. */
@@ -63,7 +60,11 @@ export const postService = {
     await v2ContentWriteRepository.editContent(id, patch.title || current.title, patch.content ?? current.content);
     return this.getById(id);
   },
-  async remove(id: string) { requireId(id); await v2ContentWriteRepository.removeContent(id); },
+  async remove(id: string) {
+    if (!uuid.test(id)) throw new Error('This post could not be identified. Refresh the feed and try again.');
+    try { return await v2ContentWriteRepository.trashContent(id); }
+    catch (cause) { throw new Error(deletionMessage(cause)); }
+  },
   async toggleLike(id: string) { requireId(id); const current = await v2InteractionRepository.reactionState([id]); return v2InteractionRepository.setReaction(id, !current.get(id)); },
   async toggleSave(id: string) { requireId(id); const current = await v2InteractionRepository.bookmarkState([id]); const saved = await v2InteractionRepository.setBookmark(id, !current.has(id)); notifySavedContentChanged({ kind: 'post', id, saved }); return saved; },
   async comments(id: string, limit = 100) {
@@ -77,7 +78,7 @@ export const postService = {
     if (authError) throw authError;
     return rows.map((row): CommunityPostComment => {
       const profile = byId.get(row.author_id);
-      return { id: row.id, userId: row.author_id, userName: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'Student', userAvatar: profile?.avatar_url || '', userRole: profile?.branch || '', content: row.body, createdAt: row.created_at, updatedAt: row.updated_at, isOwn: row.author_id === user?.id };
+      return { id: row.id, userId: row.author_id, userName: [profile?.first_name, profile?.middle_name, profile?.last_name].filter(Boolean).join(' ') || 'Student', userUsername: profile?.username || null, userAvatar: profile?.avatar_url || '', userRole: profile?.branch || '', content: row.body, createdAt: row.created_at, updatedAt: row.updated_at, isOwn: row.author_id === user?.id };
     });
   },
   async saved() {
@@ -86,8 +87,7 @@ export const postService = {
     const byId = new Map(items.map((item) => [item.content.id, item]));
     return saved.flatMap((row) => { const item = byId.get(row.id); return item ? [{ ...post(item), savedAt: row.createdAt }] : []; });
   },
-  async resolveContentId(id: string) { return resolveContentId(id); },
-  async addComment(id: string, body: string) { const contentId = await resolveContentId(id); const commentId = await v2InteractionRepository.createComment(contentId, body); const row = await v2InteractionRepository.comment(commentId); if (!row) throw new Error('Comment was saved but cannot be read.'); return commentModel(row); },
+  async addComment(id: string, body: string) { requireId(id); const commentId = await v2InteractionRepository.createComment(id, body); const row = await v2InteractionRepository.comment(commentId); if (!row) throw new Error('Comment was saved but cannot be read.'); return commentModel(row); },
   async updateComment(id: string, body: string) { await v2InteractionRepository.editComment(id, body); const row = await v2InteractionRepository.comment(id); if (!row) throw new Error('Edited comment is unavailable.'); return commentModel(row); },
   async deleteComment(id: string) { await v2InteractionRepository.removeComment(id); },
   async getEngagementCounts(ids: string[]) { return v2InteractionRepository.engagement(ids); },

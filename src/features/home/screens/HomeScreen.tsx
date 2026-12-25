@@ -452,21 +452,27 @@ export default function HomeScreen() {
     } finally { setBusyAction(null); }
   };
 
-  const deleteFeedPost = (post: CommunityPost) => {
-    if (!requireAuth('Sign in to delete your post.')) return;
+  const deleteFeedPost = async (post: CommunityPost): Promise<boolean> => {
+    if (!requireAuth('Sign in to delete your post.')) return false;
     if (post.author.id !== accountId) {
       appAlert('Cannot delete post', 'You can only delete your own posts.');
-      return;
+      return false;
     }
-    if (busyAction) return;
+    if (busyAction || deletingPostIds.current.has(post.id)) return false;
+    deletingPostIds.current.add(post.id);
     setBusyAction(`delete:${post.id}`);
-    void postService.resolveContentId(post.id).then(async (contentId) => {
-      await deleteCommunityPost(contentId);
-      setPosts((rows) => rows.filter((row) => row.id !== post.id && row.id !== contentId));
-      setV2Items((rows) => rows.filter((row) => row.content.id !== contentId));
-    }).catch((cause) => {
+    try {
+      const recoverable = await deleteCommunityPost(post.id);
+      setPosts((rows) => rows.filter((row) => row.id !== post.id));
+      setV2Items((rows) => rows.filter((row) => row.content.id !== post.id));
+      appAlert('Post deleted', recoverable
+        ? 'You can restore it from Settings → Recently Deleted.'
+        : 'This content type does not support restoration.');
+      return true;
+    } catch (cause) {
       appAlert('Could not delete post', cause instanceof Error ? cause.message : 'Please try again.');
-    }).finally(() => setBusyAction(null));
+      return false;
+    } finally { deletingPostIds.current.delete(post.id); setBusyAction(null); }
   };
 
   const hideRecommendedPost = async (post: CommunityPost, notInterested = false) => {

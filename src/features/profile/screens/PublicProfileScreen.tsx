@@ -300,6 +300,7 @@ export default function StudentPortfolioScreen() {
       <ProfileIdentityCard
         name={profile.name}
         avatar={profile.avatar}
+        trustScoreAuthUserId={profile.authUserId}
         username={profile.username ? `@${profile.username}` : undefined}
         onUsernameLongPress={() => { if (!profile.username) return; const value = `@${profile.username}`; const share = () => Share.share({ message: value }).catch(() => undefined); if (typeof navigator !== 'undefined' && navigator.clipboard) void navigator.clipboard.writeText(value).catch(share); else void share(); }}
         onAddUsername={isSelf ? () => router.push('/(tabs)/profile' as never) : undefined}

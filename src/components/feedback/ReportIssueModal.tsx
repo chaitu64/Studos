@@ -30,6 +30,7 @@ import {
   validateIssueReportDraft,
 } from '../../utils/issueReportUtils';
 import { appAlert } from '@/utils/appAlert';
+import { getModalAccessibilityProps } from '@/utils/modalAccessibility';
 
 type Props = {
   visible: boolean;
@@ -141,8 +142,7 @@ export function ReportIssueModal({ visible, onClose }: Props) {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View
-            accessibilityRole="dialog"
-            accessibilityViewIsModal
+            {...getModalAccessibilityProps()}
             style={styles.dialog}
           >
             <View style={styles.header}>

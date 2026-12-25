@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Header } from '@/components/navigation/Header';
+import { DetailHeader } from '@/components/navigation/Header';
 import { HomeFeedItem } from '@/features/home/components/HomeFeedItem';
 import { DetailPageSkeleton } from '@/components/ui/Skeleton';
 import { Colors } from '@/constants/theme';
@@ -99,6 +99,10 @@ export default function V2ContentDetail() {
     return () => { active = false; };
   }, [id, previewEnabled]);
   const routeLoading = loading || loadedId !== (id || null);
+  const detailTitle = item ? ({
+    post: 'Post', story: 'Story', achievement: 'Achievement', project: 'Project', idea: 'Idea',
+    problem: 'Problem', poll: 'Poll', team_opening: 'Team', help_request: 'Help Request',
+  } as Record<string, string>)[item.content.content_type] || 'Post' : 'Post';
   const ownsIdea = Boolean(item?.content.content_type === 'idea' && item.content.author_id === user.id && idea);
   const saveIdeaEdit = async () => {
     if (!idea || !ownsIdea || editBusy) return;
@@ -113,7 +117,7 @@ export default function V2ContentDetail() {
     finally { setEditBusy(false); }
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }} edges={['top']}>
-    <Header hideGreeting showBack showSearch={false} />
+    <DetailHeader title={detailTitle} />
     <ScrollView contentContainerStyle={{ width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 32 }}>
       {routeLoading ? <DetailPageSkeleton showHeader={false} showImage /> : error ? <Text accessibilityRole="alert" style={{ color: Colors.textPrimary }}>{error}</Text> : item ? <>
         <HomeFeedItem entry={toV2HomeEntry(item)} presentation="detail" onOpen={() => {}} onAuthor={() => router.push(`/student/real/${item.content.author_id}` as never)} />

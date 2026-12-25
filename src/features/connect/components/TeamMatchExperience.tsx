@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatAcademicInfo } from '@/utils/academicDisplay';
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
@@ -14,8 +14,8 @@ import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { v2CollaborationRepository, type CollaborationRequest, type PublicApplicantProfile } from '@/services/v2/collaboration/v2CollaborationRepository';
 import type { StudentTeamOpening } from '@/services/studentCommunityService';
 import { Avatar } from '@/components/ui/Avatar';
-import { ListRowSkeleton, SwipeDeckSkeleton } from '@/components/ui/Skeleton';
-import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
+import { ListRowSkeleton, SwipeCardContentSkeleton } from '@/components/ui/Skeleton';
+import { ConnectSwipeCardLayout } from '@/features/connect/components/ConnectSwipeCardLayout';
 import { appAlert } from '@/utils/appAlert';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
@@ -29,7 +29,6 @@ const dateRange = (start?: string | null, end?: string | null) => [start, end].f
 export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }) {
   const { session } = useAuth();
   const { user } = useApp();
-  const { width } = useWindowDimensions();
   const recommendationProfile = useMemo(() => ({
     skills: user.skills,
     interests: user.interests,
@@ -199,20 +198,20 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
   const info = (label: string, value?: string | null) => text(value) ? <View key={label} style={styles.info}><Text style={styles.label}>{label}</Text><Text style={styles.value}>{text(value)}</Text></View> : null;
   const toggle = (checked: boolean, set: (value: boolean) => void, label: string) => <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={() => set(!checked)} style={styles.checkRow}><Ionicons name={checked ? 'checkbox' : 'square-outline'} size={22} color={checked ? Colors.primary : Colors.textMuted}/><Text style={styles.value}>{label}</Text></Pressable>;
 
-  return <View style={connectDeckStyles.root}>
-    {loading ? <View style={connectDeckStyles.deck}><SwipeDeckSkeleton variant="team" /></View> : error ? <View style={styles.center}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Retry</Text></Pressable></View> : !current ? <View style={styles.center}><Ionicons name="people-outline" size={34} color={Colors.textMuted}/><Text style={styles.headingSmall}>{hasMore ? 'Finding more open roles' : searchTerm.trim() ? 'No teams match your search' : openings.length ? 'You’re all caught up' : 'No teams available'}</Text><Text style={styles.muted}>{hasMore ? 'Loading the next set of roles for you to explore.' : searchTerm.trim() ? 'Try another team, project, event, or skill.' : openings.length ? 'Refresh to check for new team openings.' : 'Teams with active openings will appear here when they are recruiting.'}</Text>{loadingMore ? <ActivityIndicator color={Colors.primary}/> : <Pressable accessibilityRole="button" onPress={() => hasMore ? loadMore() : void load()} style={styles.button}><Text style={styles.buttonText}>{hasMore ? 'Load more roles' : 'Refresh teams'}</Text></Pressable>}</View> : <>
-      <DeckProgressBar
-        completed={passedInMatching}
-        total={matching.length}
-        text={`${Math.min(passedInMatching + 1, matching.length)} of ${matching.length} roles`}
-      />
-      <View style={connectDeckStyles.deck}>
-        <SwipeCardDeck itemKey={current.id} disabled={applyBusy || Boolean(application)} canSwipeRight={current.authorId !== userId} onPass={() => pass(current)} onInterested={() => void openApply(current)} interestedLabel="Apply" onView={() => void openDetail(current)} viewLabel="Details" viewIcon="people-outline" rightIcon="paper-plane-outline" equalActions ownerActions={current.authorId === userId ? [
+  return <>
+    <ConnectSwipeCardLayout
+      completed={passedInMatching}
+      total={matching.length}
+      progressText={`${Math.min(passedInMatching + 1, Math.max(matching.length, 1))} of ${matching.length} roles`}
+      refreshing={loading}
+      onRefresh={() => void load()}
+      interaction={current ? { itemKey: current.id, disabled: applyBusy || Boolean(application), canSwipeRight: current.authorId !== userId, onPass: () => pass(current), onInterested: () => void openApply(current), interestedLabel: 'Apply', onView: () => void openDetail(current), viewLabel: 'Details', viewIcon: 'people-outline', rightIcon: 'paper-plane-outline', equalActions: true, ownerActions: current.authorId === userId ? [
           { label: 'Edit', onPress: () => router.push(`/team-opening/${current.id.replace(/^v2:/, '')}` as never) },
           { label: 'Requests', onPress: () => void openManagement(current) },
           { label: 'Manage', primary: true, onPress: () => router.push('/teams/mine' as never) },
-        ] : undefined} style={connectDeckStyles.frame}>
-          <View style={styles.cardLayout}><ScrollView style={connectDeckStyles.cardScroll} contentContainerStyle={[styles.cardContent, { paddingHorizontal: width < 360 ? 18 : 22 }]} showsVerticalScrollIndicator={false}>
+        ] : undefined } : undefined}
+    >
+      {loading ? <SwipeCardContentSkeleton variant="team" /> : error ? <View style={styles.center}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Retry</Text></Pressable></View> : !current ? <View style={styles.center}><Ionicons name="people-outline" size={34} color={Colors.textMuted}/><Text style={styles.headingSmall}>{hasMore ? 'Finding more open roles' : searchTerm.trim() ? 'No teams match your search' : openings.length ? 'You’re all caught up' : 'No teams available'}</Text><Text style={styles.muted}>{hasMore ? 'Loading the next set of roles for you to explore.' : searchTerm.trim() ? 'Try another team, project, event, or skill.' : openings.length ? 'Refresh to check for new team openings.' : 'Teams with active openings will appear here when they are recruiting.'}</Text>{loadingMore ? <ActivityIndicator color={Colors.primary}/> : <Pressable accessibilityRole="button" onPress={() => hasMore ? loadMore() : void load()} style={styles.button}><Text style={styles.buttonText}>{hasMore ? 'Load more roles' : 'Refresh teams'}</Text></Pressable>}</View> : <View style={styles.cardLayout}>
           <View style={styles.statusLine}><Text style={styles.status}>{current.authorId === userId ? 'Your Team' : 'RECRUITING'}</Text><Text style={styles.statusMeta}>{current.openings == null ? '' : `${current.openings} ${current.openings === 1 ? 'seat' : 'seats'} for this role`}</Text></View>
           <Text style={styles.event}>{current.eventName || 'Event not specified'}{current.eventOrganizer ? ` · ${current.eventOrganizer}` : ''}</Text>
           <Text style={styles.team}>{current.teamTitle || 'Team details unavailable'}</Text>
@@ -224,10 +223,8 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
           {current.skillsNeeded.length ? <><Text style={styles.label}>REQUIRED SKILLS</Text><View style={styles.chips}>{[...new Map(current.skillsNeeded.map((skill) => [skill.trim().toLocaleLowerCase(), skill.trim()])).values()].filter(Boolean).map((skill) => <Text key={skill.toLocaleLowerCase()} style={styles.chip}>{skill}</Text>)}</View></> : null}
           {dateRange(current.preparationStartsAt, current.preparationEndsAt) || current.meetingSchedule ? <Text style={styles.muted}>Preparation: {dateRange(current.preparationStartsAt, current.preparationEndsAt) || current.meetingSchedule}</Text> : null}
           <Text style={styles.muted}>Team leader: {current.author.name || 'Not provided'}</Text><Text style={styles.muted}>{formatAcademicInfo({ college: current.author.college, degree: current.author.degree, branch: current.author.branch })}</Text>
-        </ScrollView></View>
-        </SwipeCardDeck>
-      </View>
-    </>}
+      </View>}
+    </ConnectSwipeCardLayout>
 
     <Modal visible={Boolean(detail)} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setDetail(null)}>
       <SafeAreaView style={styles.modal}>
@@ -265,7 +262,7 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
         <ScrollView contentContainerStyle={styles.detailContent}>{info('Opening', management?.roleTitle)}{info('Seats', management?.openings == null ? null : String(management.openings))}{managementError ? <Text accessibilityRole="alert" style={styles.error}>{managementError}</Text> : null}{applications.length ? applications.map((request) => { const profile = applicantProfiles[request.applicant_id]; return <View key={request.id} style={styles.applicant}><Text style={styles.value}>{profile?.displayName || 'Applicant'} · {request.requested_role || 'Role'} · {request.status}</Text><Text style={styles.muted}>{formatAcademicInfo({ college: profile?.college, degree: profile?.degree, branch: profile?.branch }) || 'Public profile details not provided.'}</Text><Text style={styles.muted}>Skills: {profile?.publicProfileSkills.join(', ') || 'No public skills listed.'}</Text><Text style={styles.muted}>Availability confirmed: {request.availability_confirmed ? 'Yes' : 'No'} · Terms acknowledged: {request.terms_acknowledged ? 'Yes' : 'No'}</Text>{request.applicant_evidence_url ? <Pressable onPress={() => void Linking.openURL(request.applicant_evidence_url!)} style={styles.link}><Text style={styles.linkText}>Applicant work evidence</Text><Ionicons name="open-outline" size={16} color={Colors.primary}/></Pressable> : <Text style={styles.muted}>No work evidence attached.</Text>}<Text style={styles.muted}>{request.message || 'No introduction provided.'}</Text>{request.status === 'pending' ? <View style={styles.actions}><Pressable disabled={Boolean(reviewBusy)} onPress={() => void review(request.id, false)} style={styles.secondary}><Text style={styles.secondaryText}>Decline</Text></Pressable><Pressable disabled={Boolean(reviewBusy)} onPress={() => void review(request.id, true)} style={styles.apply}>{reviewBusy === request.id ? <ActivityIndicator color="#FFFFFF"/> : <Text style={styles.buttonText}>Accept</Text>}</Pressable></View> : null}</View>; }) : <Text style={styles.muted}>No applicants yet.</Text>}</ScrollView>
       </SafeAreaView>
     </Modal>
-  </View>;
+  </>;
 }
 
 const styles = StyleSheet.create({

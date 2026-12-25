@@ -21,6 +21,7 @@ import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceA
 import { v2AcademicResourceWriteRepository } from '@/services/v2/academic/v2AcademicResourceWriteRepository';
 import { runSingleFlight } from '@/services/v2/services/submissionGuard.mjs';
 import { appAlert } from '@/utils/appAlert';
+import { formatAcademicInfo } from '@/utils/academicDisplay';
 
 const semesters = ['1', '2', '3', '4', '5', '6', '7', '8'];
 type AcademicDetails = { college: string; degree: string; study_year: string };
@@ -210,7 +211,7 @@ export default function ShareResourceScreen() {
 
   if (profileLoading || loadingResource) return <SafeAreaView style={styles.safe}><FormSkeleton rows={5} /></SafeAreaView>;
 
-  const academicSummary = [academic.college, academic.degree, academic.study_year ? `Year ${academic.study_year}` : ''].filter(Boolean).join(' · ');
+  const academicSummary = formatAcademicInfo({ college: academic.college, degree: academic.degree, studyYear: academic.study_year }, { includeBranch: false, includeGradYear: false });
   const semesterOptions = semester && !semesters.includes(semester) ? [semester, ...semesters] : semesters;
   return <SafeAreaView style={styles.safe} edges={['bottom']}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

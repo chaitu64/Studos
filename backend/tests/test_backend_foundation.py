@@ -167,6 +167,34 @@ class BackendFoundationTests(unittest.TestCase):
         self.assertEqual(writes[0].headers["authorization"], "Bearer service-role-test-secret")
         self.assertEqual(json.loads(writes[0].content), {"background": "Test", "user_id": USER_ID})
 
+    def test_portfolio_background_save_accepts_short_and_long_text_and_strengths_array(self) -> None:
+        headers = {"Authorization": f"Bearer {self.valid_token}"}
+        descriptions = ["Short background.", "Long background. " * 400]
+        for description in descriptions:
+            response = self.client.patch(
+                "/api/v1/portfolio/details",
+                json={
+                    "background": description,
+                    "strengths": ["Research", "Writing"],
+                    "career_goals": description,
+                },
+                headers=headers,
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+
+        writes = [request for request in self.requests if request.url.path == "/rest/v1/profile_portfolio_details" and request.method == "POST"]
+        self.assertEqual(len(writes), 2)
+        for request, description in zip(writes, descriptions):
+            self.assertEqual(request.url.params["on_conflict"], "user_id")
+            self.assertIn("resolution=merge-duplicates", request.headers["prefer"])
+            body = json.loads(request.content)
+            self.assertEqual(body["user_id"], USER_ID)
+            self.assertEqual(body["background"], description)
+            self.assertEqual(body["career_goals"], description)
+            self.assertEqual(body["strengths"], ["Research", "Writing"])
+            self.assertNotIn("cgpa", body)
+            self.assertNotIn("education_notes", body)
+
     def test_github_read_is_owner_scoped_and_writes_stay_disabled_by_default(self) -> None:
         missing = self.client.get("/api/v1/github/analytics")
         self.assertEqual(missing.status_code, 401)

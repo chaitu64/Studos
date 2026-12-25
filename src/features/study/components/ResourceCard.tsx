@@ -12,6 +12,7 @@ import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { SpringPop } from '@/components/motion/MotionPrimitives';
 import { appAlert } from '@/utils/appAlert';
+import { formatAcademicInfo, formatDegree } from '@/utils/academicDisplay';
 
 type Props = { resource: StudyResource; onOpen: () => void; onBookmark?: () => void; onEdit?: () => void; onDelete?: () => void; compact?: boolean; feedRow?: boolean };
 
@@ -106,7 +107,7 @@ export const ResourceCard = React.memo(function ResourceCard({ resource, onOpen,
           <View style={styles.menuSheet}>
             <View style={styles.menuHeader}><Text style={styles.menuTitle}>{infoOpen ? 'PDF information' : 'Resource actions'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => { setMenuOpen(false); setInfoOpen(false); }} hitSlop={8}><Ionicons name="close" size={20} color={Colors.textMuted}/></Pressable></View>
             {infoOpen ? <View style={styles.infoRows}>
-            {[['Title', resource.title], ['Subject', resource.subject], ['Category', studyResourceCategoryLabel(resource.type)], ['College', resource.college], ['Branch', resource.degree], ['Study year', resource.studyYear ? `Year ${resource.studyYear}` : undefined], ['Semester', resource.semester ? `Semester ${resource.semester}` : undefined], ['Contributor', resource.uploader.name !== 'STUDOS member' ? resource.uploader.name : undefined]].filter((row): row is [string, string] => Boolean(row[1])).map(([label, value]) => <View key={label} style={styles.infoRow}><Text style={styles.infoLabel}>{label}</Text><Text style={styles.infoValue}>{value}</Text></View>)}
+              {[['Title', resource.title], ['Subject', resource.subject], ['Category', studyResourceCategoryLabel(resource.type)], ['College', resource.college ? formatAcademicInfo({ college: resource.college }, { includeDegree: false, includeBranch: false, includeYear: false, includeGradYear: false }) : undefined], ['Degree', formatDegree(resource.degree)], ['Study year', resource.studyYear ? `Year ${resource.studyYear}` : undefined], ['Semester', resource.semester ? `Semester ${resource.semester}` : undefined], ['Contributor', resource.uploader.name !== 'STUDOS member' ? resource.uploader.name : undefined]].filter((row): row is [string, string] => Boolean(row[1])).map(([label, value]) => <View key={label} style={styles.infoRow}><Text style={styles.infoLabel}>{label}</Text><Text style={styles.infoValue}>{value}</Text></View>)}
             </View> : <>
               <Pressable accessibilityRole="button" onPress={() => { setMenuOpen(false); void Share.share({ title: resource.title, message: `${resource.title}\n${resource.pdfUrl || ''}` }).catch((cause) => appAlert('Could not share PDF', cause instanceof Error ? cause.message : 'Please try again.')); }} style={styles.menuAction}><Ionicons name="share-social-outline" size={18} color={Colors.textSecondary}/><Text style={styles.menuActionText}>Share resource</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={() => setInfoOpen(true)} style={styles.menuAction}><Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary}/><Text style={styles.menuActionText}>Resource information</Text></Pressable>

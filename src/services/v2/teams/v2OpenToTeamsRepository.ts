@@ -10,7 +10,7 @@ type OpenToTeamsProfile = {
 export type OpenToTeamsProfileInput = Omit<OpenToTeamsProfile, 'user_id' | 'updated_at'>;
 type OpenToTeamsEvidence = { id: string; title: string; description: string; kind: 'project'|'achievement'; links: string[] };
 export type OpenToTeamsPerson = OpenToTeamsProfile & {
-  name: string; avatar: string; college: string; branch: string; degree: string; studyYear: string; graduationYear: number | null; onboardingCompleted: boolean; githubUrl?: string;
+  name: string; username: string | null; avatar: string; college: string; branch: string; degree: string; studyYear: string; graduationYear: number | null; onboardingCompleted: boolean; githubUrl?: string;
   linkedinUrl?: string; portfolioUrl?: string; evidence: OpenToTeamsEvidence[];
 };
 export type TeamInvitation = {
@@ -71,7 +71,7 @@ export const v2OpenToTeamsRepository = {
     const publicContent=new Map((contents.data||[]).filter((c:any)=>c.visibility==='public'&&c.status==='published'&&!c.deleted_at).map((c:any)=>[c.id,c]));
     const people=pageIds.flatMap((id:string)=>{const i:any=profileById.get(id);if(!i)return[];
       const work:OpenToTeamsEvidence[]=evidenceRows.filter((e:any)=>e.user_id===id).flatMap((e:any)=>{const c:any=publicContent.get(e.content_id);if(!c||c.author_id!==id)return[];const project:any=(projects.data||[]).find((r:any)=>r.content_id===c.id);const achievement:any=(achievements.data||[]).find((r:any)=>r.content_id===c.id);const urls=[...(links.data||[]).filter((l:any)=>l.content_id===c.id).map((l:any)=>l.url),project?.github_url,project?.demo_url,achievement?.credential_url];return[{id:c.id,title:c.title,description:c.description||'',kind:c.content_type,links:safeLinks(urls)} as OpenToTeamsEvidence];});
-      return[{user_id:id,headline:'',introduction:i.bio||'',desired_roles:[],skills:i.skills||[],interests:i.interests||[],collaboration_preferences:[],hours_per_week_min:null,hours_per_week_max:null,available_from:null,available_until:null,hackathon_experience:null,contribution_preferences:null,discoverable:i.open_to_teams === true,updated_at:'',name:[i.first_name,i.middle_name,i.last_name].filter(Boolean).join(' ')||'Student',avatar:i.avatar_url||'',college:i.college||'',branch:i.branch||'',degree:i.degree||'',studyYear:i.study_year||'',graduationYear:i.graduation_year??null,onboardingCompleted:i.onboarding_completed===true,githubUrl:i.github_url||undefined,linkedinUrl:i.linkedin_url||undefined,portfolioUrl:i.portfolio_url||undefined,evidence:work}];});
+      return[{user_id:id,headline:'',introduction:i.bio||'',desired_roles:[],skills:i.skills||[],interests:i.interests||[],collaboration_preferences:[],hours_per_week_min:null,hours_per_week_max:null,available_from:null,available_until:null,hackathon_experience:null,contribution_preferences:null,discoverable:i.open_to_teams === true,updated_at:'',name:[i.first_name,i.middle_name,i.last_name].filter(Boolean).join(' ')||'Student',username:i.username||null,avatar:i.avatar_url||'',college:i.college||'',branch:i.branch||'',degree:i.degree||'',studyYear:i.study_year||'',graduationYear:i.graduation_year??null,onboardingCompleted:i.onboarding_completed===true,githubUrl:i.github_url||undefined,linkedinUrl:i.linkedin_url||undefined,portfolioUrl:i.portfolio_url||undefined,evidence:work}];});
     return{people,hasMore,nextOffset};
   },
   async invite(input:{teamId:string;openingContentId?:string|null;recipientId:string;role:string;message:string}) {

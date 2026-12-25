@@ -45,6 +45,28 @@ async function requireScopedContent(id: string, domain: V2WriteDomain) {
   if (!data) throw new Error('This approval only permits V2 teammate roles.');
 }
 
+function safeDiagnosticMessage(message: string) {
+  return message
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .slice(0, 180);
+}
+
+function logContentRemovalFailure(operation: string, cause: unknown, status?: number) {
+  if (!__DEV__) return;
+  const error = cause && typeof cause === 'object'
+    ? cause as { code?: string; message?: string; status?: number }
+    : {};
+  console.warn('[V2 content removal] Request failed.', {
+    operation,
+    code: error.code || 'unknown',
+    status: status ?? error.status ?? null,
+    message: safeDiagnosticMessage(error.message || (cause instanceof Error ? cause.message : 'Unknown error')),
+  });
+}
+
 export const v2ContentWriteRepository = {
   async createContent(input: V2CreateInput, domain: V2WriteDomain = 'content'): Promise<string> {
     await requireAccount(domain);
@@ -115,9 +137,33 @@ export const v2ContentWriteRepository = {
     await requireAccount(domain);
     if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
     await requireScopedContent(id, domain);
-    const { data, error } = await v2ReadRepository.schema().rpc('remove_content', { p_id: id });
-    if (error) throw error;
+    const { data, error, status } = await v2ReadRepository.schema().rpc('remove_content', { p_id: id });
+    if (error) { logContentRemovalFailure('remove_content', error, status); throw error; }
+    if (data !== id) throw new Error('The database did not confirm content removal.');
     return data;
+  },
+  /** Move supported owner content into the existing recoverable lifecycle. */
+  async trashContent(id: string, domain: V2WriteDomain = 'content') {
+    await requireAccount(domain);
+    if (!uuid.test(id)) throw new Error('Invalid V2 content ID.');
+    await requireScopedContent(id, domain);
+    const { data: ownedContent, error: lookupError, status: lookupStatus } = await v2ReadRepository.schema()
+      .from('my_content').select('content_type').eq('id', id).maybeSingle();
+    if (lookupError) { logContentRemovalFailure('owner_content_lookup', lookupError, lookupStatus); throw lookupError; }
+    if (!ownedContent) throw new Error('Content unavailable or not owned by this account.');
+
+    if (['story', 'achievement', 'project', 'idea', 'resource'].includes(ownedContent.content_type || '')) {
+      const { data, error, status } = await v2ReadRepository.schema().rpc('change_own_content_state', {
+        p_content_id: id,
+        p_action: 'trash',
+      });
+      if (error) { logContentRemovalFailure('change_own_content_state', error, status); throw error; }
+      if (data !== id) throw new Error('The database did not confirm the post was moved to Recently Deleted.');
+      return { id, recoverable: true };
+    }
+
+    await this.removeContent(id, domain);
+    return { id, recoverable: false };
   },
 };
 

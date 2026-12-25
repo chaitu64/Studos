@@ -14,8 +14,7 @@ import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import type { CommunityPost, StudentDirectoryProfile, StudyResource } from '@/types/index';
 import { postService } from '@/services/postService';
-import SearchableMultiSelect from '@/components/academic/SearchableMultiSelect';
-import { interestSuggestions, normalizeSelections, validProfileUrl } from '@/data/profileOptions';
+import { normalizeSelections, validProfileUrl } from '@/data/profileOptions';
 import { studentDirectoryService, type StudentActivityItem } from '@/services/studentDirectoryService';
 import { listSavedResources, listAllStudyResources, removeStudyResource, saveResource } from '@/services/resourceApi';
 import { studentIdeaBookmarksService } from '@/services/studentIdeaBookmarksService';
@@ -50,6 +49,7 @@ import { formatBranchForDisplay, formatCollege } from '@/utils/academicDisplay';
 import { UsernameInput } from '@/features/profile/components/UsernameInput';
 import { normalizeUsername, usernameSaveError } from '@/utils/username';
 import { githubPortfolioRepository } from '@/features/profile/services/githubPortfolioRepository';
+import { ProfileTaxonomyPicker } from '@/features/profile/components/ProfileTaxonomyPicker';
 
 type ProfileSection = 'portfolio' | 'experience' | 'contributions' | 'saved';
 type SavedEntry = { id: string; kind: string; title: string; description: string; savedAt?: string; data?: any; open: () => void; remove: () => Promise<unknown> };
@@ -109,7 +109,8 @@ export default function ProfileScreen() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [followState, setFollowState] = useState<FollowState | null>(null);
   const [postCount, setPostCount] = useState<number | null>(null);
-  const [interests, setInterests] = useState(user.interests.join(', '));
+  const [skills, setSkills] = useState<string[]>(user.skills);
+  const [interests, setInterests] = useState<string[]>(user.interests);
   const [github, setGithub] = useState(user.githubUrl || '');
   const [linkedin, setLinkedin] = useState(user.linkedinUrl || '');
   const [portfolio, setPortfolio] = useState(user.portfolioUrl || '');
@@ -335,7 +336,7 @@ export default function ProfileScreen() {
         name: [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' '),
         givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
         username: normalizeUsername(username) || null,
-        college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, interests: normalizeSelections(interests.split(',')), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
+        college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, skills: normalizeSelections(skills), interests: normalizeSelections(interests), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
       });
       if (github.trim() && github.trim() !== (user.githubUrl || '')) void githubPortfolioRepository.sync().catch(() => undefined);
       // Rehydrate all shared profile consumers after the owner profile write;
@@ -362,7 +363,7 @@ export default function ProfileScreen() {
     const nameParts = profileNameParts(user.name);
     setUsername(user.username || ''); setUsernameError('');
     setFirstName(user.givenName ?? nameParts[0] ?? ''); setMiddleName(user.middleName || (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')); setLastName(user.familyName ?? (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')); setCollege(user.college); setDegree(user.degree); setBranch(user.branch || '');
-    setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setProgramDuration(''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setInterests(user.interests.join(', '));
+    setYear(user.studyYear || ''); setGradYear(user.gradYear || ''); setProgramDuration(''); setPhone(user.phoneNumber || ''); setAvatarUrl(user.avatarStoragePath ? '' : user.avatar || ''); setAvatarStoragePath(user.avatarStoragePath || ''); setAvatarAsset(null); setSkills([...user.skills]); setInterests([...user.interests]);
     setGithub(user.githubUrl || ''); setLinkedin(user.linkedinUrl || ''); setPortfolio(user.portfolioUrl || ''); setEditing(true);
   };
   openEditorRef.current = openEditor;
@@ -423,6 +424,7 @@ export default function ProfileScreen() {
         <ProfileIdentityCard
           name={user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'}
           avatar={user.avatarStoragePath || user.avatar}
+          trustScoreAuthUserId={user.id}
           username={user.username ? `@${user.username}` : undefined}
           onUsernameLongPress={() => { if (!user.username) return; const value = `@${user.username}`; const share = () => Share.share({ message: value }).catch(() => undefined); if (typeof navigator !== 'undefined' && navigator.clipboard) void navigator.clipboard.writeText(value).catch(share); else void share(); }}
           onAddUsername={openEditor}
@@ -482,7 +484,8 @@ export default function ProfileScreen() {
           {usernameError ? <Text accessibilityRole="alert" style={{ color: Colors.error, fontSize: 11, marginTop: -5 }}>{usernameError}</Text> : null}
           <AcademicIdentityFields college={college} degree={degree} branch={branch} studyYear={year} graduationYear={gradYear} programDuration={programDuration} onChange={updateAcademicField}/>
           <Input label="Phone number (private)" value={phone} onChangeText={setPhone} keyboardType="phone-pad"/>
-          <SearchableMultiSelect label="Interests" values={normalizeSelections(interests.split(','))} suggestions={interestSuggestions} onChange={(values) => setInterests(values.join(', '))}/>
+          <ProfileTaxonomyPicker label="Skills" kind="skill" values={skills} branch={branch} onChange={setSkills}/>
+          <ProfileTaxonomyPicker label="Interests" kind="interest" values={interests} branch={branch} onChange={setInterests}/>
           <Input label="GitHub URL" value={github} onChangeText={setGithub} autoCapitalize="none"/>
           <Pressable accessibilityRole="link" accessibilityLabel="Open my GitHub profile" disabled={profileSaving} onPress={() => { if (validProfileUrl('github', github)) openLink('github', github); else appAlert('Check GitHub URL', 'Enter a valid GitHub profile URL first.'); }} style={{ minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 10, borderRadius: 9, backgroundColor: Colors.primarySubtle }}><Ionicons name="logo-github" size={16} color={Colors.primary}/><Text style={{ color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }}>Open my GitHub profile</Text><Ionicons name="open-outline" size={15} color={Colors.primary}/></Pressable>
           <Input label="LinkedIn URL" value={linkedin} onChangeText={setLinkedin} autoCapitalize="none"/>
