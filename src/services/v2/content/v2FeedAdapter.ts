@@ -60,7 +60,7 @@ export function toV2HomeEntry(item: V2FeedItem): HomeFeedEntry {
     title: content.title,
     content: content.description,
     visibility: content.visibility === 'private' ? 'private' : 'public',
-    author: { id: author.id, identity: { type: 'real', id: author.id }, name: author.name, avatar: author.avatar, college: author.college, role: author.branch },
+    author: { id: author.id, identity: { type: 'real', id: author.id }, name: author.name, username: author.username, avatar: author.avatar, college: author.college, role: author.branch },
     createdAt: content.published_at || content.created_at,
     createdAtTimestamp: Date.parse(content.published_at || content.created_at),
     tags: item.tags, skills: item.skills, links,
@@ -93,5 +93,5 @@ export function toV2HomeEntry(item: V2FeedItem): HomeFeedEntry {
     isSaved: item.bookmark,
     likesAvailable: false, commentsAvailable: false, savesAvailable: false,
   };
-  return { kind: 'post', id: content.id, createdAt: post.createdAt, data: post };
+  return { kind: 'post', id: content.id, createdAt: post.createdAt, recommendationReason: item.recommendationReason, data: post };
 }
