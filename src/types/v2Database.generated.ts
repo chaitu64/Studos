@@ -3819,6 +3819,39 @@ export type Database = {
         }
         Relationships: []
       }
+      grabcad_portfolio_cache: {
+        Row: {
+          analytics: Json
+          fetched_at: string
+          grabcad_username: string
+          profile_url: string
+          projects: Json
+          published: boolean
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          analytics?: Json
+          fetched_at?: string
+          grabcad_username: string
+          profile_url: string
+          projects?: Json
+          published?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          analytics?: Json
+          fetched_at?: string
+          grabcad_username?: string
+          profile_url?: string
+          projects?: Json
+          published?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       work_completions: {
         Row: {
           confirmed_a_at: string | null
@@ -4284,6 +4317,14 @@ export type Database = {
       recommend_contents_v1: {
         Args: { p_surface: string; p_kind: string | null; p_limit: number; p_offset: number; p_personalized: boolean }
         Returns: { content_id: string; content_type: string; rank_score: number; reason: string | null }[]
+      }
+      grabcad_snapshot: {
+        Args: { p_user_id: string }
+        Returns: Json
+      }
+      grabcad_publish: {
+        Args: { p_published: boolean }
+        Returns: boolean
       }
       accept_problem_solution: {
         Args: { p_problem_id: string; p_solution_id: string }
