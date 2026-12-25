@@ -95,16 +95,9 @@ export default function WelcomeScreen() {
               variant="primary"
               icon={<Ionicons name="arrow-forward" size={18} color={Colors.textOnPrimary} />}
               iconPosition="right"
-              onPress={() => router.push('/signup')}
-            />
-            <Button
-              title="Log in"
-              size="lg"
-              variant="white"
               onPress={() => router.push('/login')}
             />
           </View>
-          <Text style={styles.footerCaption}>STUDOS · For students, by students</Text>
         </FadeInSlide>
       </ScrollView>
     </SafeAreaView>
@@ -251,11 +244,4 @@ const styles = StyleSheet.create({
   pillarTitle: { color: Colors.textPrimary, fontSize: Typography.subhead, fontWeight: '600' },
   pillarDetail: { color: Colors.textMuted, fontSize: Typography.caption, lineHeight: 18 },
   actions: { gap: 10, paddingTop: 4 },
-  footerCaption: {
-    marginTop: 14,
-    textAlign: 'center',
-    color: Colors.textSubtle,
-    fontSize: 11,
-    letterSpacing: 0.4,
-  },
 });

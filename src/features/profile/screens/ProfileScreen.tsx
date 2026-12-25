@@ -40,6 +40,7 @@ import { subscribeV2InteractionInvalidations } from '@/hooks/v2/useV2Interaction
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
 import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
 import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
+import { ProfileIdentityCard } from '@/features/profile/components/ProfileIdentityCard';
 import { uploadProfileAvatar } from '@/services/shared/profiles/profileMediaService';
 import { V2_PROFILE_DATABASE_WRITES_APPROVED } from '@/services/v2/core/v2WriteAuthority';
 import { studentProfileRoute } from '@/services/shared/profiles/studentIdentity';
@@ -408,39 +409,8 @@ export default function ProfileScreen() {
     <ScrollView ref={scrollRef} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void Promise.all([loadPortfolio(), section === 'saved' ? loadSaved() : Promise.resolve(), section === 'contributions' && activeFilter === 'My PDFs' ? loadOwnedPdfs() : Promise.resolve()]); }} tintColor={Colors.primary} colors={[Colors.primary]}/> }>
       {dataErrors.profile ? <View accessibilityRole="alert" style={styles.profileLoadError}><Text style={styles.error}>{dataErrors.profile}</Text><ScalePressable accessibilityRole="button" onPress={() => void refreshAll()}><Text style={styles.profileRetry}>Retry</Text></ScalePressable></View> : null}
       <View style={styles.topbar}><Text style={styles.topbarTitle}>Profile</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings' as never)} style={styles.settingsButton}><Ionicons name="settings-outline" size={19} color={Colors.textPrimary}/></ScalePressable></View>
-      <FadeInSlide style={styles.identityPanel}>
-        <View style={styles.profileBanner}>
-          <View style={styles.bannerCurveOne}/><View style={styles.bannerCurveTwo}/>
-          <Text style={styles.bannerLabel}>STUDENT PROFILE</Text>
-        </View>
-        <View style={[styles.identityTop, isDesktop && styles.identityTopDesktop]}>
-          {!isDesktop ? <View style={styles.avatarFrame}><Avatar uri={user.avatarStoragePath || user.avatar} name={user.name} size={72}/></View> : null}
-          <View style={styles.profileActions}>
-            <ScalePressable accessibilityRole="button" accessibilityLabel="Edit profile" onPress={openEditor} style={styles.iconAction}><Ionicons name="pencil-outline" size={17} color={Colors.textPrimary}/></ScalePressable>
-            <ScalePressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} style={styles.iconAction}><Ionicons name="share-outline" size={17} color={Colors.textPrimary}/></ScalePressable>
-          </View>
-        </View>
-        <View style={[styles.identityBody, isDesktop && styles.identityBodyDesktop]}>
-        <View style={[styles.profileIdentity, isDesktop && styles.profileIdentityDesktop]}>
-          <View style={styles.nameLine}>
-            <Text style={styles.name}>{user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'}</Text>
-            {!isDesktop && user.gradYear ? <View style={styles.classBadgeSuperscript}><Text style={styles.classBadgeText}>CLASS OF {user.gradYear}</Text></View> : null}
-          </View>
-          <Text style={styles.username}>{user.email ? `@${user.email.split('@')[0]}` : '@student'}</Text>
-          {user.shortBio?.trim() ? <Text style={styles.bio} numberOfLines={2}>{user.shortBio.trim()}</Text> : null}
-          <View style={!isDesktop && styles.mobileAcademicRow}>
-            {user.college ? <View style={[styles.detailRow, !isDesktop && styles.mobileAcademicItem]}><Ionicons name="school-outline" size={15} color={Colors.textMuted}/><Text style={styles.detailText} numberOfLines={1}>{formatInstitutionName(user.college)}</Text>{isDesktop && user.gradYear ? <View style={styles.classBadge}><Text style={styles.classBadgeText}>CLASS OF {user.gradYear}</Text></View> : null}</View> : null}
-            {user.branch ? <View style={[styles.detailRow, !isDesktop && styles.mobileAcademicItem]}><Ionicons name="book-outline" size={15} color={Colors.textMuted}/><Text style={styles.detailText} numberOfLines={1}>{formatBranchForDisplay(user.branch)}</Text></View> : null}
-          </View>
-          {user.openToTeams ? <View style={styles.teamBadge}><Ionicons name="people-outline" size={13} color={Colors.accentGreen}/><Text style={styles.teamBadgeText}>Open to Teams</Text></View> : null}
-        </View>
-        {isDesktop ? <View style={styles.desktopAvatarFrame}><Avatar uri={user.avatarStoragePath || user.avatar} name={user.name} size={104}/></View> : null}
-        </View>
-        <View accessibilityLabel="Profile statistics" style={styles.statistics}>
-          <ScalePressable accessibilityRole="button" accessibilityLabel={`${postCount ?? 'Posts'} posts`} onPress={() => { setSection('contributions'); setActiveFilter('All'); }} style={[styles.stat, styles.statDivider]}><Text style={styles.statNumber}>{postCount ?? 'â€”'}</Text><Text style={styles.statLabel}>Posts</Text></ScalePressable>
-          <ScalePressable accessibilityRole="button" accessibilityLabel={`${followState?.followerCount ?? 'Followers'} followers`} onPress={() => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'followers' } } as never)} style={[styles.stat, styles.statDivider]}><Text style={styles.statNumber}>{followState?.followerCount ?? 'â€”'}</Text><Text style={styles.statLabel}>Followers</Text></ScalePressable>
-          <ScalePressable accessibilityRole="button" accessibilityLabel={`${followState?.followingCount ?? 'Following'} following`} onPress={() => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'following' } } as never)} style={styles.stat}><Text style={styles.statNumber}>{followState?.followingCount ?? 'â€”'}</Text><Text style={styles.statLabel}>Following</Text></ScalePressable>
-        </View>
+      <FadeInSlide>
+        <ProfileIdentityCard name={user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'} avatar={user.avatarStoragePath || user.avatar} username={user.email ? `@${user.email.split('@')[0]}` : '@student'} bio={user.shortBio?.trim()} college={formatInstitutionName(user.college)} branch={formatBranchForDisplay(user.branch)} degree={user.degree} gradYear={user.gradYear} openToTeams={user.openToTeams} actions={[{ label: 'Edit profile', icon: 'pencil-outline', onPress: openEditor }, { label: 'Share profile', icon: 'share-outline', onPress: () => void shareProfile() }]} stats={[{ label: 'Posts', value: postCount ?? '—', onPress: () => { setSection('contributions'); setActiveFilter('All'); } }, { label: 'Followers', value: followState?.followerCount ?? '—', onPress: () => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'followers' } } as never) }, { label: 'Following', value: followState?.followingCount ?? '—', onPress: () => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'following' } } as never) }]}/>
       </FadeInSlide>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs} accessibilityLabel="Profile sections">{(['portfolio', 'experience', 'contributions', 'saved'] as const).map((tab) => <ScalePressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => { setSection(tab); if (tab === 'portfolio' || tab === 'experience') setMountedProfileTabs(previous => new Set(previous).add(tab)); }} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'document-text-outline' : tab === 'experience' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : 'bookmark-outline'} size={15} color={section === tab ? Colors.textPrimary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : tab === 'contributions' ? 'Contributions' : 'Saved'}</Text></ScalePressable>)}</ScrollView>
       {mountedProfileTabs.has('portfolio') ? <View style={{ display: section === 'portfolio' ? 'flex' : 'none' }}><PortfolioTab user={user} ownerId={authenticatedId} onEditGithub={openEditor} onEditProfile={openEditor}/></View> : null}
