@@ -26,11 +26,11 @@ import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import type { V2ProfileContentType } from '@/services/v2/profile/v2ProfileRepository';
 import { PortfolioTab } from '@/features/profile/components/PortfolioTab';
 import { ExperienceTab } from '@/features/profile/components/ExperienceTab';
+import { ProfileIdentityCard } from '@/features/profile/components/ProfileIdentityCard';
 import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import { appAlert } from '@/utils/appAlert';
-import { formatBranchForDisplay } from '@/utils/academicDisplay';
 
 const contributionFilters = ['All', 'Ideas', 'Stories', 'Achievements', 'Projects', 'Problems', 'Polls', 'Help Requests', 'Services', 'Team Openings', 'PDFs'];
 const portfolioKey = (filter: string) => filter === 'PDFs' ? 'Resources' : filter === 'Stories' ? 'Posts' : filter === 'Projects' ? 'Builds' : filter === 'Help Requests' ? 'Help Needed' : filter === 'Team Openings' ? 'Teams' : filter;
@@ -281,7 +281,6 @@ export default function StudentPortfolioScreen() {
     { kind: 'linkedin' as const, label: 'LinkedIn', value: profile.linkedinUrl, icon: 'logo-linkedin' as const },
     { kind: 'portfolio' as const, label: 'Portfolio', value: profile.portfolioUrl, icon: 'globe-outline' as const },
   ].filter((link) => link.value && validProfileUrl(link.kind, link.value));
-  const academics = [formatBranchForDisplay(profile.branch), profile.college, profile.degree, profile.studyYear && `Year ${profile.studyYear}`, profile.gradYear && `Class of ${profile.gradYear}`].filter((value): value is string => Boolean(value?.trim()));
   const tabsToShow = contributionFilters;
   const errorKey = activeTab === 'All' ? '' : portfolioKey(activeTab);
   const currentError = activeTab === 'All' ? Object.entries(data.sectionErrors)[0] : data.sectionErrors[errorKey] ? [errorKey, data.sectionErrors[errorKey]] : undefined;
@@ -294,26 +293,10 @@ export default function StudentPortfolioScreen() {
     >
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to students" onPress={() => safeBack()} hitSlop={10} style={styles.backButton}><Ionicons name="chevron-back" size={20} color={Colors.textPrimary}/><Text style={styles.backText}>Students</Text></Pressable>
-        <View style={styles.brandActions}><Text style={styles.brand}>STUDOS</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile' as never)} style={styles.editButton}><Text style={styles.editText}>Edit profile</Text></Pressable> : type === 'real' ? <><Pressable accessibilityRole="button" accessibilityLabel="Share profile" onPress={() => void shareProfile()} hitSlop={8}><Ionicons name="share-outline" size={19} color={Colors.textPrimary}/></Pressable><Pressable accessibilityRole="button" accessibilityLabel="More student actions" onPress={showStudentActions} hitSlop={8}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textPrimary}/></Pressable></> : null}</View>
+        <View style={styles.brandActions}><Text style={styles.brand}>STUDOS</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile' as never)} style={styles.editButton}><Text style={styles.editText}>Edit profile</Text></Pressable> : type === 'real' ? <><Pressable accessibilityRole="button" accessibilityLabel="More student actions" onPress={showStudentActions} hitSlop={8}><Ionicons name="ellipsis-horizontal" size={20} color={Colors.textPrimary}/></Pressable></> : null}</View>
       </View>
 
-      <View style={styles.hero}>
-        <Avatar uri={profile.avatar} name={profile.name} size={68}/>
-        <View style={styles.identity}>
-          <Text style={styles.name} numberOfLines={2}>{profile.name}</Text>
-          {academics.length ? <Text style={styles.academic}>{academics.join(' · ')}</Text> : null}
-          {profile.openToTeams ? <View style={styles.teamBadge}><Ionicons name="people-outline" size={13} color={Colors.primary}/><Text style={styles.teamBadgeText}>Open to Teams</Text></View> : null}
-          {!isSelf && type === 'real' ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 2 }}><Pressable accessibilityRole="button" accessibilityLabel={following ? 'Unfollow student' : 'Follow student'} accessibilityState={{ disabled: followBusy, checked: following }} onPress={() => void toggleFollow()} disabled={followBusy} style={({ pressed }) => [styles.messageButton, following && { backgroundColor: Colors.primarySubtle }, pressed && styles.pressed]}><Ionicons name={following ? 'checkmark' : 'person-add-outline'} size={15} color={Colors.primary}/><Text style={styles.messageText}>{followBusy ? 'Updating…' : following ? 'Following' : 'Follow'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Message student" accessibilityState={{ disabled: messaging }} onPress={() => void messageStudent()} disabled={messaging} style={({ pressed }) => [styles.messageButton, pressed && styles.pressed]}><Ionicons name="chatbubble-ellipses-outline" size={15} color={Colors.primary}/><Text style={styles.messageText}>{messaging ? 'Opening…' : 'Message'}</Text></Pressable></View> : null}
-        </View>
-      </View>
-
-      <View style={styles.statsGrid} accessibilityLabel="Profile statistics">
-        {profileStats.map((stat) => <Pressable key={stat.label} accessibilityRole="button" accessibilityLabel={`${stat.value} ${stat.label}`} onPress={stat.onPress} style={styles.statCard}>
-          <View style={styles.statIcon}><Ionicons name={stat.icon} size={16} color={Colors.primary}/></View>
-          <View style={styles.statCopy}><Text style={styles.statValue}>{stat.value}</Text><Text style={styles.statLabel}>{stat.label}</Text></View>
-        </Pressable>)}
-      </View>
-
+      <ProfileIdentityCard name={profile.name} avatar={profile.avatar} username={profile.email ? `@${profile.email.split('@')[0]}` : undefined} bio={profile.shortBio} college={profile.college} branch={formatBranchForDisplay(profile.branch)} degree={profile.degree} gradYear={profile.gradYear} openToTeams={profile.openToTeams} visitorLayout={!isSelf} actions={!isSelf && type === 'real' ? [{ label: following ? 'Unfollow student' : 'Follow student', icon: following ? 'checkmark' : 'person-add-outline', title: following ? 'Unfollow' : 'Follow', onPress: () => void toggleFollow(), disabled: followBusy }, { label: 'Message student', icon: 'chatbubble-ellipses-outline', title: 'Message', onPress: () => void messageStudent(), disabled: messaging }, { label: 'Share profile', icon: 'share-outline', title: 'Share', onPress: () => void shareProfile() }] : isSelf ? [{ label: 'Edit profile', icon: 'pencil-outline', onPress: () => router.push('/(tabs)/profile' as never) }, { label: 'Share profile', icon: 'share-outline', onPress: () => void shareProfile() }] : []} stats={profileStats}/>
       {socials.length ? <View style={styles.socials}>{socials.map(({ kind, label, value, icon }) => <Pressable key={kind} accessibilityRole="link" accessibilityLabel={`Open ${label}`} onPress={() => openLink(kind, value)} style={({ pressed }) => [styles.social, pressed && styles.pressed]}><Ionicons name={icon} size={16} color={Colors.textSecondary}/><Text style={styles.socialText}>{label}</Text><Ionicons name="arrow-up-outline" size={12} color={Colors.textMuted}/></Pressable>)}</View> : null}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs}>{(['portfolio', 'experience', 'contributions'] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => setSection(tab)} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'stats-chart-outline' : tab === 'experience' ? 'briefcase-outline' : 'albums-outline'} size={15} color={section === tab ? Colors.primary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : 'Contributions'}</Text></Pressable>)}</ScrollView>
