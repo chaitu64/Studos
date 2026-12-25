@@ -3,8 +3,8 @@ import { backendApiUrl } from '@/services/shared/backendApi';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 
 export type PortfolioDetails = { background: string | null; strengths: string[]; career_goals: string | null; career_interests: string[]; preferred_roles: string[]; cgpa: number | null; cgpa_scale: number; cgpa_public: boolean; education_notes: string | null };
-export type FeaturedPortfolioProject = { id: string; source_type: string; title: string; summary: string | null; role_title: string | null; technologies: string[]; project_url: string | null; demo_url: string | null; visibility: string; position: number };
-export type FeaturedProjectInput = { title: string; summary?: string; role_title?: string; technologies?: string[]; project_url?: string; demo_url?: string; visibility?: 'private' | 'public' };
+export type FeaturedPortfolioProject = { id: string; source_type: string; github_repository_id?: number | null; github_repository_full_name?: string | null; title: string; summary: string | null; role_title: string | null; technologies: string[]; project_url: string | null; demo_url: string | null; visibility: string; position: number };
+export type FeaturedProjectInput = { title: string; summary?: string; role_title?: string; technologies?: string[]; project_url?: string; demo_url?: string; visibility?: 'private' | 'public'; source_type?: 'manual' | 'github'; github_repository_id?: number; github_repository_full_name?: string };
 type PortfolioResponse = { details: PortfolioDetails | null; projects: FeaturedPortfolioProject[] };
 
 async function backendWrite<T>(path: string, method: 'PATCH' | 'POST', body: unknown): Promise<T> {
@@ -79,7 +79,7 @@ export async function createOwnerPortfolioProject(ownerId: string, project: Feat
   await assertOwner(ownerId);
   await backendWrite<{ saved: boolean }>('/portfolio/projects', 'POST', {
     ...project,
-    source_type: 'manual',
+    source_type: project.source_type || 'manual',
     technologies: project.technologies || [],
   });
 }
