@@ -174,7 +174,7 @@ export default function OnboardingRoute() {
     }
     setBusy(true); setError('');
     try {
-      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset) : avatarStoragePath;
+      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset, session?.user) : avatarStoragePath;
       await updateProfile({
         name: [fields.first.trim(), fields.middle.trim(), fields.last.trim()].filter(Boolean).join(' '),
         givenName: fields.first.trim(), middleName: fields.middle.trim(), familyName: fields.last.trim(),

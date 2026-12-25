@@ -12,6 +12,7 @@ export type ProjectStage = 'Concept' | 'Research' | 'Prototype' | 'MVP' | 'Launc
 export interface UserProfile {
   id: string;
   name: string;
+  username?: string;
   givenName?: string;
   middleName?: string;
   familyName?: string;

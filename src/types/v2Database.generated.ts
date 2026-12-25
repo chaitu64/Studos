@@ -2578,6 +2578,7 @@ export type Database = {
           skills: string[] | null
           study_year: string | null
           updated_at: string
+          username: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2603,6 +2604,7 @@ export type Database = {
           skills?: string[] | null
           study_year?: string | null
           updated_at?: string
+          username?: string | null
         }
         Update: {
           auth_user_id?: string
@@ -2627,6 +2629,7 @@ export type Database = {
           skills?: string[] | null
           study_year?: string | null
           updated_at?: string
+          username?: string | null
         }
         Relationships: []
       }

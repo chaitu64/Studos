@@ -194,7 +194,7 @@ export const v2CollaborationRepository = {
   async applicantProfiles(userIds: string[]): Promise<PublicApplicantProfile[]> {
     const ids = [...new Set(userIds.filter((id) => uuid.test(id)))].slice(0, 100);
     if (!ids.length) return [];
-    const { data, error } = await v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch,study_year,skills').in('auth_user_id', ids);
+    const { data, error } = await v2ReadRepository.schema().from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,avatar_url,college,degree,branch,study_year,skills').in('auth_user_id', ids);
     if (error) throw error;
     return (data || []).map((profile) => ({
       authUserId: profile.auth_user_id,

@@ -13,6 +13,7 @@ import { V2ContentDraft, type V2CreateInput } from '@/services/v2/content/v2Cont
 import { studentServicesService } from '@/services/studentServicesService';
 import { getPollOptionsError, isValidPollSurveyUrl, normalizePollOptions, toPollCloseAt } from '@/components/poll/pollComposerUtils';
 import { notifyCreatedContent } from './createEvents';
+import { normalizeHashtagList } from '@/utils/hashtag';
 
 type CreateType = 'story' | 'achievement' | 'idea' | 'problem' | 'project' | 'help_request' | 'service' | 'poll';
 type TypeConfig = { id: CreateType; label: string; icon: keyof typeof Ionicons.glyphMap };
@@ -140,7 +141,7 @@ export default function CreateComposerScreen() {
     }
     if (type !== 'poll' && !body) throw new Error(`${copy.description} is required.`);
     if (type === 'poll' && (finalTitle.length < 5 || finalTitle.length > 180)) throw new Error('Poll questions must be between 5 and 180 characters.');
-    const tags = cleanList(tagsInput);
+    const tags = normalizeHashtagList(cleanList(tagsInput));
     const skills = cleanList(type === 'help_request' || type === 'service' ? value('skills') : skillsInput);
     const links = cleanList(linksInput);
     if (links.some((link) => !/^https:\/\/[^\s]+$/i.test(link))) throw new Error('Use complete HTTPS links for attachments.');
