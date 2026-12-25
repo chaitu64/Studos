@@ -27,10 +27,60 @@ const PAGE_SIZE = 24;
 type Filters = { subject?: string; college?: string; degree?: string; studyYear?: number; semester?: string; category?: string };
 type FilterDraft = { studyYear: string; semester: string; subject: string; college: string; branch: string };
 const EMPTY_DRAFT: FilterDraft = { studyYear: '', semester: '', subject: '', college: '', branch: '' };
+type LibraryRow =
+  | { kind: 'branch'; key: string; label: string }
+  | { kind: 'year'; key: string; label: string }
+  | { kind: 'semester'; key: string; label: string }
+  | { kind: 'resource'; key: string; resource: StudyResource };
+
+const cleanGroupValue = (value: string | number | undefined) => String(value ?? '').trim() || 'Unspecified';
+
+function numericPart(value: string) {
+  const match = value.match(/\d+/);
+  return match ? Number(match[0]) : Number.POSITIVE_INFINITY;
+}
+
+function sortGroupValues(left: string, right: string) {
+  const leftNumber = numericPart(left);
+  const rightNumber = numericPart(right);
+  if (leftNumber !== rightNumber) return leftNumber - rightNumber;
+  return left.localeCompare(right, undefined, { sensitivity: 'base', numeric: true });
+}
+
+function buildGroupedRows(resources: StudyResource[]): LibraryRow[] {
+  const branches = new Map<string, Map<string, Map<string, StudyResource[]>>>();
+  resources.forEach((resource) => {
+    const branch = cleanGroupValue(resource.degree);
+    const year = cleanGroupValue(resource.studyYear);
+    const semester = cleanGroupValue(resource.semester);
+    const years = branches.get(branch) || new Map<string, Map<string, StudyResource[]>>();
+    const semesters = years.get(year) || new Map<string, StudyResource[]>();
+    const rows = semesters.get(semester) || [];
+    rows.push(resource);
+    semesters.set(semester, rows);
+    years.set(year, semesters);
+    branches.set(branch, years);
+  });
+
+  const grouped: LibraryRow[] = [];
+  [...branches.keys()].sort(sortGroupValues).forEach((branch) => {
+    grouped.push({ kind: 'branch', key: `branch:${branch}`, label: branch === 'Unspecified' ? 'Branch not specified' : branch });
+    const years = branches.get(branch) as Map<string, Map<string, StudyResource[]>>;
+    [...years.keys()].sort(sortGroupValues).forEach((year) => {
+      grouped.push({ kind: 'year', key: `branch:${branch}:year:${year}`, label: year === 'Unspecified' ? 'Year not specified' : `Year ${year.replace(/^year\s*/i, '')}` });
+      const semesters = years.get(year) as Map<string, StudyResource[]>;
+      [...semesters.keys()].sort(sortGroupValues).forEach((semester) => {
+        grouped.push({ kind: 'semester', key: `branch:${branch}:year:${year}:semester:${semester}`, label: semester === 'Unspecified' ? 'Semester not specified' : `Semester ${semester.replace(/^(semester|sem)\s*/i, '')}` });
+        (semesters.get(semester) as StudyResource[]).forEach((resource) => grouped.push({ kind: 'resource', key: `resource:${resource.id}`, resource }));
+      });
+    });
+  });
+  return grouped;
+}
 
 export default function AcademicLibraryScreen() {
   const v2StudyHub = isV2Enabled('V2_ACADEMIC_RESOURCES');
-  const listRef = useRef<FlatList<StudyResource>>(null);
+  const listRef = useRef<FlatList<LibraryRow>>(null);
   useScrollToTop(listRef); // tapping the Study tab while on Study scrolls back to the top
   const { session } = useAuth();
   const { user } = useApp();
@@ -61,6 +111,7 @@ export default function AcademicLibraryScreen() {
   const [successNotice, setSuccessNotice] = useState('');
   const [recommendationReasons, setRecommendationReasons] = useState<Record<string, string>>({});
   const [recommendationMode, setRecommendationMode] = useState(false);
+  const groupedRows = useMemo(() => buildGroupedRows(items), [items]);
 
   useEffect(() => {
     const sharedId = Array.isArray(routeParams.sharedResource) ? routeParams.sharedResource[0] : routeParams.sharedResource;
@@ -256,18 +307,22 @@ export default function AcademicLibraryScreen() {
     </View>
   );
 
-  const keyExtractor = useCallback((item: StudyResource) => item.id, []);
+  const keyExtractor = useCallback((item: LibraryRow) => item.key, []);
   const renderResourceItem = useCallback(
-    ({ item, index }: { item: StudyResource; index: number }) => {
-      const card = <View>{recommendationReasons[item.id] ? <Text style={{ color: Colors.textMuted, fontSize: 10, marginBottom: 3, marginLeft: 4 }}>{recommendationReasons[item.id]}</Text> : null}<ResourceCard
-        compact
-        feedRow
-        resource={item}
-        onOpen={() => router.push(resourceReaderRoute(item))}
-        onBookmark={() => { void toggleBookmark(item); }}
-        onEdit={!v2StudyHub && item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined}
-        onDelete={!v2StudyHub && item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined}
-      /></View>;
+      ({ item, index }: { item: LibraryRow; index: number }) => {
+        if (item.kind === 'branch') return <View style={[styles.groupHeader, styles.branchHeader]}><Text style={styles.branchHeaderText}>{item.label}</Text></View>;
+        if (item.kind === 'year') return <View style={[styles.groupHeader, styles.yearHeader]}><Text style={styles.yearHeaderText}>{item.label}</Text></View>;
+        if (item.kind === 'semester') return <View style={[styles.groupHeader, styles.semesterHeader]}><Text style={styles.semesterHeaderText}>{item.label}</Text></View>;
+        const resource = item.resource;
+        const card = <View>{recommendationReasons[resource.id] ? <Text style={{ color: Colors.textMuted, fontSize: 10, marginBottom: 3, marginLeft: 4 }}>{recommendationReasons[resource.id]}</Text> : null}<ResourceCard
+          compact
+          feedRow
+          resource={resource}
+          onOpen={() => router.push(resourceReaderRoute(resource))}
+          onBookmark={() => { void toggleBookmark(resource); }}
+          onEdit={!v2StudyHub && resource.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: resource.id } } as never) : undefined}
+          onDelete={!v2StudyHub && resource.uploader.id === session?.user.id ? () => confirmDelete(resource) : undefined}
+        /></View>;
       // Only the first screenful animates in, so long lists stay cheap.
       return index < 6 ? <FadeInSlide delay={index * 45} distance={10}>{card}</FadeInSlide> : card;
     },
@@ -278,7 +333,7 @@ export default function AcademicLibraryScreen() {
     <Header hideGreeting searchPosition="right" />
     <FlatList
       ref={listRef}
-      data={items}
+      data={groupedRows}
       keyExtractor={keyExtractor}
       renderItem={renderResourceItem}
       initialNumToRender={6}
@@ -347,6 +402,13 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   content: { paddingHorizontal: 12, paddingBottom: 112 },
   listHeader: { width: '100%', maxWidth: 816, alignSelf: 'center', paddingHorizontal: 4 },
+  groupHeader: { width: '100%', maxWidth: 816, alignSelf: 'center' },
+  branchHeader: { marginTop: 18, marginBottom: 5, paddingHorizontal: 14, paddingVertical: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle, borderWidth: 1, borderColor: Colors.primaryBorder },
+  branchHeaderText: { color: Colors.primary, fontSize: 16, fontWeight: Typography.bold },
+  yearHeader: { marginTop: 9, marginBottom: 3, paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  yearHeaderText: { color: Colors.textPrimary, fontSize: 14, fontWeight: Typography.semiBold },
+  semesterHeader: { marginTop: 5, marginBottom: 2, paddingHorizontal: 12, paddingVertical: 6 },
+  semesterHeaderText: { color: Colors.textSecondary, fontSize: 12, fontWeight: Typography.semiBold },
   toolbar: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, marginBottom: 8 },
   categoryScroll: { flex: 1, minWidth: 0 },
   successNotice: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 8, paddingHorizontal: 11, borderRadius: BorderRadius.md, backgroundColor: Colors.primarySubtle },

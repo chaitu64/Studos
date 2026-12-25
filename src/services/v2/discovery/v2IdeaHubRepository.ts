@@ -183,7 +183,7 @@ export const v2IdeaHubRepository = {
     const last = contents[contents.length - 1];
     return { items, total: count || 0, hasMore: options.cursor ? hasCursorMore : offset + items.length < (count || 0), nextCursor: last?.published_at ? { publishedAt: last.published_at, id: last.id } : null, interactionErrors: [] };
   },
-  async discover(options: { search?: string; category?: string; cursor?: IdeaCursor | null; limit?: number } = {}): Promise<IdeaPage> {
+  async discover(options: { search?: string; category?: string; ideaIds?: string[]; cursor?: IdeaCursor | null; limit?: number } = {}): Promise<IdeaPage> {
     const { data: { user }, error } = await requireSupabase().auth.getUser();
     if (error) throw error;
     if (!user) throw new Error('Sign in to discover ideas.');
