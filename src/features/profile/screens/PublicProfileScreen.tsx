@@ -30,7 +30,6 @@ import { ProfileIdentityCard } from '@/features/profile/components/ProfileIdenti
 import { v2FollowService, type FollowState } from '@/services/v2/profile/v2FollowService';
 import { v2ProfileManagementRepository } from '@/services/v2/profile/v2ProfileManagementRepository';
 import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
-import { formatBranchForDisplay } from '@/utils/academicDisplay';
 import { appAlert } from '@/utils/appAlert';
 import { formatBranchForDisplay } from '@/utils/academicDisplay';
 
