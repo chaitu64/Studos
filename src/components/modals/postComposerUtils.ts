@@ -1,5 +1,7 @@
+import { normalizeHashtag } from '@/utils/hashtag';
+
 export function normalizePostTag(value: string) {
-  return value.trim().replace(/^#/, '').trim();
+  return normalizeHashtag(value);
 }
 
 export function appendUniqueChips(

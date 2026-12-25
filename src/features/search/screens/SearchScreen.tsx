@@ -27,6 +27,8 @@ import { subscribeStudyResourceChanges } from '@/services/shared/events/studyRes
 import { visibleSearchResultCount } from '@/utils/globalSearch';
 import { v2ProfileHistoryService } from '@/services/v2/profile/v2ProfileHistoryService';
 import { resourceReaderRoute } from '@/navigation/resourceReader';
+import { HashtagText } from '@/components/ui/HashtagText';
+import { normalizeHashtag, normalizeHashtagList } from '@/utils/hashtag';
 
 const SEARCH_TABS = ['All', 'Students', 'Ideas', 'Problems', 'Help requests', 'Openings', 'Services', 'Study resources', 'Posts', 'Teams', 'Rooms'];
 
@@ -55,8 +57,8 @@ function SearchResultRow({ title, subtitle, onPress, avatar, icon, metadata }: S
         </View>
       )}
       <View style={styles.resultInfo}>
-        <Text style={styles.resultName} numberOfLines={2}>{title}</Text>
-        {subtitle ? <Text style={styles.resultSub} numberOfLines={2}>{subtitle}</Text> : null}
+        <HashtagText style={styles.resultName} numberOfLines={2}>{title}</HashtagText>
+        {subtitle ? <HashtagText style={styles.resultSub} numberOfLines={2}>{subtitle}</HashtagText> : null}
       </View>
       {metadata ? <Text style={styles.resultMeta} numberOfLines={1}>{metadata}</Text> : null}
       <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
@@ -135,6 +137,7 @@ export default function GlobalSearchScreen() {
   const sharedSources = useRef<{ reload: number; lists: Promise<PromiseSettledResult<unknown>[]> } | null>(null);
 
   const q = query.trim().toLowerCase();
+  const hashtagQuery = query.trim().startsWith('#') ? normalizeHashtag(query).toLowerCase() : '';
 
   useEffect(() => subscribeStudyResourceChanges(() => {
     setLoadError('');
@@ -208,7 +211,11 @@ export default function GlobalSearchScreen() {
       i.category.toLowerCase().includes(q)
   );
 
-  const matchedPosts = communityPosts.filter((post) => `${post.title} ${post.content} ${post.author.name} ${post.category || ''} ${(post.tags || []).join(' ')}`.toLowerCase().includes(q));
+  const matchedPosts = communityPosts.filter((post) => {
+    const tags = normalizeHashtagList(post.tags || []);
+    if (hashtagQuery) return tags.some((tag) => tag.toLowerCase() === hashtagQuery);
+    return `${post.title} ${post.content} ${post.author.name} ${post.category || ''} ${tags.join(' ')}`.toLowerCase().includes(q);
+  });
 
   const matchedTeams = teams.filter(
     (t) =>

@@ -131,7 +131,7 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
       const { data: team, error: teamError } = await v2.from('teams').select('owner_id').eq('id', row.teamId).maybeSingle();
       if (teamError) throw teamError;
       const ids = [...new Set([...(membership || []).map((item: any) => item.user_id), team?.owner_id].filter(Boolean))];
-      const { data: profiles, error: profileError } = ids.length ? await v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch').in('auth_user_id', ids) : { data: [], error: null };
+      const { data: profiles, error: profileError } = ids.length ? await v2.from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,avatar_url,college,degree,branch').in('auth_user_id', ids) : { data: [], error: null };
       if (profileError) throw profileError;
       const byId = new Map((profiles || []).map((profile: any) => [profile.auth_user_id, profile]));
       const all = ids.map((id) => {

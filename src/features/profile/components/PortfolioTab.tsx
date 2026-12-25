@@ -61,10 +61,14 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [resumeAvailable, setResumeAvailable] = useState(false);
   const [resumeBusy, setResumeBusy] = useState(false);
+  const resumeOwnerId = profileUserId || ownerId;
+  const resumePath = resumeOwnerId ? `${resumeOwnerId}/profile-private/resume.pdf` : '';
   const load = useCallback(async () => {
     if (!isOwner && mode === 'public' && profileUserId) {
       setLoading(true); setLoadError('');
       try {
+        const { data: resumeUrl, error: resumeError } = await requireSupabase().storage.from('studos-media').createSignedUrl(`${profileUserId}/profile-private/resume.pdf`, 120);
+        setResumeAvailable(Boolean(resumeUrl?.signedUrl) && !resumeError);
         const data = await retryPortfolioRead('public portfolio', async () => {
           const result = await v2ReadRepository.schema().rpc('read_public_portfolio', { p_user_id: profileUserId });
           if (result.error) throw result.error;
@@ -103,9 +107,9 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   const hasBackground = Boolean(details.background || details.career_goals || details.strengths?.length);
   const roles = details.preferred_roles || [];
   const interests = Array.from(new Set([...(details.career_interests || []), ...((user.interests || []).map((interest) => interest.trim()).filter(Boolean))]));
-  const resumePath = `${ownerId}/profile-private/resume.pdf`;
   const pickResume = async () => {
     try {
+      if (!isOwner || !resumePath) throw new Error('Only the profile owner can upload a resume.');
       const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
       if (result.canceled) return;
       const asset = result.assets[0];
@@ -117,20 +121,21 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
       const { error } = await requireSupabase().storage.from('studos-media').upload(resumePath, file, { contentType: 'application/pdf', upsert: true });
       if (error) throw error;
       setResumeAvailable(true);
-      appAlert('Resume saved', 'Your resume is stored privately and is only available to you.');
+      appAlert('Resume saved', 'Your resume is now available from your public profile.');
     } catch (cause) { appAlert('Resume not uploaded', portfolioActionError(cause)); }
     finally { setResumeBusy(false); }
   };
   const downloadResume = async () => {
     setResumeBusy(true);
     try {
+      if (!resumePath) throw new Error('The resume owner could not be identified.');
       const { data, error } = await requireSupabase().storage.from('studos-media').createSignedUrl(resumePath, 120);
       if (error || !data?.signedUrl) throw error || new Error('A private download link could not be created.');
       await Linking.openURL(data.signedUrl);
     } catch (cause) { appAlert('Resume unavailable', portfolioActionError(cause)); }
     finally { setResumeBusy(false); }
   };
-  const removeResume = () => appAlert('Remove resume?', 'This permanently removes your private resume file.', [
+  const removeResume = () => appAlert('Remove resume?', 'This removes the resume from your public profile.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: () => { void (async () => {
       setResumeBusy(true);
@@ -169,7 +174,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     })(); } },
   ]);
 
-  if (!loading && !loadError && mode === 'public' && publicPortfolioAvailable === false) return <View style={styles.root}><Text style={styles.muted}>This student has not shared a public portfolio.</Text></View>;
+  if (!loading && !loadError && mode === 'public' && publicPortfolioAvailable === false && !resumeAvailable) return <View style={styles.root}><Text style={styles.muted}>This student has not shared a public portfolio.</Text></View>;
 
   return <View style={styles.root}>
     <View style={styles.pageHead}><View style={styles.pageCopy}><Text style={styles.pageTitle}>Portfolio</Text><Text style={styles.subtitle}>{isOwner ? 'Your background, work and career journey' : `${user.name}'s background, work and career journey`}</Text></View>{isOwner ? <Pressable accessibilityRole="button" onPress={() => setPicker(true)} style={styles.addButton}><Ionicons name="add" size={18} color={Colors.textOnPrimary}/><Text style={styles.addText}>Add</Text></Pressable> : null}</View>
@@ -177,8 +182,12 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
     {loadError ? <View accessibilityRole="alert" style={styles.loadError}><Text style={styles.notice}>{loadError}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={styles.actionText}>Retry</Text></Pressable></View> : null}
 
     {!loading && !loadError && isOwner ? <View style={styles.resumeRow}>
-      <Ionicons name="document-text-outline" size={17} color={Colors.primary}/><Text style={styles.resumeRowLabel}>{resumeAvailable ? 'Private resume' : 'Add private resume (PDF)'}</Text>
+      <Ionicons name="document-text-outline" size={17} color={Colors.primary}/><Text style={styles.resumeRowLabel}>{resumeAvailable ? 'Public resume' : 'Add resume (PDF)'}</Text>
       {resumeAvailable ? <><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void pickResume()}><Text style={styles.actionText}>{resumeBusy ? 'Saving…' : 'Replace'}</Text></Pressable><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void downloadResume()}><Text style={styles.actionText}>Download</Text></Pressable><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={removeResume}><Text style={styles.muted}>Remove</Text></Pressable></> : <Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void pickResume()}><Text style={styles.actionText}>{resumeBusy ? 'Saving…' : 'Upload'}</Text></Pressable>}
+    </View> : null}
+    {!loading && !loadError && mode === 'public' && resumeAvailable ? <View style={styles.resumeRow}>
+      <Ionicons name="document-text-outline" size={17} color={Colors.primary}/><Text style={styles.resumeRowLabel}>Resume</Text>
+      <Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void downloadResume()}><Text style={styles.actionText}>{resumeBusy ? 'Opening...' : 'View resume'}</Text></Pressable>
     </View> : null}
 
     {!loading && !loadError && (isOwner || hasBackground) ? <Section title="Background & Goals" onEdit={isOwner && hasBackground ? () => setForm('background') : undefined}>

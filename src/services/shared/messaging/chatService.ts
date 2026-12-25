@@ -94,7 +94,7 @@ export const chatService = {
     const { user, v2 } = await currentUser();
     const cleaned = query.trim().replace(/[%(),.*]/g, ' ').replace(/\s+/g, ' ').slice(0, 80);
     let request = v2.from('profiles')
-      .select('id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,avatar_url,onboarding_completed')
+      .select('id,auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,avatar_url,onboarding_completed')
       .neq('auth_user_id', user.id).eq('onboarding_completed', true);
     for (const term of cleaned.split(' ').filter(Boolean).slice(0, 5)) {
       const pattern = `%${term}%`;

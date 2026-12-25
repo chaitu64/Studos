@@ -327,7 +327,7 @@ export default function ProfileScreen() {
     try {
       if (gradYear && (!/^\d{4}$/.test(gradYear) || Number(gradYear) < 2000 || Number(gradYear) > 2200)) { appAlert('Check graduation year', 'Enter a valid four-digit year.'); return; }
       if (phone.trim() && !/^[+\d().\-\s]{7,20}$/.test(phone.trim())) { appAlert('Check phone number', 'Enter a valid phone number.'); return; }
-      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset) : avatarStoragePath;
+      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset, session?.user) : avatarStoragePath;
       const refreshed = await updateProfile({
         name: [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' '),
         givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
@@ -337,7 +337,12 @@ export default function ProfileScreen() {
       // Rehydrate all shared profile consumers after the owner profile write;
       // otherwise AppContext can replace the edited local state with its
       // previously loaded snapshot.
-      await refreshAll();
+      try {
+        await refreshAll(refreshed);
+        await loadPortfolio();
+      } catch (refreshError) {
+        if (__DEV__) console.warn('[STUDOS profile] post-save screen refresh failed', refreshError);
+      }
       setEditing(false);
       appAlert('Profile updated', refreshed.profileLinksAvailable === false ? 'Your profile details were saved. Professional links will save after migration 010 is deployed.' : 'Your portfolio information has been saved.');
     } catch (error) { appAlert('Could not update profile', error instanceof Error ? error.message : 'Please try again.'); }
@@ -410,7 +415,7 @@ export default function ProfileScreen() {
       {dataErrors.profile ? <View accessibilityRole="alert" style={styles.profileLoadError}><Text style={styles.error}>{dataErrors.profile}</Text><ScalePressable accessibilityRole="button" onPress={() => void refreshAll()}><Text style={styles.profileRetry}>Retry</Text></ScalePressable></View> : null}
       <View style={styles.topbar}><Text style={styles.topbarTitle}>Profile</Text><ScalePressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push('/settings' as never)} style={styles.settingsButton}><Ionicons name="settings-outline" size={19} color={Colors.textPrimary}/></ScalePressable></View>
       <FadeInSlide>
-        <ProfileIdentityCard name={user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'} avatar={user.avatarStoragePath || user.avatar} username={user.email ? `@${user.email.split('@')[0]}` : '@student'} bio={user.shortBio?.trim()} college={formatInstitutionName(user.college)} branch={formatBranchForDisplay(user.branch)} degree={user.degree} gradYear={user.gradYear} openToTeams={user.openToTeams} actions={[{ label: 'Edit profile', icon: 'pencil-outline', onPress: openEditor }, { label: 'Share profile', icon: 'share-outline', onPress: () => void shareProfile() }]} stats={[{ label: 'Posts', value: postCount ?? '...', onPress: () => { setSection('contributions'); setActiveFilter('All'); } }, { label: 'Followers', value: followState?.followerCount ?? '...', onPress: () => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'followers' } } as never) }, { label: 'Following', value: followState?.followingCount ?? '...', onPress: () => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'following' } } as never) }]}/>
+        <ProfileIdentityCard name={user.name && user.name !== 'Not provided' && user.name !== 'Student' ? user.name : 'Name not added'} avatar={user.avatarStoragePath || user.avatar} username={user.email ? `@${user.email.split('@')[0]}` : '@student'} bio={user.shortBio?.trim()} college={formatInstitutionName(user.college)} branch={formatBranchForDisplay(user.branch)} degree={user.degree} gradYear={user.gradYear} openToTeams={user.openToTeams} actions={[{ label: 'Edit profile', icon: 'pencil-outline', onPress: openEditor }, { label: 'Share profile', icon: 'share-outline', onPress: () => void shareProfile() }]} stats={[{ label: 'Posts', value: postCount ?? '—', onPress: () => { setSection('contributions'); setActiveFilter('All'); } }, { label: 'Followers', value: followState?.followerCount ?? '—', onPress: () => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'followers' } } as never) }, { label: 'Following', value: followState?.followingCount ?? '—', onPress: () => router.push({ pathname: '/profile/connections', params: { userId: authenticatedId, tab: 'following' } } as never) }]}/>
       </FadeInSlide>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sectionTabs} accessibilityLabel="Profile sections">{(['portfolio', 'experience', 'contributions', 'saved'] as const).map((tab) => <ScalePressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: section === tab }} onPress={() => { setSection(tab); if (tab === 'portfolio' || tab === 'experience') setMountedProfileTabs(previous => new Set(previous).add(tab)); }} style={[styles.sectionTab, section === tab && styles.sectionTabActive]}><Ionicons name={tab === 'portfolio' ? 'document-text-outline' : tab === 'experience' ? 'briefcase-outline' : tab === 'contributions' ? 'albums-outline' : 'bookmark-outline'} size={15} color={section === tab ? Colors.textPrimary : Colors.textMuted}/><Text style={[styles.sectionTabText, section === tab && styles.sectionTabTextActive]}>{tab === 'portfolio' ? 'Portfolio' : tab === 'experience' ? 'Experience' : tab === 'contributions' ? 'Contributions' : 'Saved'}</Text></ScalePressable>)}</ScrollView>
       {mountedProfileTabs.has('portfolio') ? <View style={{ display: section === 'portfolio' ? 'flex' : 'none' }}><PortfolioTab user={user} ownerId={authenticatedId} onEditGithub={openEditor} onEditProfile={openEditor}/></View> : null}

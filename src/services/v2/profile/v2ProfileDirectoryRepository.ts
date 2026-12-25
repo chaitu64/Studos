@@ -2,6 +2,7 @@ import { v2ReadRepository } from '../core/v2ReadRepository';
 
 export type V2DirectoryProfile = {
   id: string;
+  username?: string | null;
   auth_user_id: string;
   first_name: string | null;
   middle_name: string | null;
@@ -75,7 +76,7 @@ export const v2ProfileDirectoryRepository = {
     const safeLimit = Math.min(20, Math.max(1, Math.floor(limit)));
     const v2 = v2ReadRepository.schema();
     const [viewerResult, contentResult] = await Promise.all([
-      v2.from('profiles').select('skills,interests').eq('auth_user_id', excludeAuthId).maybeSingle(),
+      v2.from('profiles').select('username,skills,interests').eq('auth_user_id', excludeAuthId).maybeSingle(),
       v2.from('contents').select('id,title,description')
         .eq('author_id', excludeAuthId).eq('status', 'published').is('deleted_at', null).neq('visibility', 'private')
         .order('published_at', { ascending: false }).limit(30),

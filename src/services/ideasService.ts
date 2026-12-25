@@ -213,7 +213,7 @@ export async function requestIdeaCollaboration(id: string, message: string): Pro
 export async function getIdeaCollaborators(id: string): Promise<IdeaCollaborator[]> {
   const rows = await v2CollaborationRepository.confirmedCollaborators({ source: 'v2', id, contentType: 'idea' });
   if (!rows.length) return [];
-  const { data, error } = await v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,branch').in('auth_user_id', rows.map((row) => row.userId));
+  const { data, error } = await v2ReadRepository.schema().from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,avatar_url,branch').in('auth_user_id', rows.map((row) => row.userId));
   if (error) throw error;
   const profiles = new Map((data || []).map((row) => [row.auth_user_id, row]));
   return rows.flatMap((row) => { const profile = profiles.get(row.userId); return profile ? [{ id: row.userId, name: formatStudentName(profile), avatarUrl: profile.avatar_url || null, branch: profile.branch || null, skills: [], role: row.role, joinedAt: row.joinedAt || '' }] : []; });

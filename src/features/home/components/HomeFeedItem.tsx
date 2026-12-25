@@ -13,6 +13,8 @@ import { subscribeSavedContentChanges } from '@/services/shared/events/savedCont
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { appAlert } from '@/utils/appAlert';
+import { HashtagText } from '@/components/ui/HashtagText';
+import { hashtagLabel, normalizeHashtagList } from '@/utils/hashtag';
 
 export type HomeFeedEntry =
   | { kind: 'idea'; id: string; createdAt: string; recommendationReason?: string | null; data: StudentIdea }
@@ -118,8 +120,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
   const mediaWidth = Math.max(1, Math.min(width - 40, 788));
   const images = post?.images?.length ? post.images : idea?.images || [];
   const rawTags = idea?.tags || post?.tags || service?.skills || (entry.kind === 'problem' ? entry.data.tags : entry.kind === 'help' ? entry.data.skillsNeeded : []) || [];
-  const tagKeys = new Set<string>();
-  const tags = rawTags.filter((tag) => { const key = tag.trim().replace(/^#/, '').toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
+  const tags = normalizeHashtagList(rawTags);
   const isPrivate = idea?.visibility === 'private' || post?.visibility === 'private' || service?.visibility === 'private' || communityRecord?.visibility === 'private';
   const shareAction = onShare && !isPrivate
     ? <Action label="Share" icon="share-social-outline" showLabel onPress={onShare}/>
@@ -225,7 +226,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
       {entry.recommendationReason ? <Text style={{ color: Colors.textMuted, fontSize: 10, lineHeight: 14, marginBottom: 3 }}>{entry.recommendationReason}</Text> : null}
       {title ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${title}`} onPress={(event) => { stop(event); handleCardTap(); }} style={styles.titlePressable}>
-          <Text style={styles.title} numberOfLines={isDetail ? undefined : 1} ellipsizeMode="tail">{title}</Text>
+          <HashtagText style={styles.title} numberOfLines={isDetail ? undefined : 1} ellipsizeMode="tail">{title}</HashtagText>
         </Pressable>
       ) : null}
     </View>
@@ -236,7 +237,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
         importantForAccessibility="no-hide-descendants"
         style={styles.descriptionMeasure}
       >
-        <Text
+          <HashtagText
           style={styles.description}
           numberOfLines={4}
           onTextLayout={(event) => {
@@ -245,11 +246,11 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
               ? current
               : { text: description, lineCount });
           }}
-        >
+          >
           {description}
-        </Text>
+          </HashtagText>
       </View> : null}
-      <Text style={styles.description} numberOfLines={isDetail ? undefined : 3}>{description}</Text>
+      <HashtagText style={styles.description} numberOfLines={isDetail ? undefined : 3}>{description}</HashtagText>
       {longText ? <Pressable
         accessibilityRole="button"
         accessibilityLabel="See more"
@@ -269,7 +270,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
     </ScrollView> : null}
     {post?.type === 'poll' && (typeof post.metadata?.pollId === 'string' || post.metadata?.v2Preview === true) ? <CommunityPollCard pollId={typeof post.metadata?.pollId === 'string' ? post.metadata.pollId : post.id} duplicateDescription={post.content} onInteraction={stop} v2Options={post.metadata?.v2Preview === true && Array.isArray(post.metadata.v2PollOptions) ? post.metadata.v2PollOptions as { id: string; text: string; votes?: number }[] : undefined} v2ResultError={typeof post.metadata?.v2PollResultError === 'string' ? post.metadata.v2PollResultError : undefined} v2PollId={typeof post.metadata?.v2PollId === 'string' ? post.metadata.v2PollId : undefined} v2PollMode={typeof post.metadata?.v2PollMode === 'string' ? post.metadata.v2PollMode : undefined} v2PollClosesAt={typeof post.metadata?.v2PollClosesAt === 'string' ? post.metadata.v2PollClosesAt : null} v2PollExternalUrl={typeof post.metadata?.v2PollExternalUrl === 'string' ? post.metadata.v2PollExternalUrl : null}/> : null}
     {post ? [...new Set([...(post.links || []), post.githubUrl, post.demoUrl].filter((value): value is string => typeof value === 'string'))].slice(0, 4).map((url) => <Pressable key={url} accessibilityRole="link" accessibilityLabel={`Open link ${url}`} onPress={(event) => { stop(event); try { const parsed = new URL(url); if (['https:', 'http:'].includes(parsed.protocol)) void Linking.openURL(parsed.toString()); } catch { /* Ignore invalid stored URLs. */ } }} style={styles.resourceLink}><Ionicons name="link-outline" size={15} color={Colors.primary}/><Text numberOfLines={1} style={styles.resourceLinkText}>{url}</Text></Pressable>) : null}
-    {tags?.length ? <View style={styles.tags}>{tags.slice(0, 3).map((tag, index) => <View key={`${entry.id}:tag:${index}`} style={styles.tag}><Text numberOfLines={1} style={styles.tagText}>#{tag.replace(/^#/, '')}</Text></View>)}</View> : null}
+    {tags?.length ? <View style={styles.tags}>{tags.slice(0, 3).map((tag, index) => <View key={`${entry.id}:tag:${index}`} style={styles.tag}><HashtagText numberOfLines={1} style={styles.tagText}>{hashtagLabel(tag)}</HashtagText></View>)}</View> : null}
 
     {idea ? <FeedActionRow layout="split"
       left={<>
