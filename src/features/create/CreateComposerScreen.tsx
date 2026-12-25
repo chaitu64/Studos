@@ -10,6 +10,7 @@ import { ServiceCategoryPicker } from '@/components/ui/ServiceCategoryPicker';
 import { FormSkeleton } from '@/components/ui/Skeleton';
 import { VisibilitySelector } from '@/components/ui/VisibilitySelector';
 import { V2ContentDraft, type V2CreateInput } from '@/services/v2/content/v2ContentWriteRepository';
+import { validateContentPhotos } from '@/services/v2/content/contentMediaService';
 import { studentServicesService } from '@/services/studentServicesService';
 import { getPollOptionsError, isValidPollSurveyUrl, normalizePollOptions, toPollCloseAt } from '@/components/poll/pollComposerUtils';
 import { notifyCreatedContent } from './createEvents';
@@ -117,6 +118,7 @@ export default function CreateComposerScreen() {
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const publishLock = useRef(false);
   const drafts = useRef(new Map<CreateType, V2ContentDraft>());
   const selected = TYPES.find((item) => item.id === type)!;
   const copy = LABELS[type];
@@ -233,11 +235,13 @@ export default function CreateComposerScreen() {
   };
 
   const publish = async () => {
-    if (busy) return;
+    if (busy || publishLock.current) return;
+    publishLock.current = true;
     setError('');
     try {
       const input = validateAndBuild();
       setBusy(true);
+      if (photos.length) await validateContentPhotos(photos);
       let id: string;
       if (type === 'service') {
         const service = await studentServicesService.create({
@@ -262,7 +266,7 @@ export default function CreateComposerScreen() {
     } catch (cause) {
       if (__DEV__) console.warn('[Create composer] publish failed', cause);
       setError(cause instanceof Error ? cause.message : 'Could not publish. Please try again.');
-    } finally { setBusy(false); }
+    } finally { publishLock.current = false; setBusy(false); }
   };
 
   if (!session) return <SafeAreaView style={styles.safe}><FormSkeleton rows={5} /></SafeAreaView>;

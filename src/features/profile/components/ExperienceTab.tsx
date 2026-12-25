@@ -61,6 +61,7 @@ function errorText(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   if (/^(Choose a |Files must be|Resume must be|Enter |End date|Use YYYY-MM-DD|Allow photo access|The selected file)/.test(message)) return message;
   if (/sign in|session|auth/i.test(message)) return 'Sign in again to manage your experience.';
+  if (message && message.length <= 220) return message;
   return 'Couldn’t update your experience. Please try again.';
 }
 
@@ -69,8 +70,8 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   const [items, setItems] = useState<ExperienceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [writesEnabled, setWritesEnabled] = useState(false);
+  const [uploadsEnabled, setUploadsEnabled] = useState(false);
   const [error, setError] = useState('');
-  const [writeAccessUnavailable, setWriteAccessUnavailable] = useState(false);
   const [formError, setFormError] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
   const [filter, setFilter] = useState('all');
@@ -86,11 +87,14 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
   const [details, setDetails] = useState<ExperienceItem | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    if (!profileUserId) { setItems([]); setLoading(false); setWritesEnabled(false); return; }
-    setLoading(true); setError(''); setWriteAccessUnavailable(false); if (owner) setWritesEnabled(false);
+    if (!profileUserId) { setItems([]); setLoading(false); setWritesEnabled(false); setUploadsEnabled(false); return; }
+    setLoading(true); setError(''); if (owner) { setWritesEnabled(false); setUploadsEnabled(false); }
     try {
       let rows: ExperienceItem[];
-      if (owner) rows = await readOwnerExperiences(profileUserId);
+      if (owner) {
+        rows = await readOwnerExperiences(profileUserId);
+        if (!signal?.aborted) setWritesEnabled(true);
+      }
       else {
         const { data, error } = await v2ReadRepository.schema().rpc('read_public_portfolio', { p_user_id: profileUserId });
         if (error) throw error;
@@ -113,8 +117,8 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
         // session lookup is pending; passing that signal through makes fetch
         // reject with “signal is aborted without reason” and falsely marks
         // editing unavailable. The signal still guards all state updates.
-        try { const capabilities = await experienceApi.capabilities(); if (!signal?.aborted) { setWritesEnabled(capabilities.writes_enabled && capabilities.uploads_enabled); setWriteAccessUnavailable(!capabilities.writes_enabled); } }
-        catch (cause) { if (!signal?.aborted) { setWritesEnabled(false); setWriteAccessUnavailable(true); if (__DEV__) console.warn('[Profile experience] capabilities unavailable', cause); } }
+        try { const capabilities = await experienceApi.capabilities(); if (!signal?.aborted) setUploadsEnabled(capabilities.uploads_enabled); }
+        catch (cause) { if (!signal?.aborted) { setUploadsEnabled(false); if (__DEV__) console.warn('[Profile experience] upload capability unavailable', cause); } }
       }
       if (!signal?.aborted) setItems(rows);
     } catch (cause) {
@@ -212,9 +216,8 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
         description: draft.description.trim() || null, start_date: draft.start_date || null, end_date: draft.end_date || null,
         credential_id: draft.credential_id.trim() || null, credential_url: draft.credential_url.trim() || null, visibility: draft.visibility,
       };
-      const recordId = draftExperienceId || (await experienceApi.create(payload)).id;
-      if (draftExperienceId) await experienceApi.update(recordId, payload);
-      else setDraftExperienceId(recordId);
+      const recordId = (await experienceApi.save(payload, draftExperienceId || undefined)).id;
+      if (!draftExperienceId) setDraftExperienceId(recordId);
       for (let index = 0; index < files.length; index += 1) {
         const selected = files[index];
         const upload = selected.upload || await experienceApi.requestUpload(recordId, { attachment_kind: selected.kind, original_filename: selected.asset.name, mime_type: selected.mime, file_size_bytes: selected.size });
@@ -258,7 +261,7 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
     if (!uuidPattern.test(item.id)) { appAlert('This record is read-only', 'Legacy records are not changed from the Experience screen.'); return; }
     appAlert('Delete experience?', 'This removes the experience from your portfolio and its attached files.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => { void experienceApi.remove(item.id).then(() => { setDetails(null); void load(); }).catch(cause => appAlert('Could not delete', errorText(cause))); } },
+      { text: 'Delete', style: 'destructive', onPress: () => { void experienceApi.remove(item.id).then(async () => { setDetails(null); await load(); }).catch(cause => appAlert('Could not delete', errorText(cause))); } },
     ]);
   };
 
@@ -279,7 +282,6 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
     </ScrollView>
     {loading ? <SectionCardSkeleton count={3} /> : null}
     {error ? <View accessibilityRole="alert" style={styles.errorCard}><Text style={styles.errorText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
-    {!loading && !error && owner && writeAccessUnavailable ? <Text style={styles.readOnlyNotice}>Experience editing is unavailable right now. Your records remain viewable.</Text> : null}
     {!loading && !error && visible.length === 0 ? <View style={styles.empty}>
       <View style={styles.emptyIcon}><Ionicons name="ribbon-outline" size={21} color={Colors.primary}/></View>
       <Text style={styles.emptyTitle}>{owner ? 'Your journey starts here' : 'No public experiences yet'}</Text>
@@ -307,14 +309,14 @@ export function ExperienceTab({ mode, profileUserId }: Props) {
         {['certification', 'achievement', 'course', 'research', 'publication'].includes(choice?.category || '') ? <Field label={choice?.category === 'research' || choice?.category === 'publication' ? 'Publication link (HTTPS)' : 'Credential URL (HTTPS)'} value={draft.credential_url} onChange={credential_url => setDraft(value => ({ ...value, credential_url }))}/> : null}
         <Text style={styles.fieldLabel}>Visibility</Text><View style={styles.visibilityRow}>{(['private', 'public'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: draft.visibility === value }} onPress={() => setDraft(current => ({ ...current, visibility: value }))} style={[styles.visibilityChip, draft.visibility === value && styles.visibilityChipActive]}><Text style={[styles.filterText, draft.visibility === value && styles.filterTextActive]}>{value === 'private' ? 'Private' : 'Public'}</Text></Pressable>)}</View>
         <Text style={styles.fieldHint}>Public experiences are visible to other accounts. Choose Private to limit this entry to you.</Text>
-        {editing?.attachments.filter(file => !removedAttachmentIds.includes(file.id)).map(file => <AttachmentPreview key={file.id} name={file.original_filename || 'Attached file'} size={file.file_size_bytes} mime={file.mime_type} canRemove={writesEnabled} onRemove={() => setRemovedAttachmentIds(current => [...current, file.id])}/>)}
+        {editing?.attachments.filter(file => !removedAttachmentIds.includes(file.id)).map(file => <AttachmentPreview key={file.id} name={file.original_filename || 'Attached file'} size={file.file_size_bytes} mime={file.mime_type} canRemove={uploadsEnabled} onRemove={() => setRemovedAttachmentIds(current => [...current, file.id])}/>)}
         {files.map((file, index) => <SelectedFilePreview key={`${file.asset.uri}:${index}`} file={file} onRemove={() => setFiles(current => current.filter((_, currentIndex) => currentIndex !== index))}/>)}
         <View style={styles.attachmentActions}>
-          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void pickPhoto()} style={styles.pickButton}><Ionicons name="images-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add photo</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={saving} onPress={() => void pickFiles()} style={styles.pickButton}><Ionicons name="attach-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add file</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={saving || !uploadsEnabled} onPress={() => void pickPhoto()} style={[styles.pickButton, (!uploadsEnabled || saving) && styles.disabled]}><Ionicons name="images-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add photo</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={saving || !uploadsEnabled} onPress={() => void pickFiles()} style={[styles.pickButton, (!uploadsEnabled || saving) && styles.disabled]}><Ionicons name="attach-outline" size={17} color={Colors.primary}/><Text style={styles.pickText}>Add file</Text></Pressable>
         </View>
         <Text style={styles.fileLimit}>PDF, JPEG, PNG or WebP. Maximum 10 MB per file. Files remain private to you.</Text>
-        {!writesEnabled ? <Text style={styles.blocker}>Save and upload are disabled on this backend. Selected files remain on this device and will not be uploaded.</Text> : null}
+        {!uploadsEnabled ? <Text style={styles.blocker}>Experience details can be saved. Secure attachment uploads are unavailable right now.</Text> : null}
         {formError ? <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text> : null}
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving || !writesEnabled }} disabled={saving || !writesEnabled} onPress={() => void save()} style={[styles.saveButton, (saving || !writesEnabled) && styles.disabled]}>{saving ? <ActivityIndicator color={Colors.textOnPrimary}/> : <Text style={styles.saveText}>{writesEnabled ? (editing ? 'Save changes' : 'Save experience') : 'Saving disabled'}</Text>}</Pressable>
       </ScrollView></View></View>

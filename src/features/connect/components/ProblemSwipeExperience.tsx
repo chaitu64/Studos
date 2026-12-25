@@ -13,6 +13,7 @@ import type { V2FeedCursor } from '@/services/v2/content/v2FeedRepository';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { appAlert } from '@/utils/appAlert';
 import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
+import { userFacingNetworkError } from '@/utils/networkErrors';
 
 const detailsUnavailable = 'Secure bounty offer and agreement operations are not deployed. Your draft is not sent or saved.';
 const dateLabel = (value?: string | null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null;
@@ -122,7 +123,7 @@ export function ProblemSwipeExperience({
       setNextCursor(discovered.nextCursor);
       setHasMore(discovered.hasMore);
       onCategoriesChange?.([...new Set(discovered.items.map((item) => item.category.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Problems could not be loaded.'); }
+    } catch (cause) { if (initial) { setProblems([]); setNextCursor(null); setHasMore(false); } setError(userFacingNetworkError(cause, 'Problems could not be loaded.')); }
     finally { setLoading(false); }
   }, [category, onCategoriesChange, search]);
   useEffect(() => { const timer = setTimeout(() => { void load(true); }, 0); return () => clearTimeout(timer); }, [load]);
@@ -157,7 +158,7 @@ export function ProblemSwipeExperience({
         return [...currentRows, ...page.items.filter((item) => !existingIds.has(item.id))];
       });
       setNextCursor(page.nextCursor); setHasMore(page.hasMore);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'More problems could not be loaded.'); }
+    } catch (cause) { setError(userFacingNetworkError(cause, 'More problems could not be loaded.')); }
     finally { loadingMoreRef.current = false; setLoadingMore(false); }
   }, [hasMore, loading, nextCursor, onCategoriesChange]);
   useEffect(() => {

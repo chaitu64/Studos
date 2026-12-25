@@ -1,6 +1,7 @@
 import type { Tables } from '../../../types/v2Database.generated';
 import { requireSupabase } from '../../shared/supabase';
 import { v2ReadRepository } from '../core/v2ReadRepository';
+import { buildResourceSearchFilters } from './resourceSearch';
 
 type Content = Tables<{ schema: 'studos_v2' }, 'contents'>;
 type ResourceDetail = Tables<{ schema: 'studos_v2' }, 'resource_details'>;
@@ -46,11 +47,11 @@ function text(value?: string) {
   return value?.normalize('NFKC').trim().replace(/\s+/g, ' ') || '';
 }
 
-function pattern(value: string) {
-  return `%${value.replace(/[%(),]/g, ' ').split(/\s+/).filter(Boolean).join('%')}%`;
+function asDetail(value: ResourceDetail | ResourceDetail[] | null): ResourceDetail | null {
+  return Array.isArray(value) ? value[0] || null : value;
 }
 
-function asDetail(value: ResourceDetail | ResourceDetail[] | null): ResourceDetail | null {
+function asContent(value: Content | Content[] | null): Content | null {
   return Array.isArray(value) ? value[0] || null : value;
 }
 
@@ -74,37 +75,128 @@ export const v2AcademicResourceRepository = {
       if (!institutionIds.length) return { rows: [], total: 0, hasMore: false, rawCount: 0 };
     }
 
-    let query = v2.from('contents')
-      .select(`${CONTENT_COLUMNS},resource_details!inner(${DETAIL_COLUMNS})`, { count: 'exact' })
-      .eq('content_type', 'resource')
-      .eq('status', 'published')
-      .is('deleted_at', null)
-      .order('published_at', { ascending: false, nullsFirst: false })
-      .order('id', { ascending: false })
-      .range(offset, offset + limit - 1);
-    if (filters.institutionId) query = query.eq('institution_id', filters.institutionId);
-    else if (institutionIds) query = query.in('institution_id', institutionIds);
-    if (filters.degree?.trim()) query = query.ilike('resource_details.degree', `%${text(filters.degree)}%`);
-    if (filters.subject?.trim()) query = query.ilike('resource_details.subject', `%${text(filters.subject)}%`);
-    if (filters.semester?.trim()) query = query.ilike('resource_details.semester', `%${text(filters.semester)}%`);
-    if (filters.studyYear != null) query = query.eq('resource_details.study_year', filters.studyYear);
-    if (filters.resourceType?.trim()) query = query.ilike('resource_details.resource_type', `%${text(filters.resourceType)}%`);
-    if (filters.id) query = query.eq('id', filters.id);
-    if (filters.ids?.length) query = query.in('id', filters.ids);
-    if (filters.ownerId) query = query.eq('author_id', filters.ownerId);
-    if (filters.search?.trim()) {
-      const value = pattern(text(filters.search));
-      // PostgREST accepts embedded-resource filters here; the inner relation
-      // keeps detail filters applied before range pagination.
-      query = query.or(`title.ilike.${value},description.ilike.${value},resource_details.subject.ilike.${value},resource_details.resource_type.ilike.${value},resource_details.degree.ilike.${value},resource_details.legacy_college.ilike.${value}`);
+    type ContentWithDetail = Content & { resource_details: ResourceDetail | ResourceDetail[] };
+    let contentRows: ContentWithDetail[];
+    let total: number;
+    let rawCount: number;
+    let hasMore: boolean;
+    const searchText = text(filters.search);
+
+    if (searchText) {
+      const searchFilters = buildResourceSearchFilters(searchText);
+      if (!searchFilters) return { rows: [], total: 0, hasMore: false, rawCount: 0 };
+      const candidateLimit = offset + limit + 1;
+
+      let contentQuery = v2.from('contents')
+        .select(`${CONTENT_COLUMNS},resource_details!inner(${DETAIL_COLUMNS})`, { count: 'exact' })
+        .eq('content_type', 'resource')
+        .eq('status', 'published')
+        .is('deleted_at', null)
+        .or(searchFilters.content)
+        .order('published_at', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: false })
+        .range(0, candidateLimit - 1);
+      let detailQuery = v2.from('resource_details')
+        .select(`${DETAIL_COLUMNS},contents!inner(${CONTENT_COLUMNS})`, { count: 'exact' })
+        .or(searchFilters.details)
+        .eq('contents.content_type', 'resource')
+        .eq('contents.status', 'published')
+        .is('contents.deleted_at', null)
+        .order('published_at', { ascending: false, nullsFirst: false, referencedTable: 'contents' })
+        .order('id', { ascending: false, referencedTable: 'contents' })
+        .range(0, candidateLimit - 1);
+
+      if (filters.institutionId) {
+        contentQuery = contentQuery.eq('institution_id', filters.institutionId);
+        detailQuery = detailQuery.eq('contents.institution_id', filters.institutionId);
+      } else if (institutionIds) {
+        contentQuery = contentQuery.in('institution_id', institutionIds);
+        detailQuery = detailQuery.in('contents.institution_id', institutionIds);
+      }
+      if (filters.degree?.trim()) {
+        contentQuery = contentQuery.ilike('resource_details.degree', `%${text(filters.degree)}%`);
+        detailQuery = detailQuery.ilike('degree', `%${text(filters.degree)}%`);
+      }
+      if (filters.subject?.trim()) {
+        contentQuery = contentQuery.ilike('resource_details.subject', `%${text(filters.subject)}%`);
+        detailQuery = detailQuery.ilike('subject', `%${text(filters.subject)}%`);
+      }
+      if (filters.semester?.trim()) {
+        contentQuery = contentQuery.ilike('resource_details.semester', `%${text(filters.semester)}%`);
+        detailQuery = detailQuery.ilike('semester', `%${text(filters.semester)}%`);
+      }
+      if (filters.studyYear != null) {
+        contentQuery = contentQuery.eq('resource_details.study_year', filters.studyYear);
+        detailQuery = detailQuery.eq('study_year', filters.studyYear);
+      }
+      if (filters.resourceType?.trim()) {
+        contentQuery = contentQuery.ilike('resource_details.resource_type', `%${text(filters.resourceType)}%`);
+        detailQuery = detailQuery.ilike('resource_type', `%${text(filters.resourceType)}%`);
+      }
+      if (filters.id) {
+        contentQuery = contentQuery.eq('id', filters.id);
+        detailQuery = detailQuery.eq('content_id', filters.id);
+      }
+      if (filters.ids?.length) {
+        contentQuery = contentQuery.in('id', filters.ids);
+        detailQuery = detailQuery.in('content_id', filters.ids);
+      }
+      if (filters.ownerId) {
+        contentQuery = contentQuery.eq('author_id', filters.ownerId);
+        detailQuery = detailQuery.eq('contents.author_id', filters.ownerId);
+      }
+
+      const [contentResult, detailResult] = await Promise.all([contentQuery, detailQuery]);
+      if (contentResult.error) throw contentResult.error;
+      if (detailResult.error) throw detailResult.error;
+      const matches = new Map<string, ContentWithDetail>();
+      for (const row of (contentResult.data || []) as unknown as ContentWithDetail[]) matches.set(row.id, row);
+      for (const row of (detailResult.data || []) as unknown as (ResourceDetail & { contents: Content | Content[] | null })[]) {
+        const content = asContent(row.contents);
+        if (content && !matches.has(content.id)) matches.set(content.id, { ...content, resource_details: row });
+      }
+      const ordered = [...matches.values()].sort((left, right) => {
+        const published = (right.published_at || '').localeCompare(left.published_at || '');
+        return published || right.id.localeCompare(left.id);
+      });
+      const contentCount = contentResult.count || 0;
+      const detailCount = detailResult.count || 0;
+      const allMatchesLoaded = contentCount <= candidateLimit && detailCount <= candidateLimit;
+      contentRows = ordered.slice(offset, offset + limit);
+      total = allMatchesLoaded ? ordered.length : Math.max(contentCount, detailCount, offset + limit + 1);
+      rawCount = contentRows.length;
+      hasMore = allMatchesLoaded ? ordered.length > offset + limit : true;
+    } else {
+      let query = v2.from('contents')
+        .select(`${CONTENT_COLUMNS},resource_details!inner(${DETAIL_COLUMNS})`, { count: 'exact' })
+        .eq('content_type', 'resource')
+        .eq('status', 'published')
+        .is('deleted_at', null)
+        .order('published_at', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + limit - 1);
+      if (filters.institutionId) query = query.eq('institution_id', filters.institutionId);
+      else if (institutionIds) query = query.in('institution_id', institutionIds);
+      if (filters.degree?.trim()) query = query.ilike('resource_details.degree', `%${text(filters.degree)}%`);
+      if (filters.subject?.trim()) query = query.ilike('resource_details.subject', `%${text(filters.subject)}%`);
+      if (filters.semester?.trim()) query = query.ilike('resource_details.semester', `%${text(filters.semester)}%`);
+      if (filters.studyYear != null) query = query.eq('resource_details.study_year', filters.studyYear);
+      if (filters.resourceType?.trim()) query = query.ilike('resource_details.resource_type', `%${text(filters.resourceType)}%`);
+      if (filters.id) query = query.eq('id', filters.id);
+      if (filters.ids?.length) query = query.in('id', filters.ids);
+      if (filters.ownerId) query = query.eq('author_id', filters.ownerId);
+
+      const result = await query;
+      if (result.error) throw result.error;
+      contentRows = (result.data || []) as unknown as ContentWithDetail[];
+      total = result.count || 0;
+      rawCount = contentRows.length;
+      hasMore = offset + contentRows.length < total;
     }
 
-    const result = await query;
-    if (result.error) throw result.error;
-    const contentRows = (result.data || []) as unknown as (Content & { resource_details: ResourceDetail | ResourceDetail[] })[];
     const contents = contentRows as Content[];
     const ids = contents.map((row) => row.id);
-    if (!ids.length) return { rows: [], total: result.count || 0, hasMore: false, rawCount: 0 };
+    if (!ids.length) return { rows: [], total, hasMore: false, rawCount };
 
     const [attachments, bookmarks, institutions] = await Promise.all([
       v2.from('attachments').select(ATTACHMENT_COLUMNS).in('content_id', ids).order('position', { ascending: true }),
@@ -121,8 +213,7 @@ export const v2AcademicResourceRepository = {
       const detail = details.get(content.id);
       return detail ? [{ content, detail, attachments: attachmentsById.get(content.id) || [], institution: content.institution_id ? institutionMap.get(content.institution_id) || null : null, bookmarked: bookmarked.has(content.id) }] : [];
     });
-    const total = result.count || 0;
-    return { rows, total, rawCount: contentRows.length, hasMore: offset + contentRows.length < total };
+    return { rows, total, rawCount, hasMore };
   },
 
   async get(id: string): Promise<V2AcademicResourceRow | null> {

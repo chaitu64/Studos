@@ -1,5 +1,6 @@
 import { requireSupabase } from '@/services/shared/supabase';
 import { backendApiUrl } from '@/services/shared/backendApi';
+import { v2ReadRepository } from '@/services/v2/core/v2ReadRepository';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 
 export type ExperienceAttachment = { id: string; attachment_kind: 'certificate' | 'photo' | 'document'; original_filename: string | null; mime_type: string; file_size_bytes: number; created_at: string | null; preview_url: string | null };
@@ -24,14 +25,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 const json = (body: unknown) => JSON.stringify(body);
+async function requireExperienceSession() {
+  const { data, error } = await requireSupabase().auth.getSession();
+  if (error) throw error;
+  if (!data.session?.user?.id) throw new Error('Sign in to manage experience records.');
+}
+
 export const experienceApi = {
   capabilities: (signal?: AbortSignal) => request<ExperienceCapabilities>('/experiences/capabilities', { signal }),
   own: (signal?: AbortSignal) => request<ExperienceItem[]>('/experiences', { signal }),
   public: (ownerId: string, signal?: AbortSignal) => request<ExperienceItem[]>(`/profiles/${encodeURIComponent(ownerId)}/experiences`, { signal }),
   detail: (id: string) => request<ExperienceItem>(`/experiences/${encodeURIComponent(id)}`),
-  create: (payload: ExperiencePayload) => request<ExperienceItem>('/experiences', { method: 'POST', body: json(payload) }),
-  update: (id: string, payload: Partial<ExperiencePayload>) => request<ExperienceItem>(`/experiences/${encodeURIComponent(id)}`, { method: 'PATCH', body: json(payload) }),
-  remove: (id: string) => request<{ removed: boolean }>(`/experiences/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  save: async (payload: ExperiencePayload, id?: string) => {
+    await requireExperienceSession();
+    const { data, error } = await v2ReadRepository.schema().rpc('put_profile_experience', {
+      p_id: id || null,
+      p_category: payload.category,
+      p_title: payload.title,
+      p_organization: payload.organization ?? null,
+      p_role_title: payload.role_title ?? null,
+      p_description: payload.description ?? null,
+      p_start_date: payload.start_date ?? null,
+      p_end_date: payload.end_date ?? null,
+      p_credential_id: payload.credential_id ?? null,
+      p_credential_url: payload.credential_url ?? null,
+      p_visibility: payload.visibility ?? 'private',
+    });
+    if (error) throw error;
+    if (!data) throw new Error('Experience was not saved. Please retry.');
+    return { id: data };
+  },
+  remove: async (id: string) => {
+    await requireExperienceSession();
+    const { error } = await v2ReadRepository.schema().rpc('remove_profile_experience', { p_id: id });
+    if (error) throw error;
+  },
   requestUpload: (id: string, payload: { attachment_kind: ExperienceAttachment['attachment_kind']; original_filename: string; mime_type: string; file_size_bytes: number }) => request<ExperienceUploadRequest>(`/experiences/${encodeURIComponent(id)}/attachments/upload-request`, { method: 'POST', body: json(payload) }),
   uploadFile: async (upload: ExperienceUploadRequest, asset: DocumentPickerAsset, mimeType: string) => {
     const file: Blob = asset.file ?? await fetch(asset.uri).then(response => {

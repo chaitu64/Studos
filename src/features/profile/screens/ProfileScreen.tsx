@@ -324,6 +324,17 @@ export default function ProfileScreen() {
     else setProgramDuration(value);
   };
 
+  const changeBio = (value: string) => {
+    const inputLimit = Math.max(PROFILE_BIO_MAX_LENGTH, profileBioLength(user.shortBio));
+    if (profileBioLength(value) > inputLimit) {
+      setBio(limitProfileBioInput(value, inputLimit));
+      setBioLimitNotice(`Bio length is limited to ${PROFILE_BIO_MAX_LENGTH} characters. Extra pasted text was removed.`);
+    } else {
+      setBio(value);
+      setBioLimitNotice('');
+    }
+  };
+
   const save = async () => {
     if (profileSaving) return;
     if (!validProfileUrl('github', github)) { appAlert('Check GitHub URL', 'Enter a valid GitHub profile URL using https://github.com/username.'); return; }

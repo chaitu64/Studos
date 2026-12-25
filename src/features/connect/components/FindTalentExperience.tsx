@@ -13,6 +13,7 @@ import { v2TeamRepository, type V2OwnedTeam, type V2TeamOpening } from '@/servic
 import { appAlert } from '@/utils/appAlert';
 import { useApp } from '@/context/AppContext';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
+import { userFacingNetworkError } from '@/utils/networkErrors';
 
 const PAGE_SIZE=20;
 const DEFAULT_MESSAGE='We are building a project for an upcoming hackathon and think your skills would be a great fit. Would you be interested in discussing joining our team?';
@@ -24,7 +25,7 @@ export function FindTalentExperience({ searchTerm = '' }: { searchTerm?: string 
  const recommendationProfile=useMemo(()=>({skills:user.skills,interests:user.interests,shortBio:user.shortBio,goals:user.goals}),[user.skills,user.interests,user.shortBio,user.goals]);
  const [people,setPeople]=useState<OpenToTeamsPerson[]>([]);const [passed,setPassed]=useState<Set<string>>(()=>new Set());const [offset,setOffset]=useState(0);const [hasMore,setHasMore]=useState(true);const [loading,setLoading]=useState(true);const [loadingMore,setLoadingMore]=useState(false);const [error,setError]=useState('');const [details,setDetails]=useState<OpenToTeamsPerson|null>(null);const [compose,setCompose]=useState<OpenToTeamsPerson|null>(null);const [teams,setTeams]=useState<V2OwnedTeam[]>([]);const [openings,setOpenings]=useState<V2TeamOpening[]>([]);const [teamsLoading,setTeamsLoading]=useState(false);const [teamId,setTeamId]=useState('');const [openingId,setOpeningId]=useState('');const [role,setRole]=useState('');const [message,setMessage]=useState(DEFAULT_MESSAGE);const [busy,setBusy]=useState(false);const [composeError,setComposeError]=useState('');const [invited,setInvited]=useState<Set<string>>(new Set());const request=useRef(0);
  const rankPeople=useCallback((rows:OpenToTeamsPerson[])=>rankByProfile(rows,recommendationProfile,p=>({skills:p.skills,interests:p.interests,tags:p.collaboration_preferences,roles:p.desired_roles,text:[p.headline,p.introduction,p.hackathon_experience,p.contribution_preferences,...p.evidence.map(work=>`${work.title} ${work.description}`)]})),[recommendationProfile]);
- const load=useCallback(async(refresh=false)=>{const req=++request.current;if(refresh){setLoading(true);setError('');setPassed(new Set());setOffset(0);setHasMore(true);}try{const page=await v2OpenToTeamsRepository.discover({limit:PAGE_SIZE,offset:refresh?0:offset});if(req!==request.current)return;const rankedPage=rankPeople(page.people);setPeople(current=>rankPeople(refresh?rankedPage:[...current,...rankedPage.filter(p=>!current.some(x=>x.user_id===p.user_id))]));setHasMore(page.hasMore);setOffset(page.nextOffset);setError('');}catch(e){if(req===request.current)setError(e instanceof Error?e.message:'Find Talent could not be loaded.');}finally{if(req===request.current){setLoading(false);setLoadingMore(false);}}},[offset,rankPeople]);
+ const load=useCallback(async(refresh=false)=>{const req=++request.current;if(refresh){setLoading(true);setLoadingMore(false);setError('');setPassed(new Set());setOffset(0);setHasMore(false);}try{const page=await v2OpenToTeamsRepository.discover({limit:PAGE_SIZE,offset:refresh?0:offset});if(req!==request.current)return;const rankedPage=rankPeople(page.people);setPeople(current=>rankPeople(refresh?rankedPage:[...current,...rankedPage.filter(p=>!current.some(x=>x.user_id===p.user_id))]));setHasMore(page.hasMore);setOffset(page.nextOffset);setError('');}catch(e){if(req===request.current){if(refresh){setPeople([]);setOffset(0);setHasMore(false);}setError(userFacingNetworkError(e,'Find Talent could not be loaded.'));}}finally{if(req===request.current){setLoading(false);setLoadingMore(false);}}},[offset,rankPeople]);
  const initialLoad=useRef(false);
  useEffect(()=>{if(initialLoad.current)return;initialLoad.current=true;const timer=setTimeout(()=>{void load(true);},0);return()=>clearTimeout(timer);},[load]);
  useEffect(()=>{const timer=setTimeout(()=>setPassed(new Set()),0);return()=>clearTimeout(timer);},[searchTerm]);
@@ -41,7 +42,7 @@ export function FindTalentExperience({ searchTerm = '' }: { searchTerm?: string 
  <ConnectSwipeCardLayout
   completed={activePeople.length-remainingPeople.length}
   total={activePeople.length}
-  progressText={`${Math.min(activePeople.length-remainingPeople.length+1,activePeople.length)} of ${activePeople.length} students${loadingMore ? ' · More...' : ''}`}
+  progressText={error ? '' : activePeople.length ? `${Math.min(activePeople.length-remainingPeople.length+1,activePeople.length)} of ${activePeople.length} students${loadingMore ? ' · More...' : ''}` : loading ? 'Loading students' : 'No students available'}
   refreshing={loading}
   onRefresh={() => void load(true)}
   contentStyle={styles.cardScroll}
