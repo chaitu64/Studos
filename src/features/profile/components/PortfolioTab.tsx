@@ -75,10 +75,20 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
   const resumePath = resumeOwnerId ? `${resumeOwnerId}/profile-private/resume.pdf` : '';
   const load = useCallback(async () => {
     if (!isOwner && mode === 'public' && profileUserId) {
-      setLoading(true); setLoadError('');
+      setLoading(true); setLoadError(''); setResumeAvailable(false);
       try {
-        const { data: resumeUrl, error: resumeError } = await requireSupabase().storage.from('studos-media').createSignedUrl(`${profileUserId}/profile-private/resume.pdf`, 120);
-        setResumeAvailable(Boolean(resumeUrl?.signedUrl) && !resumeError);
+        try {
+          const { data: resumeUrl, error: resumeError } = await requireSupabase().storage.from('studos-media').createSignedUrl(`${profileUserId}/profile-private/resume.pdf`, 120);
+          if (resumeError) {
+            logPortfolioError(resumeError);
+            setResumeAvailable(false);
+          } else {
+            setResumeAvailable(Boolean(resumeUrl?.signedUrl));
+          }
+        } catch (resumeError) {
+          logPortfolioError(resumeError);
+          setResumeAvailable(false);
+        }
         const data = await retryPortfolioRead('public portfolio', async () => {
           const result = await v2ReadRepository.schema().rpc('read_public_portfolio', { p_user_id: profileUserId });
           if (result.error) throw result.error;
@@ -223,7 +233,7 @@ export function PortfolioTab({ user, ownerId, profileUserId, mode = 'owner', onE
       <Ionicons name="document-text-outline" size={17} color={Colors.primary}/><Text style={styles.resumeRowLabel}>{resumeAvailable ? 'Public resume' : 'Add resume (PDF)'}</Text>
       {resumeAvailable ? <><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void pickResume()}><Text style={styles.actionText}>{resumeBusy ? 'Saving…' : 'Replace'}</Text></Pressable><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void downloadResume()}><Text style={styles.actionText}>Download</Text></Pressable><Pressable accessibilityRole="button" disabled={resumeBusy} onPress={removeResume}><Text style={styles.muted}>Remove</Text></Pressable></> : <Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void pickResume()}><Text style={styles.actionText}>{resumeBusy ? 'Saving…' : 'Upload'}</Text></Pressable>}
     </View> : null}
-    {!loading && !loadError && mode === 'public' && resumeAvailable ? <View style={styles.resumeRow}>
+    {!loading && mode === 'public' && resumeAvailable ? <View style={styles.resumeRow}>
       <Ionicons name="document-text-outline" size={17} color={Colors.primary}/><Text style={styles.resumeRowLabel}>Resume</Text>
       <Pressable accessibilityRole="button" disabled={resumeBusy} onPress={() => void downloadResume()}><Text style={styles.actionText}>{resumeBusy ? 'Opening...' : 'View resume'}</Text></Pressable>
     </View> : null}

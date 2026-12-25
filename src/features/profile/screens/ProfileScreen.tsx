@@ -315,17 +315,6 @@ export default function ProfileScreen() {
   });
   const visibleActivityErrors = Object.entries(portfolioData?.sectionErrors || {}).filter(([key]) => portfolioFiltersFor(activeFilter).includes(key));
 
-  const changeBio = (value: string) => {
-    const inputLimit = Math.max(PROFILE_BIO_MAX_LENGTH, profileBioLength(user.shortBio));
-    if (profileBioLength(value) > inputLimit) {
-      setBio(limitProfileBioInput(value, inputLimit));
-      setBioLimitNotice(`Bio length is limited to ${PROFILE_BIO_MAX_LENGTH} characters. Extra pasted text was removed.`);
-    } else {
-      setBio(value);
-      setBioLimitNotice('');
-    }
-  };
-
   const updateAcademicField = (key: 'college' | 'degree' | 'branch' | 'studyYear' | 'graduationYear' | 'programDuration', value: string) => {
     if (key === 'college') setCollege(value);
     else if (key === 'degree') setDegree(value);
@@ -340,13 +329,12 @@ export default function ProfileScreen() {
     if (!validProfileUrl('github', github)) { appAlert('Check GitHub URL', 'Enter a valid GitHub profile URL using https://github.com/username.'); return; }
     if (!validProfileUrl('linkedin', linkedin)) { appAlert('Check LinkedIn URL', 'Enter a valid LinkedIn profile URL.'); return; }
     if (!validProfileUrl('portfolio', portfolio) || (avatarUrl.trim() && !validHttps(avatarUrl))) { appAlert('Check your links', 'Portfolio and image links must use HTTPS.'); return; }
-    if (!isProfileBioValidForUpdate(bio, user.shortBio)) { appAlert('Bio too long', `Shorten your bio to ${PROFILE_BIO_MAX_LENGTH} characters before saving.`); return; }
     if (avatarAsset && !V2_PROFILE_DATABASE_WRITES_APPROVED) { appAlert('Profile updates unavailable', 'Your profile image was not uploaded because profile database updates are disabled.'); return; }
     setProfileSaving(true);
     try {
       if (gradYear && (!/^\d{4}$/.test(gradYear) || Number(gradYear) < 2000 || Number(gradYear) > 2200)) { appAlert('Check graduation year', 'Enter a valid four-digit year.'); return; }
       if (phone.trim() && !/^[+\d().\-\s]{7,20}$/.test(phone.trim())) { appAlert('Check phone number', 'Enter a valid phone number.'); return; }
-      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset, session?.user) : avatarStoragePath;
+      const uploadedAvatarPath = avatarAsset ? await uploadProfileAvatar(avatarAsset) : avatarStoragePath;
       const refreshed = await updateProfile({
         name: [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' '),
         givenName: firstName.trim(), middleName: middleName.trim(), familyName: lastName.trim(),
@@ -354,16 +342,10 @@ export default function ProfileScreen() {
         shortBio: bio.trim() === user.shortBio.trim() ? user.shortBio : bio.trim(),
         college: college.trim(), degree: degree.trim(), branch: branch.trim(), studyYear: year.trim(), gradYear: gradYear.trim(), phoneNumber: phone.trim(), avatar: avatarAsset ? '' : avatarUrl.trim(), avatarStoragePath: uploadedAvatarPath, skills: normalizeSelections(skills), interests: normalizeSelections(interests), githubUrl: github.trim(), linkedinUrl: linkedin.trim(), portfolioUrl: portfolio.trim(),
       });
-      if (github.trim() && github.trim() !== (user.githubUrl || '')) void githubPortfolioRepository.sync().catch(() => undefined);
       // Rehydrate all shared profile consumers after the owner profile write;
       // otherwise AppContext can replace the edited local state with its
       // previously loaded snapshot.
-      try {
-        await refreshAll(refreshed);
-        await loadPortfolio();
-      } catch (refreshError) {
-        if (__DEV__) console.warn('[STUDOS profile] post-save screen refresh failed', refreshError);
-      }
+      await refreshAll();
       setEditing(false);
       appAlert('Profile updated', refreshed.profileLinksAvailable === false ? 'Your profile details were saved. Professional links will save after migration 010 is deployed.' : 'Your portfolio information has been saved.');
     } catch (error) { const usernameMessage = usernameSaveError(error as { code?: string; message?: string; details?: string }); if (usernameMessage) setUsernameError(usernameMessage); appAlert('Could not update profile', usernameMessage || (error instanceof Error ? error.message : 'Please try again.')); }
@@ -585,7 +567,7 @@ function ActivityCard({ item, onRefresh, onOpen, viewerId, fallbackAuthor }: { i
       onSaveHelp={item.kind === 'help' ? () => void act(() => studentCommunityService.toggleHelpSaved(item.id)) : undefined}
       onOfferHelp={chatRequestsEnabled && item.kind === 'help' && item.data.authorId !== viewerId ? () => void act(() => chatService.createRequest(item.data.authorId, `Hi, I can help with your request: ${item.title}.`)) : undefined}
       onSaveService={item.kind === 'service' ? () => void act(() => studentServicesService.toggleSaved(item.id, item.data.source || 'legacy')) : undefined}
-      onContactService={chatRequestsEnabled && item.kind === 'service' && item.data.provider.id !== viewerId ? () => router.push({ pathname: '/messages', params: { recipient: item.data.provider.id, intro: `Hi, I'm interested in your service: ${item.title}.` } }) : undefined}
+      onContactService={chatRequestsEnabled && item.kind === 'service' && item.data.provider.id !== viewerId ? () => router.push({ pathname: '/messages', params: { recipient: item.data.provider.id, intro: `Hi, I’m interested in your service: ${item.title}.` } }) : undefined}
       onServiceDetails={item.kind === 'service' ? open : undefined}
       onManageService={item.kind === 'service' && item.data.provider.id === viewerId && item.data.source === 'v2' ? () => appAlert('Manage service', item.title, [{ text: 'Edit', onPress: () => router.push({ pathname: '/(tabs)/swipe', params: { section: 'services', editServiceId: item.id } } as never) }, { text: 'Delete', style: 'destructive', onPress: () => appAlert('Delete service?', 'This removes your service from Connect.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await studentServicesService.remove(item.id, 'v2'); await onRefresh(); } catch (cause) { appAlert('Could not delete service', cause instanceof Error ? cause.message : 'Please try again.'); } } }]) }, { text: 'Cancel', style: 'cancel' }]) : undefined}
       isServiceOwner={item.kind === 'service' && item.data.provider.id === viewerId}
@@ -607,5 +589,5 @@ const styles = StyleSheet.create({
   teamBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: Colors.surfaceElevated, borderWidth: 1, borderColor: Colors.borderLight }, teamBadgeText: { color: Colors.textPrimary, fontSize: 11, fontWeight: '700' }, filterRow: { gap: 7, paddingVertical: 4, marginBottom: 9 }, filterChip: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 999, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border }, filterChipActive: { backgroundColor: Colors.white, borderColor: Colors.white }, filterText: { color: Colors.textSecondary, fontSize: 11, fontWeight: Typography.semiBold }, filterTextActive: { color: Colors.textOnWhite, fontWeight: '700' }, repoCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8, padding: 12, borderWidth: 1, borderColor: Colors.cardBorder, borderRadius: 14, backgroundColor: Colors.card }, repoDescription: { color: Colors.textSecondary, fontSize: 12, lineHeight: 17, marginTop: 2 }, repoMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 7 }, repoLink: { color: Colors.primary, fontSize: 11, marginTop: 5 }, moreButton: { minHeight: 42, justifyContent: 'center', alignItems: 'center' }, errorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, savedErrorDetails: { flex: 1, minWidth: 0 }, savedErrorDetail: { color: Colors.textMuted, fontSize: 11, lineHeight: 15, marginTop: 2 }, activityCard: { position: 'relative', padding: 14, paddingRight: 38, marginBottom: 9, borderWidth: 1, borderColor: Colors.cardBorder, borderRadius: 16, backgroundColor: Colors.card }, cardTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 5 }, cardKind: { color: Colors.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 }, cardDate: { color: Colors.textMuted, fontSize: 11 }, cardArrow: { position: 'absolute', right: 12, top: '50%' }, savedCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8, padding: 12, borderWidth: 1, borderColor: Colors.cardBorder, borderRadius: 14, backgroundColor: Colors.card }, savedFeedWrap: { position: 'relative' }, savedRemove: { position: 'absolute', top: 18, right: 28, zIndex: 2, minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: Colors.surface },
   profileLoadError: { padding: 12, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface }, profileRetry: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold },
   workGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, workCardWide: { width: '48%', minWidth: 280, flexGrow: 1 },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, editor: { width: '100%', maxWidth: 680, alignSelf: 'center', maxHeight: '90%', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28, backgroundColor: Colors.surfaceElevated, borderTopLeftRadius: 22, borderTopRightRadius: 22 }, editorHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12 }, editorTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, photoEditor: { alignItems: 'center', gap: 9, paddingVertical: 8 }, avatarPicker: { width: 86, height: 86, position: 'relative' }, photoCameraBadge: { position: 'absolute', right: 0, bottom: 0, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary, borderWidth: 2, borderColor: Colors.surfaceElevated }, photoActions: { flexDirection: 'row', alignItems: 'center', gap: 16 }, photoAction: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, photoRemove: { color: Colors.error, fontSize: 12, fontWeight: Typography.semiBold }, photoHint: { color: Colors.textMuted, fontSize: 11, textAlign: 'center' }, saveButton: { minHeight: 48, marginTop: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary }, saveButtonDisabled: { opacity: 0.65 }, editText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: Colors.overlay }, editor: { width: '100%', maxWidth: 680, alignSelf: 'center', maxHeight: '90%', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 28, backgroundColor: Colors.surfaceElevated, borderTopLeftRadius: 22, borderTopRightRadius: 22 }, editorHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 12 }, editorTitle: { color: Colors.textPrimary, fontSize: 17, fontWeight: Typography.bold }, photoEditor: { alignItems: 'center', gap: 9, paddingVertical: 8 }, avatarPicker: { width: 86, height: 86, position: 'relative' }, photoCameraBadge: { position: 'absolute', right: 0, bottom: 0, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary, borderWidth: 2, borderColor: Colors.surfaceElevated }, photoActions: { flexDirection: 'row', alignItems: 'center', gap: 16 }, photoAction: { color: Colors.primary, fontSize: 12, fontWeight: Typography.semiBold }, photoRemove: { color: Colors.error, fontSize: 12, fontWeight: Typography.semiBold }, photoHint: { color: Colors.textMuted, fontSize: 11, textAlign: 'center' }, editText: { color: Colors.textOnPrimary, fontSize: 13, fontWeight: Typography.semiBold }, saveButton: { minHeight: 48, marginTop: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Colors.primary }, saveButtonDisabled: { opacity: 0.65 },
 });
