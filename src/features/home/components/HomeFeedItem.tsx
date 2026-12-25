@@ -9,6 +9,7 @@ import type { StudentHelpRequest, StudentProblem } from '@/services/studentCommu
 import type { CommunityPost, CommunityPostComment } from '@/types/index';
 import { CommunityPollCard } from '@/features/home/components/CommunityPollCard';
 import { formatInstitutionName } from '@/utils/institutionDisplay';
+import { formatBranchForDisplay } from '@/utils/academicDisplay';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
@@ -203,7 +204,7 @@ export const HomeFeedItem = React.memo(function HomeFeedItem({ entry, presentati
         <Avatar uri={author.avatar} name={author.name} size={36}/>
         <View style={styles.authorCopy}>
           <Text style={styles.authorName} numberOfLines={1}>{author.name}</Text>
-          <Text style={styles.authorMeta} numberOfLines={1}>{[author.college, author.branch, relativeTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.authorMeta} numberOfLines={1}>{[author.college, formatBranchForDisplay(author.branch), relativeTime(entry.createdAt)].filter(Boolean).join(' · ')}</Text>
         </View>
       </Pressable>
       <View style={styles.labels}>
