@@ -30,7 +30,7 @@ async function mapServices(rows: ServiceContent[]): Promise<StudentService[]> {
   const authorIds = [...new Set(rows.map((row) => row.author_id))];
   const categoryIds = [...new Set(rows.map((row) => row.category_id).filter((id): id is string => Boolean(id)))];
   const [profileResult, categoryResult, bookmarkResult] = await Promise.all([
-    v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,bio').in('auth_user_id', authorIds),
+    v2ReadRepository.schema().from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,bio').in('auth_user_id', authorIds),
     categoryIds.length ? v2ReadRepository.schema().from('categories').select('id,name,slug,parent_id').in('id', categoryIds) : Promise.resolve({ data: [], error: null }),
     db.auth.getUser(),
   ]);
@@ -207,7 +207,7 @@ export const v2StudentServicesRepository = {
     }));
     const counterpartIds = [...new Set<string>(requests.map((request: any) => (direction === 'sent' ? services.get(request.service_content_id)?.provider.id : request.requester_id) as string | undefined).filter((id: string | undefined): id is string => Boolean(id)))];
     const { data: profiles, error: profileError } = counterpartIds.length
-      ? await v2ReadRepository.schema().from('profiles').select('auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,bio').in('auth_user_id', counterpartIds)
+      ? await v2ReadRepository.schema().from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,bio').in('auth_user_id', counterpartIds)
       : { data: [], error: null };
     if (profileError) throw profileError;
     const profileById = new Map((profiles || []).map((profile: any) => [profile.auth_user_id, profile]));

@@ -16,6 +16,7 @@ import { postService } from '@/services/postService';
 import type { CommunityPost, CommunityPostComment } from '@/types/index';
 import { subscribeSavedContentChanges } from '@/services/shared/events/savedContentEvents';
 import { appAlert } from '@/utils/appAlert';
+import { normalizeHashtagList } from '@/utils/hashtag';
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -192,8 +193,7 @@ export default function PostDetailScreen() {
       try { const parsed = new URL(value); if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error(); }
       catch { setActionError('Use complete http or https links.'); return; }
     }
-    const tagKeys = new Set<string>();
-    const tags = editTags.split(',').map((value) => value.trim().replace(/^#/, '')).filter((value) => { const key = value.toLocaleLowerCase(); if (!key || tagKeys.has(key)) return false; tagKeys.add(key); return true; });
+    const tags = normalizeHashtagList(editTags.split(','));
     setBusy(true);
     try {
       const metadata = post.type === 'project' ? { ...post.metadata, githubUrl: editGithub.trim() || null, demoUrl: editDemo.trim() || null, technologies: editTechnologies.split(',').map((value) => value.trim()).filter(Boolean), rolesNeeded: editRoles.split(',').map((value) => value.trim()).filter(Boolean) } : post.metadata;

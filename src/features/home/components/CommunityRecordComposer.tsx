@@ -75,7 +75,7 @@ export function CommunityRecordComposer({ visible, kind, initial, onClose, onSub
   const [category, setCategory] = useState(savedCategory && !savedCategoryIsPreset ? 'Other' : savedCategory);
   const [customCategory, setCustomCategory] = useState(savedCategory && !savedCategoryIsPreset ? savedCategory : '');
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [tags, setTags] = useState<string[]>(initialProblem?.tags || []);
+  const [tags, setTags] = useState<string[]>(() => appendUniqueChips([], initialProblem?.tags || [], normalizePostTag));
   const [tagDraft, setTagDraft] = useState('');
   const [skills, setSkills] = useState<string[]>(initialHelpRequest?.skillsNeeded || initialProblem?.skillsNeeded || []);
   const [skillDraft, setSkillDraft] = useState('');

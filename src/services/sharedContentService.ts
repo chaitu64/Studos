@@ -48,7 +48,7 @@ export const sharedContentService = {
     }
     const memberIds = visibleMemberships.map((membership) => membership.user_id);
     const profileIds = [...new Set([...ownerIds, ...memberIds])];
-    const profiles = profileIds.length ? await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
+    const profiles = profileIds.length ? await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,avatar_url,open_to_teams').in('auth_user_id', profileIds) : { data: [], error: null };
     if (profiles.error) throw profiles.error;
     const byId = new Map((profiles.data || []).map((profile: any) => [profile.id, profile]));
     // A team remains visible to its owner even when the owner's personal
@@ -137,7 +137,7 @@ export const sharedContentService = {
   },
   async students(): Promise<UserProfile[]> {
     const rows: any[] = [];
-    for (let offset = 0; ; offset += 500) { const { data, error } = await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url').not('auth_user_id', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 499); if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 500) break; }
+    for (let offset = 0; ; offset += 500) { const { data, error } = await v2ReadRepository.schema().from('profiles').select('id:auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url').not('auth_user_id', 'is', null).order('created_at', { ascending: false }).range(offset, offset + 499); if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 500) break; }
     return rows.map((row: any) => ({ id: row.id, name: [row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ') || 'Student', avatar: row.avatar_url || '', college: row.college || '', branch: row.branch || '', degree: row.degree || '', studyYear: row.study_year ? String(row.study_year) : '', gradYear: row.graduation_year ? String(row.graduation_year) : '', shortBio: row.bio || '', skills: row.skills || [], interests: row.interests || [] })) as UserProfile[];
   },
   async conversations(): Promise<ChatConversation[]> { return chatService.conversations(); },

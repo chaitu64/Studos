@@ -18,6 +18,7 @@ import { ListRowSkeleton, SwipeDeckSkeleton } from '@/components/ui/Skeleton';
 import { SwipeCardDeck, DeckProgressBar, connectDeckStyles } from '@/components/discovery/SwipeCardDeck';
 import { appAlert } from '@/utils/appAlert';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
+import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
 
 type Member = { id: string; name: string; role: string; avatar: string | null; college: string | null; degree: string | null; branch: string | null };
 type DetailTab = 'Project' | 'People' | 'Commitment';
@@ -37,6 +38,7 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
   }), [user.skills, user.interests, user.shortBio, user.goals]);
   const userId = session?.user.id || '';
   const [openings, setOpenings] = useState<StudentTeamOpening[]>([]);
+  const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
   const [nextOffset, setNextOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -69,6 +71,10 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
     if (append) { loadingMoreRef.current = true; setLoadingMore(true); }
     else { loadingMoreRef.current = false; setLoading(true); setError(''); }
     try {
+      if (!append && !searchTerm.trim()) {
+        try { setRecommendedIds((await v2FeedRepository.recommended({ surface: 'connect', kind: 'team_opening', limit: 20, refresh: true })).items.map((item) => item.content.id)); }
+        catch { setRecommendedIds([]); }
+      }
       const page = await v2SwipeRepository.teamOpenings({ offset, limit: 20 });
       if (request !== loadRequest.current) return;
       const rows = page.items.filter((row) => row.contentKind === 'team_opening' && row.teamId);
@@ -87,9 +93,10 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
         loadingMoreRef.current = false;
       }
     }
-  }, [userId]);
+  }, [searchTerm, userId]);
   useEffect(() => { const timer = setTimeout(() => { void load(); }, 0); return () => clearTimeout(timer); }, [load]);
-  const matching = useMemo(() => rankByProfile(openings.filter((row) => {
+  const matching = useMemo(() => {
+    const ranked = rankByProfile(openings.filter((row) => {
     const term = searchTerm.trim().toLowerCase();
     return !term || [row.teamTitle, row.contentTitle, row.projectSummary, row.description, row.roleTitle, row.eventName, row.author.name, ...row.skillsNeeded].join(' ').toLowerCase().includes(term);
   }), recommendationProfile, (row) => ({
@@ -97,7 +104,11 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
     tags: [...(row.tags || []), row.category || ''],
     roles: row.rolesNeeded || [row.roleTitle],
     text: [row.teamTitle || '', row.contentTitle || '', row.projectSummary || '', row.description, row.roleTitle, row.eventName, row.responsibilities || ''],
-  })), [openings, recommendationProfile, searchTerm]);
+    }));
+    if (!recommendedIds.length || searchTerm.trim()) return ranked;
+    const order = new Map(recommendedIds.map((id, index) => [id, index]));
+    return [...ranked].sort((a, b) => (order.get(a.id.replace(/^v2:/, '')) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id.replace(/^v2:/, '')) ?? Number.MAX_SAFE_INTEGER));
+  }, [openings, recommendationProfile, recommendedIds, searchTerm]);
   const visible = useMemo(() => matching.filter((row) => !passed.includes(row.id)), [matching, passed]);
   const passedInMatching = Math.max(0, matching.length - visible.length);
   const current = visible[0];
@@ -120,7 +131,7 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
       const { data: team, error: teamError } = await v2.from('teams').select('owner_id').eq('id', row.teamId).maybeSingle();
       if (teamError) throw teamError;
       const ids = [...new Set([...(membership || []).map((item: any) => item.user_id), team?.owner_id].filter(Boolean))];
-      const { data: profiles, error: profileError } = ids.length ? await v2.from('profiles').select('auth_user_id,first_name,middle_name,last_name,avatar_url,college,degree,branch').in('auth_user_id', ids) : { data: [], error: null };
+      const { data: profiles, error: profileError } = ids.length ? await v2.from('profiles').select('auth_user_id,username,first_name,middle_name,last_name,avatar_url,college,degree,branch').in('auth_user_id', ids) : { data: [], error: null };
       if (profileError) throw profileError;
       const byId = new Map((profiles || []).map((profile: any) => [profile.auth_user_id, profile]));
       const all = ids.map((id) => {

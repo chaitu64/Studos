@@ -27,9 +27,11 @@ export const authIdentityProfile = (user: User): UserProfile => {
     : '';
   const middleName = String(metadata.middle_name || inferredMiddleName).trim();
   const name = [givenName, middleName, familyName].filter(Boolean).join(' ').trim() || fullName;
+  const username = String(metadata.username || user.email?.split('@')[0] || '').trim();
   return {
     id: user.id,
     name: name || 'Not provided',
+    username,
     middleName,
     givenName,
     familyName,
@@ -56,14 +58,18 @@ function profileNameMigrationError(error: { code?: string; message?: string; det
   if ((error.code === '42703' || error.code === 'PGRST204') && /\b(first_name|middle_name|last_name)\b/i.test(message)) {
     return new Error('Profile names cannot be loaded or saved because the Supabase profile-name migration is missing. Apply supabase/migrations/20261216120000_profile_name_fields.sql, then reload the app.');
   }
-  return error;
+  const details = [error.message, error.details, error.code].filter(Boolean).join(' — ');
+  return new Error(details || 'Supabase could not save your profile.');
 }
 
 export async function getStudentProfile(id: string, fallback: UserProfile, authUser?: User | null): Promise<UserProfile> {
   const db = requireSupabase();
-  const { data: { user: sessionUser }, error: authError } = await db.auth.getUser();
-  if (authError) throw authError;
-  const user = sessionUser?.id === id ? sessionUser : authUser?.id === id ? authUser : null;
+  let user = authUser?.id === id ? authUser : null;
+  if (!user) {
+    const { data, error } = await db.auth.getUser();
+    if (error) throw error;
+    user = data.user?.id === id ? data.user : null;
+  }
   if (!user) throw new Error('The requested profile is not available to this account.');
 
   const authBase = authIdentityProfile(user);
@@ -72,7 +78,7 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
     : authBase;
   const v2 = v2ReadRepository.schema();
   const { data, error } = await v2.from('profiles')
-    .select('id,auth_user_id,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed')
+    .select('id,auth_user_id,username,first_name,middle_name,last_name,college,branch,degree,study_year,graduation_year,bio,skills,interests,avatar_url,github_url,linkedin_url,portfolio_url,open_to_teams,onboarding_completed')
     .eq('auth_user_id', id).maybeSingle();
   if (error) throw profileNameMigrationError(error);
 
@@ -109,6 +115,7 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   const hasDatabaseName = data.first_name !== null || data.middle_name !== null || data.last_name !== null;
   return {
     ...safeBase,
+    username: data.username || authBase.username,
     name: profileName || (hasDatabaseName ? 'Not provided' : authBase.name),
     givenName: firstName,
     middleName: middleName || undefined,
@@ -131,10 +138,9 @@ export async function getStudentProfile(id: string, fallback: UserProfile, authU
   };
 }
 
-export async function updateStudentProfile(id: string, updated: Partial<UserProfile>, current: UserProfile) {
+export async function updateStudentProfile(id: string, updated: Partial<UserProfile>, current: UserProfile, authenticatedUser?: User | null) {
   const db = requireSupabase();
-  const { data: { user }, error } = await db.auth.getUser();
-  if (error) throw error;
+  const user = authenticatedUser?.id === id ? authenticatedUser : (await db.auth.getUser()).data.user;
   if (!user || user.id !== id) throw new Error('Your session changed. Sign in again to edit this profile.');
   const nextBio = updated.shortBio ?? current.shortBio;
   if (!isProfileBioValidForUpdate(nextBio, current.shortBio)) {
@@ -161,6 +167,7 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   const fallbackLastName = parts.length > 1 ? parts[parts.length - 1] : '';
   const fallbackMiddleName = parts.length > 2 ? parts.slice(1, -1).join(' ') : '';
   const payload = {
+    username: (updated.username ?? current.username ?? user.email?.split('@')[0] ?? '').trim(),
     first_name: (updated.givenName ?? current.givenName ?? fallbackFirstName).trim(),
     middle_name: (updated.middleName ?? current.middleName ?? fallbackMiddleName).trim(),
     last_name: (updated.familyName ?? current.familyName ?? fallbackLastName).trim(),
@@ -190,25 +197,58 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
   });
   if (saved.error) throw profileNameMigrationError(saved.error);
   if (saved.data !== true) throw new Error('The V2 profile update was not confirmed by the database.');
-  let refreshed = await getStudentProfile(id, current, user);
-  let persistedMismatches = [
-    ['college', updated.college, refreshed.college],
-    ['github', githubUrl || undefined, refreshed.githubUrl],
-    ['linkedin', linkedinUrl || undefined, refreshed.linkedinUrl],
-    ['portfolio', portfolioUrl || undefined, refreshed.portfolioUrl],
-  ].filter(([, expected, actual]) => String(expected || '') !== String(actual || ''));
-  if (persistedMismatches.length) {
-    const direct = await v2.from('profiles').update(payload).eq('auth_user_id', id).select('auth_user_id').maybeSingle();
-    if (direct.error) throw profileNameMigrationError(direct.error);
-    if (!direct.data) throw new Error('Your profile update was not applied to your owner profile row.');
+  let refreshed: UserProfile;
+  try {
     refreshed = await getStudentProfile(id, current, user);
-    persistedMismatches = [
-      ['college', updated.college, refreshed.college],
-      ['github', githubUrl || undefined, refreshed.githubUrl],
-      ['linkedin', linkedinUrl || undefined, refreshed.linkedinUrl],
-      ['portfolio', portfolioUrl || undefined, refreshed.portfolioUrl],
-    ].filter(([, expected, actual]) => String(expected || '') !== String(actual || ''));
+  } catch (cause) {
+    // The RPC has already committed the update. A transient read/session
+    // failure must not turn a successful write into a false save error.
+    if (__DEV__) console.warn('[STUDOS profile] post-save refresh failed', cause);
+    refreshed = {
+      ...current,
+      username: payload.username,
+      name: [payload.first_name, payload.middle_name, payload.last_name].filter(Boolean).join(' ') || current.name,
+      givenName: payload.first_name,
+      middleName: payload.middle_name || undefined,
+      familyName: payload.last_name,
+      college: payload.college,
+      branch: payload.branch,
+      degree: payload.degree,
+      studyYear: payload.study_year,
+      gradYear: payload.graduation_year == null ? '' : String(payload.graduation_year),
+      shortBio: payload.bio,
+      skills: payload.skills,
+      interests: payload.interests,
+      avatarStoragePath: avatar && !/^https?:\/\//i.test(avatar) ? avatar : '',
+      avatar: avatar && /^https?:\/\//i.test(avatar) ? avatar : current.avatar,
+      githubUrl: payload.github_url || undefined,
+      linkedinUrl: payload.linkedin_url || undefined,
+      portfolioUrl: payload.portfolio_url || undefined,
+      phoneNumber: updated.phoneNumber ?? current.phoneNumber ?? '',
+      onboardingCompleted: true,
+      profileLinksAvailable: true,
+    };
   }
+  const expectedAvatar = avatar;
+  const persistedMismatches = [
+    ['username', payload.username, refreshed.username],
+    ['first name', payload.first_name, refreshed.givenName],
+    ['middle name', payload.middle_name, refreshed.middleName],
+    ['last name', payload.last_name, refreshed.familyName],
+    ['college', payload.college, refreshed.college],
+    ['branch', payload.branch, refreshed.branch],
+    ['degree', payload.degree, refreshed.degree],
+    ['study year', payload.study_year, refreshed.studyYear],
+    ['graduation year', payload.graduation_year || '', refreshed.gradYear],
+    ['bio', payload.bio, refreshed.shortBio],
+    ['skills', JSON.stringify(payload.skills), JSON.stringify(refreshed.skills)],
+    ['interests', JSON.stringify(payload.interests), JSON.stringify(refreshed.interests)],
+    ['avatar', expectedAvatar, refreshed.avatarStoragePath || refreshed.avatar],
+    ['GitHub URL', payload.github_url || '', refreshed.githubUrl || ''],
+    ['LinkedIn URL', payload.linkedin_url || '', refreshed.linkedinUrl || ''],
+    ['portfolio URL', payload.portfolio_url || '', refreshed.portfolioUrl || ''],
+    ['phone number', updated.phoneNumber ?? current.phoneNumber ?? '', refreshed.phoneNumber || ''],
+  ].filter(([, expected, actual]) => String(expected ?? '') !== String(actual ?? ''));
   if (persistedMismatches.length) {
     throw new Error(`Profile changes were not persisted for: ${persistedMismatches.map(([field]) => field).join(', ')}.`);
   }
@@ -216,7 +256,11 @@ export async function updateStudentProfile(id: string, updated: Partial<UserProf
     throw new Error('Your profile was saved, but Supabase did not confirm onboarding completion. Please retry; you have not been redirected.');
   }
   if (updated.interests !== undefined) {
-    await updateOwnerPortfolioDetails(id, { career_interests: normalizeSelections(updated.interests) });
+    try {
+      await updateOwnerPortfolioDetails(id, { career_interests: normalizeSelections(updated.interests) });
+    } catch (cause) {
+      if (__DEV__) console.warn('[STUDOS profile] optional portfolio refresh failed', cause);
+    }
   }
   return { ...refreshed, profileLinksAvailable: true };
 }
