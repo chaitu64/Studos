@@ -19,6 +19,7 @@ import { ConnectSwipeCardLayout } from '@/features/connect/components/ConnectSwi
 import { appAlert } from '@/utils/appAlert';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
+import { userFacingNetworkError } from '@/utils/networkErrors';
 
 type Member = { id: string; name: string; role: string; avatar: string | null; college: string | null; degree: string | null; branch: string | null };
 type DetailTab = 'Project' | 'People' | 'Commitment';
@@ -84,7 +85,12 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
       if (request !== loadRequest.current) return;
       const statuses = Object.fromEntries(statusRows.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []));
       setExistingStatus((current) => append ? { ...current, ...statuses } : statuses);
-    } catch (cause) { if (request === loadRequest.current) setError(cause instanceof Error ? cause.message : 'Team openings could not be loaded.'); }
+    } catch (cause) {
+      if (request === loadRequest.current) {
+        if (!append) { setOpenings([]); setNextOffset(0); setHasMore(false); setExistingStatus({}); }
+        setError(userFacingNetworkError(cause, 'Team openings could not be loaded.'));
+      }
+    }
     finally {
       if (request === loadRequest.current) {
         setLoading(false);
@@ -202,7 +208,7 @@ export function TeamMatchExperience({ searchTerm = '' }: { searchTerm?: string }
     <ConnectSwipeCardLayout
       completed={passedInMatching}
       total={matching.length}
-      progressText={`${Math.min(passedInMatching + 1, Math.max(matching.length, 1))} of ${matching.length} roles`}
+      progressText={error ? '' : matching.length ? `${Math.min(passedInMatching + 1, matching.length)} of ${matching.length} roles` : loading ? 'Loading roles' : 'No roles available'}
       refreshing={loading}
       onRefresh={() => void load()}
       interaction={current ? { itemKey: current.id, disabled: applyBusy || Boolean(application), canSwipeRight: current.authorId !== userId, onPass: () => pass(current), onInterested: () => void openApply(current), interestedLabel: 'Apply', onView: () => void openDetail(current), viewLabel: 'Details', viewIcon: 'people-outline', rightIcon: 'paper-plane-outline', equalActions: true, ownerActions: current.authorId === userId ? [

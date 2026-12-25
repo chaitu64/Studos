@@ -3,7 +3,7 @@ import { v2ReadRepository } from '../core/v2ReadRepository';
 import type { Database } from '../../../types/v2Database.generated';
 import { requireV2WriteAuthority, type V2WriteDomain } from '../core/v2WriteAuthority';
 import type { ImagePickerAsset } from 'expo-image-picker';
-import { uploadContentPhotos } from './contentMediaService';
+import { uploadContentPhotos, validateContentPhotos } from './contentMediaService';
 
 type Kind = Database['studos_v2']['Enums']['content_kind'];
 type Visibility = Database['studos_v2']['Enums']['visibility_kind'];
@@ -173,6 +173,7 @@ export class V2ContentDraft {
   private pending: Promise<string> | null = null;
   private snapshot: string | null = null;
   private attachmentIndex = 0;
+  private uploadedPhotoKeys = new Set<string>();
 
   /** True once create_content has returned a draft ID for safe retry. */
   get hasDraft() { return this.id !== null; }
@@ -187,6 +188,7 @@ export class V2ContentDraft {
       const snapshot = JSON.stringify(persistedInput);
       if (this.id && this.snapshot !== snapshot) throw new Error('A draft was already saved. Retry with the same details to publish it.');
       if (!this.id) {
+        if (mediaAssets?.length) await validateContentPhotos(mediaAssets);
         this.id = await v2ContentWriteRepository.createContent(input, domain);
         this.snapshot = snapshot;
       }
@@ -209,7 +211,7 @@ export class V2ContentDraft {
         }
         this.attachmentIndex += 1;
       }
-      if (mediaAssets?.length) await uploadContentPhotos(id, mediaAssets);
+      if (mediaAssets?.length) await uploadContentPhotos(id, mediaAssets, this.uploadedPhotoKeys);
       if (beforePublish) await beforePublish(id);
       await v2ContentWriteRepository.publishContent(id, domain);
       if (verifyPublished) await verifyPublished(id);
@@ -221,5 +223,5 @@ export class V2ContentDraft {
     finally { this.pending = null; }
   }
 
-  reset() { this.id = null; this.accountId = null; this.snapshot = null; this.attachmentIndex = 0; }
+  reset() { this.id = null; this.accountId = null; this.snapshot = null; this.attachmentIndex = 0; this.uploadedPhotoKeys.clear(); }
 }

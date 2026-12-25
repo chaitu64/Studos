@@ -4359,6 +4359,19 @@ export type Database = {
           confidence: string | null
         }[]
       }
+      get_skill_assessment_badges_v1: {
+        Args: { p_user_ids: string[] }
+        Returns: {
+          user_id: string
+          domain_key: string
+          domain_name: string
+          score: number
+          correct_count: number
+          question_count: number
+          completed_at: string
+          valid_until: string
+        }[]
+      }
       recommend_contents_v1: {
         Args: { p_surface: string; p_kind: string | null; p_limit: number; p_offset: number; p_personalized: boolean }
         Returns: { content_id: string; content_type: string; rank_score: number; reason: string | null }[]
@@ -4698,12 +4711,29 @@ export type Database = {
         }
         Returns: string
       }
+      put_profile_experience: {
+        Args: {
+          p_category: string
+          p_credential_id?: string | null
+          p_credential_url?: string | null
+          p_description?: string | null
+          p_end_date?: string | null
+          p_id?: string | null
+          p_organization?: string | null
+          p_role_title?: string | null
+          p_start_date?: string | null
+          p_title: string
+          p_visibility?: string
+        }
+        Returns: string
+      }
       read_public_portfolio: { Args: { p_user_id: string }; Returns: Json }
       record_content_view: { Args: { p_content_id: string }; Returns: boolean }
       record_profile_search: { Args: { p_query: string }; Returns: boolean }
       remove_comment: { Args: { p_id: string }; Returns: string }
       remove_content: { Args: { p_id: string }; Returns: string }
       remove_profile_link: { Args: { p_link_id: string }; Returns: boolean }
+      remove_profile_experience: { Args: { p_id: string }; Returns: string }
       remove_work_experience: { Args: { p_id: string }; Returns: string }
       reopen_team_opening: { Args: { p_id: string }; Returns: string }
       review_collaboration_request: {
