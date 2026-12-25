@@ -12,6 +12,7 @@ import { useApp } from '@/context/AppContext';
 import { rankByProfile } from '@/features/connect/utils/profileRelevance';
 import { SwipeDeckSkeleton } from '@/components/ui/Skeleton';
 import { formatAcademicInfo } from '@/utils/academicDisplay';
+import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
 
 type Cursor = { publishedAt: string; id: string };
 const pageSize = 8;
@@ -63,15 +64,25 @@ export function IdeasDiscovery({ search, category, onCategoriesChange, onOpenCre
     if (refresh) setRefreshing(true); else setLoading(true);
     setError(''); setIdeas([]); setPassed(new Set()); setCursor(null); setHasMore(false); setTotal(null);
     try {
-      const result = await v2IdeaHubRepository.discover({ search, category: category === 'All' ? undefined : category, limit: pageSize });
-      setIdeas(rankByProfile(result.items, recommendationProfile, (idea) => ({
+      const explicitFilters = Boolean(search.trim() || category !== 'All');
+      let recommendationIds: string[] = [];
+      if (!explicitFilters) {
+        try { recommendationIds = (await v2FeedRepository.recommended({ surface: 'connect', kind: 'idea', limit: 20, refresh })).items.map((item) => item.content.id); }
+        catch { recommendationIds = []; }
+      }
+      const result = await v2IdeaHubRepository.discover({ search, category: category === 'All' ? undefined : category, ideaIds: recommendationIds.length ? recommendationIds : undefined, limit: recommendationIds.length ? 20 : pageSize });
+      const ranked = rankByProfile(result.items, recommendationProfile, (idea) => ({
         skills: idea.skillsNeeded,
         tags: [...idea.tags, idea.category || '', idea.ideaType || ''],
         roles: idea.rolesNeeded,
         text: [idea.title, idea.description, idea.problemStatement, idea.proposedSolution, idea.targetAudience],
-      })));
+      }));
+      if (recommendationIds.length) {
+        const order = new Map(recommendationIds.map((id, index) => [id, index]));
+        setIdeas([...ranked].sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)));
+      } else setIdeas(ranked);
       setCursor(result.nextCursor);
-      setHasMore(result.hasMore);
+      setHasMore(recommendationIds.length ? false : result.hasMore);
       setTotal(result.total);
       setPassed(new Set());
       onCategoriesChange([...new Set(result.items.map((idea) => idea.category).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)));

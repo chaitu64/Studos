@@ -19,6 +19,7 @@ import { useApp } from '@/context/AppContext';
 import { confirmDestructiveAction, showActionError } from '@/utils/confirmDestructiveAction';
 import { isV2Enabled } from '@/services/v2/core/v2FeatureFlags';
 import { v2AcademicResourceRepository } from '@/services/v2/academic/v2AcademicResourceRepository';
+import { v2FeedRepository } from '@/services/v2/content/v2FeedRepository';
 import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceAdapter';
 import { appAlert } from '@/utils/appAlert';
 
@@ -58,6 +59,8 @@ export default function AcademicLibraryScreen() {
   const focusedBefore = useRef(false);
   const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
   const [successNotice, setSuccessNotice] = useState('');
+  const [recommendationReasons, setRecommendationReasons] = useState<Record<string, string>>({});
+  const [recommendationMode, setRecommendationMode] = useState(false);
 
   useEffect(() => {
     const sharedId = Array.isArray(routeParams.sharedResource) ? routeParams.sharedResource[0] : routeParams.sharedResource;
@@ -132,6 +135,21 @@ export default function AcademicLibraryScreen() {
       setLoading(true); setError(''); setItems([]); setOffset(0); setHasMore(false); setCountAccurate(false); setServerTotal(0);
       try {
         if (v2StudyHub) {
+          const hasExplicitFilters = Boolean(filters.subject || filters.college || filters.degree || filters.studyYear || filters.semester || filters.category !== 'all');
+          if (!hasExplicitFilters) {
+            try {
+              const recommended = await v2FeedRepository.recommended({ surface: 'study', kind: 'resource', offset: 0, limit: PAGE_SIZE, refresh: retry > 0 });
+              setRecommendationMode(true);
+              const ids = recommended.items.filter((item) => item.content.content_type === 'resource').map((item) => item.content.id);
+              const ranked = ids.length ? await v2AcademicResourceRepository.page({ ids, limit: PAGE_SIZE }) : null;
+              if (!active || current !== sequence.current) return;
+              const rows = new Map((ranked?.rows || []).map((row) => [row.content.id, toV2AcademicResource(row)]));
+              setItems(ids.flatMap((id) => rows.has(id) ? [rows.get(id)!] : []));
+              setRecommendationReasons(Object.fromEntries(recommended.items.filter((item) => item.recommendationReason).map((item) => [item.content.id, item.recommendationReason!])));
+              setOffset(recommended.nextOffset); setHasMore(recommended.hasMore); setServerTotal(ids.length); setCountAccurate(false);
+              return;
+            } catch { setRecommendationReasons({}); setRecommendationMode(false); }
+          } else { setRecommendationReasons({}); setRecommendationMode(false); }
           const loaded = await v2AcademicResourceRepository.page({ offset: 0, limit: PAGE_SIZE, subject: filters.subject, institution: filters.college, degree: filters.degree, studyYear: filters.studyYear, semester: filters.semester, resourceType: filters.category === 'all' ? undefined : filters.category });
           if (!active || current !== sequence.current) return;
           const nextItems = loaded.rows.map(toV2AcademicResource);
@@ -159,6 +177,17 @@ export default function AcademicLibraryScreen() {
     setLoadingMore(true);
     try {
       if (v2StudyHub) {
+        if (recommendationMode) {
+          const recommended = await v2FeedRepository.recommended({ surface: 'study', kind: 'resource', offset, limit: PAGE_SIZE });
+          const ids = recommended.items.filter((item) => item.content.content_type === 'resource').map((item) => item.content.id);
+          const page = ids.length ? await v2AcademicResourceRepository.page({ ids, limit: PAGE_SIZE }) : null;
+          if (current !== sequence.current) return;
+          const map = new Map((page?.rows || []).map((row) => [row.content.id, toV2AcademicResource(row)]));
+          const appended = ids.flatMap((id) => map.has(id) && !items.some((item) => item.id === id) ? [map.get(id)!] : []);
+          setItems((previous) => [...previous, ...appended]); setOffset(recommended.nextOffset); setHasMore(recommended.hasMore);
+          setRecommendationReasons((previous) => ({ ...previous, ...Object.fromEntries(recommended.items.filter((item) => item.recommendationReason).map((item) => [item.content.id, item.recommendationReason!])) }));
+          return;
+        }
         const page = await v2AcademicResourceRepository.page({ offset, limit: PAGE_SIZE, subject: filters.subject, institution: filters.college, degree: filters.degree, studyYear: filters.studyYear, semester: filters.semester, resourceType: filters.category === 'all' ? undefined : filters.category });
         if (current !== sequence.current) return;
         const loadedItems = page.rows.map(toV2AcademicResource);
@@ -188,7 +217,7 @@ export default function AcademicLibraryScreen() {
     } finally {
       if (current === sequence.current) setLoadingMore(false);
     }
-  }, [filters, offset, loading, loadingMore, hasMore, error, items, v2StudyHub]);
+  }, [filters, offset, loading, loadingMore, hasMore, error, items, recommendationMode, v2StudyHub]);
 
   const refresh = () => { setRefreshing(true); setRetry((value) => value + 1); };
   const activeFilterCount = [studyYear, semester, subject, college, branch].filter((value) => value.trim()).length + (category !== 'all' ? 1 : 0);
@@ -230,7 +259,7 @@ export default function AcademicLibraryScreen() {
   const keyExtractor = useCallback((item: StudyResource) => item.id, []);
   const renderResourceItem = useCallback(
     ({ item, index }: { item: StudyResource; index: number }) => {
-      const card = <ResourceCard
+      const card = <View>{recommendationReasons[item.id] ? <Text style={{ color: Colors.textMuted, fontSize: 10, marginBottom: 3, marginLeft: 4 }}>{recommendationReasons[item.id]}</Text> : null}<ResourceCard
         compact
         feedRow
         resource={item}
@@ -238,11 +267,11 @@ export default function AcademicLibraryScreen() {
         onBookmark={() => { void toggleBookmark(item); }}
         onEdit={!v2StudyHub && item.uploader.id === session?.user.id ? () => router.push({ pathname: '/share-resource', params: { id: item.id } } as never) : undefined}
         onDelete={!v2StudyHub && item.uploader.id === session?.user.id ? () => confirmDelete(item) : undefined}
-      />;
+      /></View>;
       // Only the first screenful animates in, so long lists stay cheap.
       return index < 6 ? <FadeInSlide delay={index * 45} distance={10}>{card}</FadeInSlide> : card;
     },
-    [confirmDelete, session?.user.id, toggleBookmark, v2StudyHub],
+    [confirmDelete, recommendationReasons, session?.user.id, toggleBookmark, v2StudyHub],
   );
 
   return <SafeAreaView style={styles.safe} edges={['top']}>

@@ -1,5 +1,5 @@
 export interface StudentSpotlight {
-  id: string; name: string; avatar: string; branchYear: string; role: string; intro: string;
+  id: string; name: string; username?: string | null; avatar: string; branchYear: string; role: string; intro: string;
   college?: string; degree?: string; branch?: string; studyYear?: string;
   skills: string[]; currentWork: string; availability?: string; conversationId?: string;
   identity?: import('../types/index').StudentIdentity; isDemo?: boolean;
