@@ -15,6 +15,11 @@
     },
     "android": {
       "permissions": ["INTERNET"],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0A0D12",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -47,7 +52,9 @@
       ],
       "expo-web-browser",
       "expo-status-bar",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "@config-plugins/react-native-blob-util",
+      "@config-plugins/react-native-pdf"
     ]
   }
 }

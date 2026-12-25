@@ -20,6 +20,8 @@ import { toV2AcademicResource } from '@/services/v2/academic/v2AcademicResourceA
 import { useV2Interactions } from '@/hooks/v2/useV2Interactions';
 import { appAlert } from '@/utils/appAlert';
 import { formatCollege, formatDegree } from '@/utils/academicDisplay';
+import { requireSupabase } from '@/services/shared/supabase';
+import { normalizeDriveUrl } from '@/services/shared/storage/driveUrl';
 
 type LinkDraft = { youtube: string; chatgpt: string };
 const emptyLinks: LinkDraft = { youtube: '', chatgpt: '' };
@@ -32,6 +34,8 @@ export default function ResourceDetailScreen() {
   const v2StudyHub = routeSource === 'v2' || (!routeSource && isV2Enabled('V2_ACADEMIC_RESOURCES'));
   const { bookmarked, seed, setBookmarked } = useV2Interactions({ source: 'v2', id: resourceId || '00000000-0000-4000-8000-000000000000' });
   const [resource, setResource] = useState<StudyResource | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+  const [pdfCacheKey, setPdfCacheKey] = useState('');
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -49,11 +53,33 @@ export default function ResourceDetailScreen() {
     if (!resourceId) return;
     setError('');
     try {
-      const item = v2StudyHub
-        ? (() => v2AcademicResourceRepository.get(resourceId).then((row) => row ? toV2AcademicResource(row) : null))()
-        : fetchResource(resourceId);
-      const loaded = await item;
+      let loaded: StudyResource | null;
+      let previewUrl = '';
+      let cacheKey = '';
+      if (v2StudyHub) {
+        const row = await v2AcademicResourceRepository.get(resourceId);
+        loaded = row ? toV2AcademicResource(row) : null;
+        previewUrl = loaded?.pdfUrl || loaded?.driveFileId || '';
+        const storageFile = row?.attachments.find((attachment) => Boolean(attachment.storage_bucket && attachment.storage_path)
+          && (attachment.mime_type?.toLowerCase() === 'application/pdf' || attachment.file_name?.toLowerCase().endsWith('.pdf')));
+        if (row && storageFile?.storage_bucket && storageFile.storage_path) {
+          const { data, error: signedUrlError } = await requireSupabase().storage
+            .from(storageFile.storage_bucket)
+            .createSignedUrl(storageFile.storage_path, 60 * 60);
+          if (signedUrlError || !data?.signedUrl) throw new Error('This stored PDF is unavailable to your account. Check your access and try again.');
+          previewUrl = data.signedUrl;
+          cacheKey = `storage:${storageFile.storage_bucket}:${storageFile.storage_path}`;
+        } else {
+          cacheKey = `resource:${resourceId}`;
+        }
+      } else {
+        loaded = await fetchResource(resourceId);
+        previewUrl = loaded.pdfUrl || loaded.driveFileId || '';
+        cacheKey = `resource:${resourceId}`;
+      }
       if (!loaded) throw new Error('This PDF is unavailable to your account.');
+      setPdfPreviewUrl(previewUrl);
+      setPdfCacheKey(cacheKey);
       setResource(loaded); setSaved(Boolean(loaded.isBookmarked));
       setLinks({ youtube: loaded.youtubeLink || '', chatgpt: loaded.chatgptLink || '' });
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'This PDF could not be loaded.'); }
@@ -93,8 +119,9 @@ export default function ResourceDetailScreen() {
   };
 
   const openDrive = () => {
-    const url = resource?.pdfUrl || routePdfUrl;
+    let url = pdfPreviewUrl || resource?.pdfUrl || resource?.driveFileId || routePdfUrl;
     if (!url) return;
+    try { url = normalizeDriveUrl(url).url; } catch { /* Direct HTTPS and signed Storage URLs open at their original source. */ }
     void (v2StudyHub ? openExternalResource(url) : openDriveResource(url)).catch((cause) => appAlert('Could not open PDF', cause instanceof Error ? cause.message : 'Check document sharing permissions.'));
   };
   const shareResource = async () => {
@@ -145,7 +172,7 @@ export default function ResourceDetailScreen() {
 
     {loading ? <View style={{ flex: 1 }}><ReaderDetailSkeleton />{routePdfUrl ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, alignItems: 'center' }}><Pressable accessibilityRole="button" onPress={openDrive} style={styles.retry}><Text style={styles.retryText}>Open in Drive</Text></Pressable></View> : null}</View> : error || !resource ? <View style={styles.state}><Text style={styles.stateText}>{error || 'This PDF is unavailable.'}</Text><Pressable accessibilityRole="button" onPress={() => { setLoading(true); void load(); }} style={styles.retry}><Text style={styles.retryText}>Retry</Text></Pressable>{routePdfUrl ? <Pressable accessibilityRole="button" onPress={openDrive} style={styles.retry}><Text style={styles.retryText}>Open in Drive</Text></Pressable> : null}</View> : <>
       <View style={styles.reader}>
-        <DrivePdfPreview url={resource.pdfUrl || ''} readerMode height={0} onOpenExternal={openDrive}/>
+        <DrivePdfPreview url={pdfPreviewUrl || resource.pdfUrl || resource.driveFileId || ''} cacheKey={pdfCacheKey} readerMode height={0} onOpenExternal={openDrive}/>
       </View>
       <View style={styles.relatedBar}>
         {relatedLinks.map((link) => <Pressable key={link.type} accessibilityRole="link" accessibilityLabel={`Open ${link.label} link`} onPress={() => void openSupplementaryResource(link.type, link.url).catch((cause) => appAlert(`Could not open ${link.label}`, cause instanceof Error ? cause.message : 'Please try again.'))} style={styles.relatedAction}><Ionicons name={link.icon} size={16} color={link.type === 'youtube' ? '#E07A7A' : '#A9BAC0'}/><Text style={styles.relatedText}>{link.label}</Text></Pressable>)}
